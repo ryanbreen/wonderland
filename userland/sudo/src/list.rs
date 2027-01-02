@@ -116,7 +116,7 @@ fn command(command: &Command) -> Vec<Vec<u8>> {
     out
 }
 
-fn short(spec: &Spec, usual: &[u8], out: &mut Vec<u8>) {
+fn short(spec: &Spec, usual: Usual, out: &mut Vec<u8>) {
     let mut before: Option<&Command> = None;
     for own in &spec.commands {
         // Commands with the same runas list share a line.
@@ -154,15 +154,23 @@ fn short(spec: &Spec, usual: &[u8], out: &mut Vec<u8>) {
     }
     out.push(b'\n');
 }
-/// `usual` is the target of a rule that names none.
-fn runas(runas: Option<&Runas>, usual: &[u8]) -> Vec<u8> {
-    let Some(runas) = runas else {
-        return usual.to_vec();
-    };
-    let mut text = join(&runas.users);
-    if !runas.groups.is_empty() {
+/// The target of a rule that names none, and of one that names only groups, which is the caller.
+#[derive(Clone, Copy)]
+struct Usual<'a>(&'a [u8], &'a [u8]);
+
+/// The users and the groups that the commands of a rule run as.
+fn targets(runas: Option<&Runas>, usual: Usual) -> (Vec<u8>, Vec<u8>) {
+    match runas {
+        None => (usual.0.to_vec(), Vec::new()),
+        Some(runas) if runas.users.is_empty() => (usual.1.to_vec(), join(&runas.groups)),
+        Some(runas) => (join(&runas.users), join(&runas.groups)),
+    }
+}
+fn runas(runas: Option<&Runas>, usual: Usual) -> Vec<u8> {
+    let (mut text, groups) = targets(runas, usual);
+    if !groups.is_empty() {
         text.extend(b" : ");
-        text.extend(join(&runas.groups));
+        text.extend(groups);
     }
     text
 }
@@ -170,7 +178,7 @@ fn runas(runas: Option<&Runas>, usual: &[u8]) -> Vec<u8> {
 fn long<'a>(
     spec: &Spec,
     commands: impl Iterator<Item = &'a Command>,
-    usual: &[u8],
+    usual: Usual,
     out: &mut Vec<u8>,
 ) {
     let mut before: Option<&Command> = None;
@@ -182,10 +190,7 @@ fn long<'a>(
             out.extend(b"\nSudoers entry: ");
             out.extend(spec.file.as_os_str().as_bytes());
             out.push(b'\n');
-            let (users, groups) = match own.runas.as_deref() {
-                None => (usual.to_vec(), Vec::new()),
-                Some(runas) => (join(&runas.users), join(&runas.groups)),
-            };
+            let (users, groups) = targets(own.runas.as_deref(), usual);
             for (name, list) in [("RunAsUsers", users), ("RunAsGroups", groups)] {
                 if !list.is_empty() {
                     out.extend(format!("    {name}: ").bytes());
@@ -291,6 +296,7 @@ pub fn rules(
     rest.extend(host);
     rest.extend(b":\n");
     let mut entries = Vec::new();
+    let usual = Usual(usual, &person.name);
     for spec in policy.entries(person) {
         let mut spec = spec.clone();
         for at in 0..spec.commands.len() {
@@ -351,13 +357,13 @@ pub fn width() -> Option<usize> {
 }
 
 /// The one rule that allows a command, for -ll.
-pub fn rule(grant: &Grant, usual: &[u8]) -> Vec<u8> {
+pub fn rule(grant: &Grant, usual: &[u8], caller: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let command = Command {
         tags: grant.tags,
         ..grant.command.clone()
     };
-    long(grant.spec, std::iter::once(&command), usual, &mut out);
+    long(grant.spec, std::iter::once(&command), Usual(usual, caller), &mut out);
     // The line that separates two rules.
     out.remove(0);
     out
@@ -404,7 +410,7 @@ fn listings_show_options_and_digests() {
 fn listings_show_each_rule() {
     let text = "Defaults env_reset, secure_path=/bin\nDefaults:ub setenv\nDefaults!C !setenv\n\
         Cmnd_Alias C = /bin/a, !/bin/b x\n\
-        ua ALL=(ub, !#5 : g) NOPASSWD: /bin/a \"\", SETENV: !C, (root) PASSWD: ALL\nua ALL=/bin/c\nub ALL=ALL\n";
+        ua ALL=(ub, !#5 : g) NOPASSWD: /bin/a \"\", SETENV: !C, (root) PASSWD: ALL\nua ALL=(:g) /bin/c\nub ALL=ALL\n";
     let path = std::path::Path::new("/etc/sudoers");
     let policy = bu_sudoers::load(path, b"", &mut |_, _| Ok(text.into())).unwrap();
     let person = Person {
@@ -419,12 +425,12 @@ fn listings_show_each_rule() {
          Runas and Command-specific defaults for ua:\n    Defaults!/bin/a, !/bin/b x !setenv\n\n\
          User ua may run the following commands on box:\n    \
          (ub, !#5 : g) NOPASSWD: /bin/a \"\", SETENV: !/bin/a, /bin/b x\n    \
-         (root) SETENV: PASSWD: ALL\n    (root) /bin/c\n"
+         (root) SETENV: PASSWD: ALL\n    (ua : g) /bin/c\n"
     );
     assert!(shown(true).ends_with(
         "Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    \
          Options: setenv, authenticate\n    Commands:\n\tALL\n\n\
-         Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    Commands:\n\t/bin/c\n"
+         Sudoers entry: /etc/sudoers\n    RunAsUsers: ua\n    RunAsGroups: g\n    Commands:\n\t/bin/c\n"
     ));
 }
 

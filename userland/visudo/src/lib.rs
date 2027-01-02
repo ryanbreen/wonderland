@@ -754,7 +754,10 @@ impl Draft {
                 }
             }
             // An empty copy makes no new file.
-            None if text.is_empty() => return Ok(()),
+            None if text.is_empty() => {
+                say(&[self.name.as_os_str().as_bytes(), b".tmp unchanged"]);
+                return Ok(());
+            }
             None => {}
         }
         if options.owner {

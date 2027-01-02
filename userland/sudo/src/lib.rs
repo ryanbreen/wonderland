@@ -953,7 +953,7 @@ impl Call<'_> {
             let settings = self.settings(&target.person, Some(Task::RunIn(&roots, args)))?;
             self.check_single(&choice, grant.chroot().or(settings.runchroot.as_deref()))?;
             if request.long {
-                out.extend(list::rule(&grant, &self.defaults.runas_default));
+                out.extend(list::rule(&grant, &self.defaults.runas_default, &subject.person.name));
                 out.extend(b"    Matched: ");
             }
             out.extend(found.named.as_os_str().as_bytes());
