@@ -596,6 +596,9 @@ U+10FFFF. In the original an expression such as a[^x]b matches the second kind.
 With IGNORECASE, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are letters
 without case. In the original each of them and the letter of today stand for one another.
 .PP
+An element of an array that has no value yet stays without one when it is printed, and is equal
+to 0 and to "" after that too.
+.PP
 After an empty last round of a repeated group, match() gives the text of the round before.
 match("one,two,two", /(([^,]*)*,){2}/, z) sets z[2] to two, and the original leaves it empty.
 .PP
