@@ -70,8 +70,9 @@ impl Value {
     pub(crate) fn is_empty(self) -> bool {
         matches!(self, Value::Empty)
     }
+    /// The object that this is.
     #[inline]
-    pub(crate) fn obj(self) -> Option<ObjId> {
+    pub fn obj(self) -> Option<ObjId> {
         match self {
             Value::Obj(o) => Some(o),
             _ => None,

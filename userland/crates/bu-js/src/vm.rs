@@ -8,12 +8,13 @@ use crate::{
     lexer::SyntaxError,
     module::Modules,
     names,
+    outside::Answers,
     promise::Job,
     stack::Stack,
     string::JsStr,
     value::*,
 };
-use std::{collections::VecDeque, fmt::Display, rc::Rc, time::Duration};
+use std::{any::Any, collections::VecDeque, fmt::Display, rc::Rc, time::Duration};
 
 /// How much a script gets. Past each of these it gets a `RangeError`.
 #[derive(Clone, Copy, Debug)]
@@ -126,10 +127,17 @@ pub struct Vm {
     pub(crate) unhandled: Vec<Value>,
     /// What the host does with a promise that a statement leaves alone.
     pub(crate) dropped: Option<Rc<DropFn>>,
+    /// What the host wants to find again, and who answers for the properties of its classes.
+    pub(crate) data: Option<Rc<dyn Any>>,
+    pub(crate) answers: Vec<Option<Rc<dyn Answers>>>,
+    /// The host takes `import()` over.
+    pub(crate) importer: Option<Rc<ImportFn>>,
     /// Where the last value was thrown by a statement of the program.
     pub(crate) thrown: Option<(Rc<Code>, u32)>,
 }
 type DropFn = dyn Fn(&mut Vm, ObjId) -> Res<()>;
+/// The specifier, the name of the text that asks, and the promise for the module.
+pub type ImportFn = dyn Fn(&mut Vm, &str, &str, ObjId);
 
 /// A value that the collector leaves alone until the host lets it go.
 #[derive(Debug, PartialEq, Eq)]
@@ -174,6 +182,9 @@ impl Vm {
             random: seed | 1,
             unhandled: vec![],
             dropped: None,
+            data: None,
+            answers: vec![],
+            importer: None,
             thrown: None,
         };
         vm.new_realm();

@@ -615,17 +615,63 @@ impl Vm {
         }
         self.modules.list[no].meta
     }
+    /// What a text that would be a module asks for: the specifiers, and the types of those that
+    /// are no scripts. A host that cannot wait for a file in `Host::module` gets them before.
+    pub fn requests(&mut self, name: &str, text: impl Into<JsStr>) -> Res<Vec<(String, Option<String>)>> {
+        let source = Source::new(name, text.into());
+        let (_, program) = self.compile_module(&source)?;
+        let mut m = self.new_module(name.to_owned());
+        list_names(&program, &mut m);
+        let text = |vm: &mut Self, s: StrId| vm.heap.str(s).to_text();
+        let each = m.requests.iter().map(|r| {
+            let form = r.attributes.first().map(|a| text(self, a.1));
+            (text(self, r.specifier), form)
+        });
+        Ok(each.collect())
+    }
+    /// Let the host take `import()` over. It settles the promise, or gives it back to
+    /// `import_now` once `Host::module` has all files.
+    pub fn on_import(&mut self, f: impl Fn(&mut Vm, &str, &str, ObjId) + 'static) {
+        self.importer = Some(Rc::new(f));
+    }
+    pub fn import_now(&mut self, specifier: &str, asker: &str, promise: ObjId) {
+        let specifier = self.heap.string(specifier);
+        let r = Request {
+            specifier,
+            attributes: vec![],
+        };
+        let no = self.load(&r, asker);
+        let no = no.and_then(|no| self.load_all(no).map(|()| no));
+        match no {
+            Ok(no) => self.import_loaded(promise, no),
+            Err(e) => self.reject_promise(promise, e),
+        }
+    }
+    fn import_loaded(&mut self, p: ObjId, no: No) {
+        let loaded = self.new_promise_object();
+        self.resolve_promise(loaded, Value::Undefined);
+        let data = vec![Value::Obj(p), Value::from(no)];
+        let done = self.closure(import_loaded, 0, data);
+        self.then_call(loaded, done, done);
+    }
     /// `import(specifier, options)`
     pub(crate) fn import_call(&mut self, specifier: Value, options: Value) -> Res {
         let p = self.new_promise_object();
+        if let (Some(f), true) = (self.importer.clone(), options.is_undefined()) {
+            let specifier = match self.to_text(specifier) {
+                Ok(s) => s,
+                Err(Value::Empty) => return Err(Value::Empty),
+                Err(e) => {
+                    self.reject_promise(p, e);
+                    return Ok(Value::Obj(p));
+                }
+            };
+            let asker = self.asker();
+            f(self, &specifier, &asker, p);
+            return Ok(Value::Obj(p));
+        }
         match self.import_start(specifier, options) {
-            Ok(no) => {
-                let loaded = self.new_promise_object();
-                self.resolve_promise(loaded, Value::Undefined);
-                let data = vec![Value::Obj(p), Value::from(no)];
-                let done = self.closure(import_loaded, 0, data);
-                self.then_call(loaded, done, done);
-            }
+            Ok(no) => self.import_loaded(p, no),
             Err(Value::Empty) => return Err(Value::Empty),
             Err(e) => self.reject_promise(p, e),
         }
@@ -663,13 +709,17 @@ impl Vm {
         if !self.attributes_fit(&r) {
             return self.type_error("an import has an attribute that is not known");
         }
-        // A text that `eval` or `Function` made has no name of its own.
+        let asker = self.asker();
+        let no = self.load(&r, &asker)?;
+        self.load_all(no)?;
+        Ok(no)
+    }
+    /// The name of the text that runs. One that `eval` or `Function` made has none of its own.
+    fn asker(&self) -> String {
         let name = |f: &crate::vm::Frame| f.code.source.name.clone();
         let named = |n: &String| n != "eval" && n != "Function";
         let asker = self.frames.iter().rev().map(name).find(named);
-        let no = self.load(&r, &asker.unwrap_or_default())?;
-        self.load_all(no)?;
-        Ok(no)
+        asker.unwrap_or_default()
     }
 }
 

@@ -76,6 +76,18 @@ random number to start from, the time zone, and the text of a module. It opens n
 no environment, and prints nothing. It asks `Host::interrupted` now and then, which ends an
 endless loop when the user presses Ctrl-C.
 
+An object can stand for something of the host (`outside.rs`): the engine knows a class and a number,
+and finds the one object of a number again with `Vm::outside`. Interfaces come from tables of
+functions (`Vm::interface`), which find the state of the host with `Vm::data`. A class whose objects
+have properties with numbers or names of their own answers for them through the trait `Answers`; the
+host is asked for a name only when neither the object nor its prototypes have it, so a place in the
+program can still remember where a method was. The collector asks the host which of its objects live
+because others do, as the nodes of one tree do, and keeps a list of the numbers whose objects are
+gone.
+
+`Host::module` cannot wait. A host that loads files meanwhile asks `Vm::requests` what a module
+needs before it runs it, and takes `import()` over with `Vm::on_import`.
+
 `Vm::start` is for a shell. A script that it runs may use `await` outside its functions, which
 otherwise only a module may. Its frame then moves to the heap at each `await`, as that of an async
 function does, and a promise gets the value of the last statement. For a line of a prompt, `let`,

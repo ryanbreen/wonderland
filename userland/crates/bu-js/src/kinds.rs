@@ -2,6 +2,7 @@
 use crate::{
     code::Code,
     heap::{Heap, Map, Marker},
+    outside::Outside,
     regexp::Program,
     value::*,
     vm::Vm,
@@ -394,6 +395,7 @@ pub enum Kind {
     Native(&'static Def),
     Closure(Box<Closure>),
     Host(Rc<HostFunction>),
+    Outside(Box<Outside>),
     Bound(Box<Bound>),
     Accessor { get: ObjId, set: ObjId },
     Error,
@@ -455,6 +457,7 @@ impl Kind {
             }
             Kind::Closure(f) => m.values(&f.data),
             Kind::Host(f) => m.value(Value::Str(f.name)),
+            Kind::Outside(b) => m.values(&b.held),
             Kind::Bound(f) => {
                 m.object(f.target);
                 m.value(f.this);
@@ -552,6 +555,7 @@ impl Kind {
         match self {
             Kind::Buffer(b) => 64 + b.data.capacity(),
             Kind::Closure(f) => 32 + f.data.capacity() * VALUE,
+            Kind::Outside(b) => 56 + b.held.capacity() * VALUE,
             Kind::Bound(f) => 48 + f.args.capacity() * VALUE,
             // Those that are made of one literal share its program.
             Kind::RegExp(r) => 16 + r.program.weight() / Rc::strong_count(&r.program),
