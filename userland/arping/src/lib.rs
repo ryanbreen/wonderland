@@ -350,7 +350,12 @@ struct Session {
 }
 
 fn setup(o: &Options, target: &OsStr, net: &mut dyn Network, out: &mut dyn Write) -> Result<Session, Stop> {
-    net.open().map_err(|e| Stop::Message(format!("socket: {}", reason(&e))))?;
+    net.open().map_err(|e| {
+        Stop::Message(match cfg!(target_os = "macos") && e.kind() == io::ErrorKind::Unsupported {
+            true => "not supported on macOS".into(),
+            false => format!("socket: {}", reason(&e)),
+        })
+    })?;
     let target = address(net, target)?;
     let unroutable = |e: io::Error| Stop::Message(format!("connect: {}", reason(&e)));
     // With -I, the link is known and no route is looked up. Without it, a

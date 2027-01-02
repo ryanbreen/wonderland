@@ -268,6 +268,7 @@ pub fn run(settings: &Settings, keyboard: &impl Repeat, out: &mut impl Write) ->
 /// controller.
 fn controller() -> String {
     match File::options().read(true).write(true).open("/dev/port") {
+        Err(_) if cfg!(target_os = "macos") => "not supported on macOS".into(),
         Err(e) => format!("Cannot open /dev/port: {}", bu_diag::file_error(&e)),
         Ok(_) => "the console has no KDKBDREP, and kbdrate does not program the \
                   keyboard controller through /dev/port"

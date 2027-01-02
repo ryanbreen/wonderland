@@ -69,6 +69,7 @@ pub fn run(args: &[OsString], switch: &mut dyn Switch, out: &mut dyn Write, err:
                 let _ = writeln!(out, "{}", if hard { "hard" } else { "soft" });
                 0
             }
+            Err(e) if is_missing(&e) => unsupported(err),
             Err(e) => {
                 let _ = writeln!(err, "{NAME}: cannot read {SETTING}: {}", bu_diag::file_error(&e));
                 1
@@ -85,11 +86,22 @@ pub fn run(args: &[OsString], switch: &mut dyn Switch, out: &mut dyn Write, err:
     };
     match switch.set(hard) {
         Ok(()) => 0,
+        Err(e) if is_missing(&e) => unsupported(err),
         Err(e) => {
             let _ = writeln!(err, "{NAME}: reboot: {}", bu_diag::file_error(&e));
             1
         }
     }
+}
+
+/// Whether the system has nothing that this command could change.
+fn is_missing(e: &io::Error) -> bool {
+    cfg!(target_os = "macos") && matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::Unsupported)
+}
+
+fn unsupported(err: &mut dyn Write) -> u8 {
+    let _ = writeln!(err, "{NAME}: not supported on macOS");
+    1
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {

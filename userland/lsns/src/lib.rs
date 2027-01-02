@@ -440,7 +440,10 @@ fn list(given: &Options<'_>, root: &Path, kernel: &mut dyn Kernel, out: &mut dyn
     };
     // A kernel without namespaces has no such directory.
     let own = root.join("proc/self/ns");
-    std::fs::metadata(&own).map_err(|e| format!("{}: {}", own.display(), bu_diag::file_error(&e)))?;
+    std::fs::metadata(&own).map_err(|e| match cfg!(target_os = "macos") && root == Path::new("/") {
+        true => "not supported on macOS".into(),
+        false => format!("{}: {}", own.display(), bu_diag::file_error(&e)),
+    })?;
     let proc = Proc::new(root);
     let processes = processes(&proc).map_err(|e| format!("/proc: {}", bu_diag::file_error(&e)))?;
     let spaces = namespaces(root, &processes, kernel);

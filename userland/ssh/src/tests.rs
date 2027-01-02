@@ -105,6 +105,14 @@ const OWN: Option<(bool, bool)> = Some((true, true));
 /// The user wants to go on with one that can be an impostor.
 const LOOSE: Option<(bool, bool)> = Some((false, false));
 
+/// Files of a Mac have this keyword, and elsewhere it is an error as in the original.
+#[test]
+fn the_key_chain_of_macos_is_no_error_there() {
+    let argv = ["ssh", "-F", "/dev/null", "-o", "UseKeychain=yes", "web"];
+    let plan = planned(argv);
+    assert_eq!(plan.is_some(), cfg!(target_os = "macos"));
+}
+
 #[test]
 fn only_a_host_with_its_known_key_is_trusted() {
     let home = Home::new("plain");

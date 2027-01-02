@@ -264,6 +264,7 @@ runs.
 | `install` | FreeBSD | 2 | unknown | No record says. |
 | `install` | Linux | 2 | unknown | No record says. |
 | `install` | macOS | 2 | unknown | No record says. |
+| `kbdrate` | macOS | 5 | unknown | No record says. |
 | `kill` | FreeBSD | 2 | FreeBSD 15.2 | The system's own signal list. |
 | `kill` | macOS | 2 | unknown | The system's own signal list. |
 | `less` | FreeBSD | 1 | unknown | No record says. |
@@ -283,6 +284,7 @@ runs.
 | `openssl` | macOS | 1 | unknown | No record says. |
 | `ping` | FreeBSD | 1 | unknown | No record says. |
 | `ping` | macOS | 1 | unknown | No record says. |
+| `readprofile` | macOS | 3 | unknown | No record says. |
 | `rsync` | FreeBSD | 1 | unknown | The original's output with the system's own number of an error. |
 | `rsync` | macOS | 1 | unknown | The original's output with the system's own number of an error. |
 | `runuser` | macOS | 3 | unknown | No record says. |
@@ -300,6 +302,7 @@ runs.
 | `sudo` | macOS | 1 | unknown | No record says. |
 | `sulogin` | macOS | 1 | unknown | No record says. |
 | `sysctl` | FreeBSD | 1 | unknown | No record says. |
+| `sysctl` | macOS | 1 | unknown | No record says. |
 | `timeout` | Breenix | 1 | unknown | No record says. |
 | `traceroute` | Breenix | 1 | unknown | No record says. |
 | `uname` | Linux | 2 | unknown | No record says. |

@@ -215,7 +215,6 @@ pub fn mounts() -> io::Result<Vec<crate::Mount>> {
             source: field(&m.source).to_owned(),
             target: field(&m.target).to_owned(),
             kind: field(&m.name).to_owned(),
-            #[cfg(target_os = "freebsd")]
             options: m.options().into(),
         })
         .collect())

@@ -194,6 +194,9 @@ fn a_mistake_in_a_suite_is_an_error_with_its_place() {
     let parsed = suite(&format!(r#"{base},"env":{{"A":""}},"stdout_prefix_bytes":1048576"#)).unwrap();
     assert_eq!(parsed.cases[1].argv[1].as_encoded_bytes(), b"\xff");
     assert_eq!(parsed.cases[1].timeout.as_millis(), 5000);
+    assert!(!parsed.cases[1].own_timeout);
+    let own = suite(&format!(r#"{base},"timeout_ms":5000"#)).unwrap();
+    assert!(own.cases[1].own_timeout);
     let steps = r#""steps":[{"exit":true}]"#;
     suite(&format!("{base},{steps}")).unwrap();
     let fuzz = r#""fuzz":{"seed":0,"count":2,"mutation":"flip","status":2,"steps":20,"memory":8388608}"#;

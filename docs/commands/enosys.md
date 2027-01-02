@@ -6,6 +6,8 @@ Run a program for which chosen system calls fail.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [26 test cases](../../userland/enosys/suite).
 
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
+
 ## Examples
 
 Run ls as if the system had no statx, and as if it forbade openat2.

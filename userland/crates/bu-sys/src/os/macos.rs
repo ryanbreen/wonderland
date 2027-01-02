@@ -153,6 +153,23 @@ pub(crate) struct StatFs {
     spare: [u32; 8],
 }
 
+impl StatFs {
+    /// The flags of statfs(2) that Linux has too, in its words. The numbers are those that change
+    /// when an image is mounted with each word by mount(8).
+    pub(crate) fn options(&self) -> String {
+        const WORDS: [(u32, &str); 4] = [
+            (8, "nosuid"),
+            (0x10, "nodev"),
+            (4, "noexec"),
+            (0x1000_0000, "noatime"),
+        ];
+        let access = if self.flags & 1 != 0 { "ro" } else { "rw" };
+        let set = WORDS.iter().filter(|(flag, _)| self.flags & flag != 0);
+        let words: Vec<_> = std::iter::once(access).chain(set.map(|(_, word)| *word)).collect();
+        words.join(",")
+    }
+}
+
 // mknod(2) and umask(2), checked by node_mode and device_numbers.
 pub(crate) type Mode = u16;
 pub(crate) type Device = i32;

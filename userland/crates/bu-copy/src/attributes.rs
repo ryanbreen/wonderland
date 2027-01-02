@@ -541,6 +541,7 @@ impl Engine {
         };
         // Said once for all of them.
         let mut lost = None;
+        let mut forked = false;
         for name in names.split(|&b| b == 0) {
             if name.is_empty() || left_out(name) {
                 continue;
@@ -555,13 +556,18 @@ impl Engine {
                 }
             };
             match target.set_attribute(name, &value) {
-                Ok(()) => (),
+                Ok(()) => forked |= cfg!(target_os = "macos") && name == b"com.apple.ResourceFork",
                 Err(e) if unsupported(&e) => lost = Some(e),
                 Err(e) => {
                     let what = || tr!("setting attribute %s for %s", shown, to());
                     problem(name, e, &what)
                 }
             }
+        }
+        // A resource fork is contents for macOS, and writing it changes the times.
+        if forked && self.options.preserve.timestamps {
+            let accessed = (m.atime(), m.atime_nsec());
+            let _ = target.set_times(accessed, (m.mtime(), m.mtime_nsec()));
         }
         if let Some(e) = lost {
             if moving {

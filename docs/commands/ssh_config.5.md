@@ -484,6 +484,14 @@ LogVerbose names files and lines of this ssh, which are not those of OpenSSH, an
 
 ObscureKeystrokeTiming sends a message in place of a key that the server answers, when it says that it has one for this (`ping@openssh.com`). Any other server gets a request that none knows, and says no to it, as RFC 4254 asks of it. A server that hangs up at such a request needs no here. The length of a message still tells a key with several bytes, such as an arrow, from a letter, and with Compression it can tell a key from what stands in its place. More than 64 bytes at once, as from a paste, go out without all this.
 
+On macOS, UseKeychain is no error, and changes nothing: only the system's own ssh asks the key chain for the passphrase of a key. The agent of macOS, which every window has, can hold such keys for both:
+
+```
+/usr/bin/ssh-add --apple-use-keychain ~/.ssh/id_ed25519
+```
+
+On other systems, IgnoreUnknown UseKeychain lets ssh read such a file.
+
 Match version compares with the name of this ssh, and not with one that starts with OpenSSH.
 
 Older names of keywords work: ChallengeResponseAuthentication, HostbasedKeyTypes, PubkeyAcceptedKeyTypes, and others. Keywords that OpenSSH dropped, such as Protocol, are left out, some of them with a warning.

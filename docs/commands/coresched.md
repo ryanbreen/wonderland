@@ -6,6 +6,8 @@ Show or change the core scheduling cookie of tasks.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [18 test cases](../../userland/coresched/suite).
 
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: no
+
 ## Examples
 
 Run a program that shares a processor core with no other.

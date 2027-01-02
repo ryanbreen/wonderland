@@ -167,6 +167,9 @@ fn run<'a>(
             }
             Ok(_) => Ok(()),
             Err(_) if ignore && priority.is_some() => Ok(()),
+            Err(e) if cfg!(target_os = "macos") && e.kind() == io::ErrorKind::Unsupported => {
+                Err("not supported on macOS".into())
+            }
             Err(e) => {
                 let op = if priority.is_some() { "set" } else { "get" };
                 // ESRCH, ioprio_set(2) and the Linux reference diagnostic.

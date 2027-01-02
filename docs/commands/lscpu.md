@@ -6,7 +6,7 @@ Show the processors and how they are arranged.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in 38 of its [46 test cases](../../userland/lscpu/suite).
 
-[Where it works](#where-it-works) says how the systems differ.
+**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: with fewer fields · Breenix: yes
 
 > [!NOTE]
 > **Limits:** The fields that the kernel has for s390 alone, such as the dispatching mode and the machine's type, and the names of processors other than x86 and Arm are not in the summary. The columns for books, drawers, polarization, addresses, and configuration are there.

@@ -34,6 +34,8 @@ The batteries are:
   files, passwords, and things that are wrong, plain, over TLS, and over HTTP/2, some of them from a server
   behind it, with a reload, a renewed certificate, and new logs in between, and then streams that it
   passes on by the name that the client asks for, and mail over IMAP, POP3, and SMTP.
+  The server keeps long bodies below `/var/lib/nginx`, which Debian's package brings. Where there is
+  none, as on macOS, make that folder for the account that runs the battery first.
 
 ## The script
 

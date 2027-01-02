@@ -789,7 +789,13 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             Ok(()) => {}
         }
     }
-    let directory = !literal && dest.is_dir();
+    // On a Mac, `mv Notes notes` gives a directory the other name, and does not move it into itself.
+    let respelled = || match files[..] {
+        [only] if moving && target.is_none() => fs::symlink_metadata(only)
+            .is_ok_and(|m| !m.is_file() && bu_copy::respelled(Path::new(only), dest)),
+        _ => false,
+    };
+    let directory = !literal && dest.is_dir() && !respelled();
     if literal && files.len() > 1 {
         // With three names, it was taken for the destination.
         let extra = files.get(2).map_or(dest.as_os_str(), |name| name);
@@ -845,6 +851,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     }
     opts.parents = parents;
     opts.named = !directory;
+    opts.meets = files.len() > 1
+        && (parents || opts.keep_directory_symlink || bu_copy::can_meet(&files));
     opts.warn = Some(if moving {
         |text| _ = Diagnostics("mv").error(text, 0)
     } else if installing {
