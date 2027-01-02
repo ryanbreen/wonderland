@@ -7,7 +7,13 @@ use bu_elf::{
     versions::Versions,
     Elf, Section, Symbol, ABSOLUTE, COMMON, RESERVED,
 };
-use std::{borrow::Cow, collections::HashSet, ffi::OsString, io::Write, process::ExitCode};
+use std::{
+    borrow::Cow,
+    collections::HashSet,
+    ffi::OsString,
+    io::{ErrorKind, Write},
+    process::ExitCode,
+};
 
 const OPTIONS: &[Spec] = &[
     Spec::new("print-file-name", Some('A'), Arg::Flag),
@@ -465,6 +471,7 @@ impl Listing<'_> {
             elf,
             debug: bu_dwarf::Debug::parse(!elf.layout.little, |name| d.get(name)),
         });
+        let mut trouble = Ok(());
         let rows = match optimized {
             Some(names) => {
                 let listed = names
@@ -472,9 +479,13 @@ impl Listing<'_> {
                     .filter(|n| n.defined())
                     .map(|n| n.name)
                     .collect();
-                let more = self.beyond(elf, table, &listed)?;
+                let more = self.beyond(elf, table, &listed);
                 let mut rows = self.optimized(names);
-                rows.extend(more);
+                // A damaged table of the machine code takes nothing from the list of the compiler.
+                match more {
+                    Ok(more) => rows.extend(more),
+                    Err(e) => trouble = Err(e),
+                }
                 self.chosen(rows)
             }
             None => self.rows(elf, table)?,
@@ -518,7 +529,7 @@ impl Listing<'_> {
             }
             writeln!(w)?;
         }
-        Ok(())
+        trouble
     }
 }
 
@@ -590,7 +601,14 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
         index: a.has("print-armap"),
     };
     objects(a, w, report, |elf, file, archive, w| {
-        listing.file(elf, file, archive.map(|(path, _)| path), w)
+        match listing.file(elf, file, archive.as_ref().map(|(path, _)| *path), w) {
+            // The other members of an archive are listed all the same.
+            Err(e) if archive.is_some() && e.kind() == ErrorKind::InvalidData => {
+                w.flush()?;
+                tell(&[b"nm: ", file, b": ", e.to_string().as_bytes()].concat())
+            }
+            done => done,
+        }
     })
 }
 

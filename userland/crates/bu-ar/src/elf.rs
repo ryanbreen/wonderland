@@ -14,6 +14,12 @@ pub(super) struct Index {
     names: Vec<u8>,
 }
 
+/// The status of an error that only says that the tables of one object are damaged.
+pub(super) const DAMAGED: u8 = 0;
+fn damaged(text: &str) -> Error {
+    Error(text.into(), DAMAGED)
+}
+
 trait Input: std::io::Read + Seek {}
 impl<T: std::io::Read + Seek> Input for T {}
 
@@ -27,12 +33,12 @@ struct Object<'a> {
 impl Object<'_> {
     fn range(&mut self, off: u64, size: u64) -> Result<Vec<u8>> {
         if off > self.size || size > self.size - off {
-            return Err("ELF table exceeds bounds".into());
+            return Err(damaged("ELF table exceeds bounds"));
         }
         self.file.seek(SeekFrom::Start(self.start + off))?;
         read_table(
             self.file,
-            usize::try_from(size).map_err(|_| "ELF table too large")?,
+            usize::try_from(size).map_err(|_| damaged("ELF table too large"))?,
         )
     }
     fn num(&self, b: &[u8]) -> u64 {
@@ -89,6 +95,8 @@ impl Object<'_> {
 }
 
 impl Index {
+    /// Take the names of a member. An error with the status `DAMAGED` says that some of them can be missing,
+    /// and the index can go on with the next member.
     pub fn add(&mut self, input: &mut Option<File>, m: &Member, i: usize) -> Result<()> {
         let size = m.length()?;
         if size < 16 {
@@ -155,9 +163,13 @@ impl Index {
         };
         let size = count
             .checked_mul(shsize)
-            .ok_or("ELF section count overflow")?;
+            .ok_or_else(|| damaged("ELF section count overflow"))?;
         let sections = obj.range(off, size)?;
-        let list = obj.optimized(&sections, shsize as usize, link, texts)?;
+        // Without a list that can be read, the ordinary table counts.
+        let (list, trouble) = match obj.optimized(&sections, shsize as usize, link, texts) {
+            Err(e) if e.1 == DAMAGED => (None, Err(e)),
+            list => (list?, Ok(())),
+        };
         let optimized = list.is_some();
         let (listed, inner) = list.unwrap_or_default();
         listed.iter().try_for_each(|name| self.name(name, i))?;
@@ -166,17 +178,17 @@ impl Index {
             .chunks_exact(shsize as usize)
             .find(|h| obj.num(&h[4..8]) == 2)
         else {
-            return Ok(());
+            return trouble;
         };
         let str_index = obj.num(&sym[link..link + 4]);
         let strings = sections
             .chunks_exact(shsize as usize)
             .nth(str_index as usize)
-            .ok_or("invalid ELF string table index")?;
+            .ok_or_else(|| damaged("invalid ELF string table index"))?;
         let names = obj.section(strings)?;
         let symbols = obj.section(sym)?;
         if symbols.len() % symsize != 0 {
-            return Err("invalid ELF symbol table".into());
+            return Err(damaged("invalid ELF symbol table"));
         }
         let mut more = Vec::new();
         for s in symbols.chunks_exact(symsize).skip(1) {
@@ -190,11 +202,13 @@ impl Index {
                 continue;
             }
             let off = obj.num(&s[..4]) as usize;
-            let rest = names.get(off..).ok_or("invalid ELF name offset")?;
+            let rest = names
+                .get(off..)
+                .ok_or_else(|| damaged("invalid ELF name offset"))?;
             let len = rest
                 .iter()
                 .position(|&b| b == 0)
-                .ok_or("unterminated ELF name")?;
+                .ok_or_else(|| damaged("unterminated ELF name"))?;
             let name = &rest[..len];
             if optimized {
                 if lto::slim(name) {
@@ -207,7 +221,8 @@ impl Index {
             }
             more.push(name);
         }
-        more.iter().try_for_each(|name| self.name(name, i))
+        more.iter().try_for_each(|name| self.name(name, i))?;
+        trouble
     }
 
     fn name(&mut self, name: &[u8], i: usize) -> Result<()> {

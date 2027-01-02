@@ -35,6 +35,7 @@
     {"id": "argument-file", "argv": ["@args"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "argument-file", "tree": ["lib.a"]},
     {"id": "option-unknown", "argv": ["-Dx", "lib.a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "option-unknown"},
     {"id": "optimized", "source": "gnu", "argv": ["names.a"], "fixture": "optimized", "tree": ["names.a"]},
-    {"id": "optimized-fat", "source": "manual", "argv": ["-D", "names.a"], "fixture": "optimized-fat", "tree": ["names.a"]}
+    {"id": "optimized-fat", "source": "manual", "argv": ["-D", "names.a"], "fixture": "optimized-fat", "tree": ["names.a"]},
+    {"id": "damaged-member", "source": "manual", "argv": ["-D", "names.a"], "fixture": "damaged-member", "tree": ["names.a"]}
   ]
 }

@@ -274,6 +274,7 @@
     {"id": "optimized", "source": "gnu", "argv": ["-S", "optimized.o", "common.o"], "fixture": "optimized"},
     {"id": "optimized-order", "source": "gnu", "argv": ["-p", "-P", "-W", "optimized.o"], "fixture": "optimized"},
     {"id": "optimized-columns", "source": "gnu", "argv": ["-f", "sysv", "-n", "optimized.o"], "fixture": "optimized"},
-    {"id": "optimized-fat", "source": "manual", "argv": ["fat.o"], "fixture": "optimized-fat"}
+    {"id": "optimized-fat", "source": "manual", "argv": ["fat.o"], "fixture": "optimized-fat"},
+    {"id": "damaged-member", "source": "manual", "argv": ["names.a"], "fixture": "damaged-member"}
   ]
 }

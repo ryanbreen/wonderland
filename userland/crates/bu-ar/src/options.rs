@@ -68,6 +68,8 @@ pub(super) struct Options {
     pub update: bool,
     pub actual: bool,
     pub index: Option<bool>,
+    /// Whether this is ranlib, which says so in its messages.
+    pub ranlib: bool,
 }
 
 /// The one long option that a word names, in full or by its beginning.
