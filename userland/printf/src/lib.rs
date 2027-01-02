@@ -154,6 +154,7 @@ impl<'a> Arguments<'a> {
             };
             let tail = &bytes[1 + first.map_or(1, Unit::width)..];
             if !tail.is_empty() && !self.shell && env::var_os("POSIXLY_CORRECT").is_none() {
+                bu_io::send_held();
                 let _ = io::stderr().lock().write_all(
                     &[
                         b"printf: warning: ".as_slice(),

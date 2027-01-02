@@ -222,6 +222,11 @@ impl Diagnostics<'_> {
     /// Report an error, after what standard output holds.
     pub fn error(&self, reason: impl Say, status: u8) -> ExitCode {
         bu_io::send_held();
+        self.error_first(reason, status)
+    }
+    /// Report an error, and leave what standard output holds for later, as a program does that
+    /// keeps its results itself.
+    pub fn error_first(&self, reason: impl Say, status: u8) -> ExitCode {
         if let Ok(mut err) = bu_io::stderr() {
             let message = bu_quote::message_marks(&text!("%s: %s\n", program(self.0), reason.said()));
             let _ = err.write_all(&message);

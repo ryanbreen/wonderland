@@ -216,11 +216,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         }
                         out.write_all(part)
                     })?;
-                    if diag.input_result(file, read, &mut failed) != Some(true) {
+                    if !matches!(read, Ok(true)) {
+                        out.write_all(&[term])?;
+                        diag.input_result(file, read, &mut failed);
                         break;
                     }
                 }
-                out.write_all(&[term])?
             }
         } else {
             // The separators before a file that still has a line. Without one, there is no row.
@@ -244,6 +245,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         }
                         out.write_all(part)
                     })?;
+                    if any && read.is_err() {
+                        out.write_all(&held)?;
+                        held.clear();
+                    }
                     match diag.input_result(files[i], read, &mut failed) {
                         Some(true) => any = true,
                         // One dash has ended, and the next one can still get a line of a terminal.
