@@ -889,6 +889,12 @@ impl Maker {
                     "case $a in\n{CODE}{STEP}{pattern}) b ;;\n{CODE}{STEP}\"{text}\"*\"(\"|x)\n{CODE}{STEP}{STEP}b\n{CODE}{STEP}{STEP};;\n{CODE}{STEP}*) ;;\n{CODE}esac"
                 )
             }
+            ("sh", 6) if self.dice.is(2) => {
+                let pattern = self
+                    .dice
+                    .pick(&["a", "(if|in)", "'a)'", "\"a)\"*|c", "*/b"]);
+                format!("case $a in {pattern}) b ;; (esac) case c in d) ;& *) e;; esac;; esac")
+            }
             ("sh", 5) => "cat <<A - <<-'B'\n  don't (\nA\n\t {\"\n\tB".into(),
             ("sh", 6) => format!("{name}={value}"),
             ("sh", _) => format!("echo {value} {value}"),

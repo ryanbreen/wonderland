@@ -4,7 +4,7 @@
 
 Transfer data to or from a URL.
 
-Compared with **curl 8.14.1**, the version in Debian 13, in 1,076 of its [1,077 test cases](../../userland/curl/suite).
+Compared with **curl 8.14.1**, the version in Debian 13, in all of its [1,077 test cases](../../userland/curl/suite).
 
 > [!NOTE]
 > See [Limits](#limits-1) for what is missing or different.

@@ -291,14 +291,20 @@ impl Visual {
             let new = match &mut styled {
                 Some(reader) => {
                     let was = columns.width(blanks);
+                    let long = line.len() > LONGEST;
                     let new = match reader.indent(text, was, false) {
-                        _ if line.len() > LONGEST => line.to_vec(),
+                        _ if long && reader.says_blocks() => line.to_vec(),
                         _ if text.is_empty() && !reader.in_text() => Vec::new(),
                         Some(indent) if !line.is_empty() => indented(indent),
                         _ => line.to_vec(),
                     };
                     reader.read(&new, Some(was), ahead.below(row));
-                    new
+                    // A line that is too long keeps its indent. Those after it get theirs.
+                    if long {
+                        line.to_vec()
+                    } else {
+                        new
+                    }
                 }
                 None => {
                     let new = match texts.in_text() || line.len() > LONGEST {

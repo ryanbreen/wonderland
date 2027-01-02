@@ -284,6 +284,14 @@ impl Reader {
             Self::Script(script) => script.read(line, below),
         }
     }
+    /// Whether the indents say what the blocks are, so that all lines of one move together.
+    pub(crate) fn says_blocks(&self) -> bool {
+        match self {
+            Self::Blocks(blocks) => blocks.has(PYTHON),
+            Self::Yaml(_) => true,
+            _ => false,
+        }
+    }
     /// How many blanks a line has in front that can change. In YAML a tab is text.
     pub(crate) fn blanks(&self, line: &[u8]) -> usize {
         let tabs = !matches!(self, Self::Yaml(_));
@@ -871,6 +879,8 @@ impl Blocks {
         let mut at = from;
         // Whether a command, a statement, or a pattern can start here.
         let mut first = fresh;
+        // The word "in" of a case comes.
+        let mut chooses = false;
         let mut head = Head::No;
         let mut leads: &[u8] = b"";
         // The column of a place in the line, for which it is read once.
@@ -1049,9 +1059,20 @@ impl Blocks {
                         let condition = self.close(close);
                         head = if condition { Head::Whole } else { Head::No };
                     }
-                    b';' if rest.starts_with(b";;") && self.last().close == b'c' => {
-                        self.top().cases = true;
-                        head = Head::No;
+                    b';' if rest.len() > 1
+                        && b";&".contains(&rest[1])
+                        && self.last().close == b'c' =>
+                    {
+                        // Another pattern comes, in this line or in the next one.
+                        at += 2 + usize::from(rest[1..].starts_with(b";&"));
+                        let after = line[at..].trim_ascii_start();
+                        let next = after.is_empty() || tongue.remark(after, 0, true);
+                        self.top().cases = next;
+                        self.pattern = !next && word(after) != b"esac";
+                        at = line.len() - after.len()
+                            + usize::from(self.pattern && after[0] == b'(');
+                        (self.tail, head, first) = (b';', Head::No, true);
+                        continue;
                     }
                     _ => head = Head::No,
                 }
@@ -1069,6 +1090,18 @@ impl Blocks {
             if leads.is_empty() {
                 leads = name;
             }
+            if name == b"in" && std::mem::take(&mut chooses) {
+                // The first pattern is in this line.
+                self.open(b'c', true, self.line + self.shift);
+                at += name.len();
+                let after = line[at..].trim_ascii_start();
+                at = line.len() - after.len();
+                self.pattern = word(after) != b"esac";
+                at += usize::from(self.pattern && after.starts_with(b"("));
+                first = true;
+                continue;
+            }
+            chooses |= first && name == b"case" && self.has(SHELL) && !in_last;
             let member = matches!(self.tail, b'.' | b':' | b'$' | b'@') && at > 0 && !apart;
             let key = rest[name.len()..].starts_with(b":");
             if !member && !(key && self.has(WHOLE)) {
