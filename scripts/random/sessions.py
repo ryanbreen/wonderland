@@ -445,6 +445,7 @@ class Blur:
         if DISKS:
             data = re.sub(rb"\bloop\d+", b"loopN", data)
             data = re.sub(rb"(?<=disklabel \(GUID: )(?!AAAAAAAA-BBBB)[\dA-F-]{36}", b"GUID", data)
+            data = re.sub(rb"(?<=Disk identifier: )(?!AAAAAAAA-BBBB|11111111-2222)[\dA-F]{8}-[\dA-F-]{27}", b"GUID", data)
             data = re.sub(rb"/usr/(sbin|lib/debian/bin)/e2fsck", b"e2fsck", data)
         data = MAC.sub(b"MAC", data)
         data = re.sub(rb"[\d.?]+[KMG]?i?B/s", b"SPEED", data)
