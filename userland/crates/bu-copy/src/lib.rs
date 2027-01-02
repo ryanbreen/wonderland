@@ -1241,15 +1241,17 @@ impl Engine {
             (result, _) => result?,
         };
         drop(caught);
+        let links = self.options.preserve.links && again && !m.is_dir() && first.is_none();
+        let asked = operand.is_some() || links || self.options.report.is_some();
         // Publication can succeed even if something later fails.
-        let out = match self.options.exchange {
+        let out = asked.then(|| match self.options.exchange {
             // A path that ends with a slash does not lead to a file that took the place
             // of a directory.
             true => Ok(m.clone()),
             false => fs::symlink_metadata(dst),
-        };
+        });
         if let Some((dir, name)) = &operand {
-            let is_stream = out.as_ref().is_ok_and(|out| {
+            let is_stream = matches!(&out, Some(Ok(out)) if {
                 let through =
                     out.is_symlink() && !m.is_symlink() && self.options.operation == Operation::Copy;
                 match through {
@@ -1274,11 +1276,9 @@ impl Engine {
                 self.made_links.insert(id(&made));
             }
         }
-        let links = self.options.preserve.links && again && !m.is_dir() && first.is_none();
-        if operand.is_none() && !links && self.options.report.is_none() {
+        let Some(out) = out.transpose()? else {
             return Ok(Outcome::Done { backup });
-        }
-        let out = out?;
+        };
         if remove_source {
             if m.is_dir() {
                 // This and the copy have told of each name in it.
