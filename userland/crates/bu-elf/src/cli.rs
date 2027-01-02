@@ -176,7 +176,7 @@ pub fn run(
     let result = if a.has("help") {
         writeln!(out, "{help}")
     } else if a.has("version") {
-        writeln!(out, "{}", bu_diag::version_line(name, version))
+        writeln!(out, "{}", bu_diag::version_text(name, version))
     } else {
         f(&a, &mut out)
     };

@@ -7,7 +7,7 @@ use bu_rsync::{
 use std::{
     cell::{Ref, RefCell},
     fs::{File, Metadata},
-    io,
+    io::{self, Write},
     os::{
         fd::{AsFd, AsRawFd},
         unix::{ffi::OsStringExt, fs::MetadataExt},
@@ -141,8 +141,15 @@ pub struct At {
 static NAMES: LazyLock<bool> = LazyLock::new(|| cfg!(target_os = "linux") && Path::new("/proc/self/fd").exists());
 impl At {
     fn new(dir: &File, base: &[u8]) -> Self {
-        let ahead = if *NAMES { format!("/proc/self/fd/{}/", dir.as_raw_fd()).into_bytes() } else { b"./".to_vec() };
-        Self { path: PathBuf::from(std::ffi::OsString::from_vec([&ahead, base].concat())), dir: None, goes: !*NAMES, names: RefCell::default() }
+        // There is one for each file, so its path is written at once.
+        let mut path = Vec::with_capacity(28 + base.len());
+        if *NAMES {
+            let _ = write!(path, "/proc/self/fd/{}/", dir.as_raw_fd());
+        } else {
+            path.extend_from_slice(b"./");
+        }
+        path.extend_from_slice(base);
+        Self { path: PathBuf::from(std::ffi::OsString::from_vec(path)), dir: None, goes: !*NAMES, names: RefCell::default() }
     }
     /// The names of the attributes, each with a NUL behind it.
     fn names(&self) -> io::Result<Ref<'_, [u8]>> {
@@ -151,6 +158,11 @@ impl At {
             self.names.replace(Some(names));
         }
         Ok(Ref::map(self.names.borrow(), |names| names.as_deref().unwrap_or_default()))
+    }
+    /// Linux names an access list among the attributes, which saves a question for each file without one.
+    fn lacks_acl(&self, default: bool) -> bool {
+        let name = if default { "system.posix_acl_default" } else { "system.posix_acl_access" };
+        cfg!(target_os = "linux") && self.names().is_ok_and(|names| !names.split(|b| *b == 0).any(|one| one == name.as_bytes()))
     }
     /// Change something, after which the names can be others.
     fn change(&self, call: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
@@ -178,12 +190,12 @@ pub fn reach(dir: &File, base: &[u8], full: impl FnOnce() -> Vec<u8>) -> io::Res
 }
 
 /// Where the file AT the path FULL leads if it is a link that stands for what it leads to.
-pub fn through(o: &crate::options::Options, at: &At, full: &[u8]) -> Option<At> {
+pub fn through(o: &crate::options::Options, at: &At, full: impl FnOnce() -> Vec<u8>) -> Option<At> {
     if !(o.copy_links || o.copy_unsafe || o.copy_dirlinks) {
         return None;
     }
     if crate::wall::stands() {
-        let (dir, base) = crate::wall::find(full, true, false).and_then(crate::wall::Spot::split).ok()?;
+        let (dir, base) = crate::wall::find(&full(), true, false).and_then(crate::wall::Spot::split).ok()?;
         let at = At::new(&dir, &base);
         return Some(At { dir: Some(dir), ..at });
     }
@@ -192,9 +204,7 @@ pub fn through(o: &crate::options::Options, at: &At, full: &[u8]) -> Option<At> 
 
 /// The access list of a file, or the one that a folder hands down. What the mode says is left out of the first.
 pub fn acl(at: &At, default: bool) -> io::Result<Acl> {
-    // Linux names the list among the attributes, which saves a question for each file without one.
-    let name = if default { "system.posix_acl_default" } else { "system.posix_acl_access" };
-    if cfg!(target_os = "linux") && at.names().is_ok_and(|names| !names.split(|b| *b == 0).any(|one| one == name.as_bytes())) {
+    if at.lacks_acl(default) {
         return Ok(Acl::default());
     }
     let bytes = match at.with(|path| bu_sys::acl::get(path, default, false)) {
@@ -255,12 +265,22 @@ fn acl_bytes(acl: &Acl, mode: u32, default: bool) -> Option<Vec<u8>> {
     out.sort();
     Some(out.encode())
 }
-/// Give a file the list, or take away the one it has.
-pub fn set_acl(at: &At, acl: &Acl, mode: u32, default: bool) -> io::Result<()> {
-    at.change(|path| match acl_bytes(acl, mode, default) {
+/// Give a file the list, or take away the one it has. Whether something was to do: a file whose list is right
+/// stays as it is, with the time of its last change.
+pub fn set_acl(at: &At, acl: &Acl, mode: u32, default: bool) -> io::Result<bool> {
+    let wanted = acl_bytes(acl, mode, default);
+    let same = match &wanted {
+        None => at.lacks_acl(default),
+        Some(bytes) => !at.lacks_acl(default) && at.with(|path| bu_sys::acl::get(path, default, false)).is_ok_and(|own| own.as_ref() == Some(bytes)),
+    };
+    if same {
+        return Ok(false);
+    }
+    at.change(|path| match wanted {
         Some(bytes) => bu_sys::acl::set(path, default, false, &bytes),
         None => bu_sys::acl::remove(path, default, false).or_else(|e| if is_unsupported(&e) { Ok(()) } else { Err(e) }),
-    })
+    })?;
+    Ok(true)
 }
 /// Put the numbers of this computer in the place of the sender's.
 pub fn here(acl: &Acl, users: &mut ids::Map, groups: &mut ids::Map) -> Acl {
@@ -292,7 +312,14 @@ const MISSING: i32 = if cfg!(target_os = "macos") {
 };
 /// What a call writes in a buffer whose size it can ask for.
 fn whole(call: impl Fn(&mut [u8]) -> io::Result<usize>) -> io::Result<Vec<u8>> {
-    let mut bytes = vec![0; 256];
+    // Most files have none, and get no room for them.
+    let mut few = [0; 256];
+    let mut bytes = match call(&mut few) {
+        Ok(n) if n <= few.len() => return Ok(few[..n].to_vec()),
+        Ok(n) => vec![0; n],
+        Err(e) if e.raw_os_error() == Some(ERANGE) => vec![0; 1024],
+        Err(e) => return Err(e),
+    };
     loop {
         match call(&mut bytes) {
             Ok(n) if n <= bytes.len() => {
@@ -317,6 +344,9 @@ pub fn xattrs(at: &At, all: bool, takes: impl Fn(&[u8]) -> bool) -> io::Result<V
         Err(e) if is_unsupported(&e) => return Ok(Vec::new()),
         Err(e) => return Err(e),
     };
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
     let root = bu_sys::user_ids().1 == 0;
     let mut out = Vec::new();
     for name in names.split(|b| *b == 0).filter(|name| !name.is_empty()) {

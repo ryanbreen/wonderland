@@ -15440,6 +15440,20 @@
       }
     },
     {
+      "id": "retry-unknown-name",
+      "argv": [
+        "--no-progress-meter",
+        "--retry",
+        "1",
+        "--retry-delay",
+        "1",
+        "-w",
+        "%{num_retries} %{exitcode}\\n",
+        "http://name.invalid/"
+      ],
+      "source": "gnu"
+    },
+    {
       "id": "ftp-active-unknown",
       "argv": [
         "-sS",

@@ -42,17 +42,17 @@ A value without quotes ends at a space, and a warning says so when more than a c
 .IP
 Reading ends at the first mistake. In FILE it ends the command with status 26, and in the
 file below, what comes before it counts and the transfers go ahead. The message
-gives the number of the line, where the original leaves out comments and empty lines when it counts.
-A value for a switch is a mistake. The switch counts all the same, except with the value false, no, off, or 0, where the
-original turns it on too. A second URL with
+gives the number of the line, and comments and empty lines count too.
+A value for a switch is a mistake. The switch counts all the same, except with the value false, no, off, or 0,
+which leaves it off. A second URL with
 .B \-\-etag\-save
 or
 .B \-\-etag\-compare
-is one as well, and does not count, where the original lets each URL of the file below replace the tag of the last.
+is one as well, and does not count: the tag of the first one stays.
 A
 .B next
 before the first URL of a file does nothing. A line that ends in a carriage return is as good as any
-other, where the original takes that character for a part of it.
+other, and that character is no part of it.
 .IP
 Without this option, read the first of these files that exists before the
 command line, and also when there is none: .curlrc in $CURL_HOME, curlrc in $XDG_CONFIG_HOME, .curlrc in
@@ -155,8 +155,8 @@ sign, add it as it is.
 Add a header or replace a default. Use a name followed by a colon
 to omit that field. End the name with a semicolon to send an empty value. A FIELD with no name does nothing. An argument starting with @ reads lines from a file.
 Each line of FIELD is a header of its own.
-A name with a blank or another character that no name of a field has ends the command with status 43, where the original
-sends it. A Cookie field takes the place of the text of
+A name with a blank or another character that no name of a field has ends the command with status 43
+before anything goes out. A Cookie field takes the place of the text of
 .BR \-b ,
 but the cookies of a file go out too.
 A body whose length is not known goes out in chunks, unless there is a Transfer\-Encoding
@@ -173,7 +173,7 @@ Keep file bytes intact, or treat an initial @ as ordinary text.
 .B \-\-data-urlencode DATA
 Escape the value in name=value or the entire argument for a bare value.
 A space becomes a plus sign. Use name@file to read the value from a file. When the
-file is empty, name= is sent, where the original curl leaves the name out.
+file is empty, name= is sent.
 .TP
 .B \-F, \-\-form NAME=CONTENT, \-\-form\-string NAME=VALUE
 Send a multipart form with POST. CONTENT is the value itself, @FILE to attach
@@ -210,23 +210,22 @@ Standard input, a pipe, and a device have no length, and go out as they are read
 in frames over HTTP/2 and HTTP/3, in blocks over TFTP, and as they are to an FTP, an SFTP, or a mail server. The reply shows while the upload is still on its
 way. For standard input, this is so with a dash and with a dot, and
 .B \-s
-hides the progress meter with either, where the original shows it with a dot. When you know the length, give it with
+hides the progress meter with either. When you know the length, give it with
 .B \-H Content\-Length:
 and leave the chunks out with
 .BR "\-H Transfer\-Encoding:" .
 With the first of these alone, the request has both chunks and a length, as in the original, and servers can
 disagree about its end. HTTP/1.0, HTTP/1.1 with only the second, a server that wants a Digest over the body (auth\-int),
 and MQTT get nothing before the command has read all of the
-input. For HTTP/1.0 the original ends with status 25, for that field it sends an empty body, and its Digest is always
-that of an empty body. An IMAP server has to know the length of a mail, so the input ends with status 25 there, and
+input. An IMAP server has to know the length of a mail, so the input ends with status 25 there, and
 an upload over SMB with status 55.
 .IP
 A read error ends the transfer with status 26, and no server hears that the upload is complete, except over
 FTP and SFTP, which have no way to say so: there, the server keeps what came before the error. A directory is refused before anything
-goes out. The original takes an error for the end, and sends a directory as an empty file.
+goes out.
 .B \-m
 counts for the wait for input too. Input from a file that is also the target of a file:// URL, or the output,
-is read before the file is emptied. The original loses it.
+is read before the file is emptied.
 .IP
 A server can reply over HTTP/1.1 before it has all of the upload. The rest goes out while the reply shows. If the server
 goes away before that, the status is 55, unless the reply said that the connection ends with it.
@@ -235,8 +234,8 @@ After a redirect or a request for a login, a server needs the body again. A file
 a password that the command read from it before. What came through a pipe is gone,
 and the transfer ends with status 65. A second try with
 .B \-\-retry
-needs it too, unless nothing came yet. A TFTP server is not told a size that nobody knows, where the original names a size
-of 0. After a redirect with status 303, which asks for a page, no server can tell where
+needs it too, unless nothing came yet. A TFTP server is not told a size that nobody
+knows. After a redirect with status 303, which asks for a page, no server can tell where
 .B "\-C \-"
 goes on, and the status is 33.
 .TP
@@ -258,7 +257,7 @@ this program, so a server that looks for curl/ at the start finds it. After ;aut
 follows the redirects. Over FTP and SFTP, a range that ends beyond the file gives what
 there is, and one that starts beyond it ends with status 36. When an SFTP server does not tell the size of the file, \fBA\-B\fR and \fBA\-\fR give
 what there is from A on, and \fB\-N\fR ends with status 33. So does \fB\-N\fR when the server tells the size of a path alone, and the open file
-ends elsewhere. The original gives the whole file then, whatever the range. A listing over FTP has no start to choose, as
+ends elsewhere. A listing over FTP has no start to choose, as
 in the original: \fBA\-B\fR gives as many bytes as that range holds, \fB\-N\fR gives N, and \fBA\-\fR gives everything,
 each time from the first byte on. A listing over SFTP and a transfer with scp take no range at all.
 .TP
@@ -268,8 +267,8 @@ argument names a cookie file to start from, which can be missing. It has lines a
 .B \-c
 writes, or the header of a reply, such as
 .B \-D
-writes. A Set\-Cookie field in it counts only with a Domain, while the original sends one without it to every address
-of numbers. The option also
+writes. A Set\-Cookie field in it counts only with a
+Domain. The option also
 makes later requests send the cookies that replies set. The operations around
 .B \-\-next
 share these, but one without this option or
@@ -282,7 +281,7 @@ selects standard output. A cookie returns only to the host or domain and the pat
 Secure one only over HTTPS or to this machine. No site can set a cookie for a domain that others share, such as
 co.uk or github.io. The command has the public suffix list of publicsuffix.org, as it was on March 28, 2025, which is the
 one in Debian 13. When /usr/share/publicsuffix/public_suffix_list.dat is newer, that file counts instead. Its line VERSION
-says when it was made, or else the time of the file. Unlike with the original, the
+says when it was made, or else the time of the file. The
 cookie of a shared domain itself goes back to that host alone, also when a cookie file has it. Like the files of
 .B \-\-hsts
 and
@@ -290,9 +289,9 @@ and
 FILE stays as it is when nothing asked a web server. The head of each names curl (Wonderland), and the original reads
 all of them. Each of the three is a new file that takes the place
 of the old one in one step, with its owner, group, and permissions. Where the user may not do that, or the
-directory takes no new file, the old one gets the text. The original makes the file one of the user, and
-leaves it empty in such a directory. A symbolic link gives way to a new file of the user, as in the original,
-which also empties the file that the link leads to. That one stays as it is here, and so does
+directory takes no new file, the old one gets the text.
+A symbolic link gives way to a new file of the user, as in the original.
+The file that the link leads to stays as it is, and so does
 the link where the directory takes no new file, with a warning.
 .TP
 .B \-j, \-\-junk\-session\-cookies
@@ -342,15 +341,15 @@ and
 .B \-I
 still write the header, except for a file:// URL. With
 .BR \-i ,
-a file that holds something stays as it is, where the original puts the header in its place.
+a file that holds something stays as it is.
 A server that ignores the date is held to it by the Last\-Modified field of its reply, and
 %{http_code} is then 304. Without such a field, or with
 .B \-r
 or
 .BR \-C ,
 what the server sends is what you get. The page of an error, and a redirect, always count as they
-are, where the original takes one with an old date for a 304. A server that refuses with 412, for a date with a dash
-in front, gives 412, and the file stays, where the original writes the page of the error over it.
+are, whatever their date. A server that refuses with 412, for a date with a dash
+in front, gives 412, and the file stays as it is.
 .TP
 .B \-g, \-\-globoff
 Send braces and brackets in the URL as they are.
@@ -401,8 +400,7 @@ this run only. The next https request for that server then goes to the first pla
 speaks HTTP/3, HTTP/2, or HTTP/1.1, as the options allow, with an Alt\-Used header that names it. The place needs a certificate
 for the server that the URL names. If the connection there fails, so does the transfer, and a place for
 HTTP/3 fails with status 3 when a proxy is in use, as in the original. A new Alt\-Svc header replaces
-all that the server said before. The original keeps what it said over another version of HTTP, even
-when the server takes it back. A match of
+all that the server said before, over whatever version of HTTP. A match of
 .B \-\-connect\-to
 comes first, HTTP/1.0 uses no such place, and an open HTTP/2 connection to the server itself goes on.
 .TP
@@ -468,8 +466,7 @@ below. One of these counts, and
 .BR \-\-proxy\-ntlm ,
 and
 .B \-\-proxy\-digest
-come first, in this order. When a proxy asks for no login, the body of a request goes to it all the same. The
-original sends an empty one with
+come first, in this order. When a proxy asks for no login, the body of a request goes to it all the same, also with
 .BR \-\-proxy\-digest .
 .TP
 .B \-\-proxy\-header FIELD
@@ -511,8 +508,8 @@ of the server, so that this machine asks no name server about it.
 is the usual login with a name and a password, which a proxy that asks for one sees in clear text.
 With
 .B \-\-socks5\-gssapi
-instead, the proxy gets no password, but this curl cannot log in to a SOCKS proxy with GSSAPI. The original
-offers to, and then ends with status 97 at a proxy that agrees. A proxy that refuses the login or the connection ends the
+instead, the proxy gets no password, but this curl cannot log in to a SOCKS proxy with GSSAPI,
+and does not offer to. A proxy that refuses the login or the connection ends the
 transfer with the same status.
 .TP
 .B \-\-preproxy [SCHEME://]HOST[:PORT]
@@ -568,16 +565,21 @@ look at move to another connection. The meter shows one line for all.
 .B \-\-fail\-early
 Stop at the first transfer that fails, and return its status. With
 .BR \-Z ,
-the others end at once, as failures with status 42. The original can return 42 for all of them, and can wait up to a second.
+the others end at once, as failures with status 42.
 .TP
 .B \-\-retry N
-Try up to N more times after a timeout, an FTP reply from 400 to 499, or an
+Try up to N more times after a timeout, a name that no address was found for, an FTP reply from 400 to 499, or an
 HTTP status of 408, 429, 500, 502, 503, 504, 522, or 524. The pause starts at one
 second and doubles, up to ten minutes. A Retry-After field in the reply can make
 it longer. Each try starts the output file over, or from where
 .B \-C
 began. An upload from a pipe cannot go out again, so there is no other try once some of it went out, and the
-status is 65. The original sends an empty upload then, which can replace the file on the server with nothing.
+status is 65. The file on the server stays as the first try left it.
+.IP
+A POST, or another request that changes something, goes out only once if a server has accepted it, which a status
+from 200 to 299, or of 301, 302, or 303 says. When the page after a redirect or the rest of the answer fails then, that
+failure is the end, and a warning says so. With 307 or 308 a server accepts nothing. It names another one, and what
+that one says counts.
 .TP
 .B \-\-retry\-delay SECONDS, \-\-retry\-max\-time SECONDS
 Set a fixed pause, or try no more once this much time has gone by since the first
@@ -595,7 +597,7 @@ first line of standard input, and the lines after it are there for
 The list of processes shows an asterisk for each letter of it, as it does for the other options with a password. So it does
 with
 .BR \-\-expand\-user ,
-where the original shows the value if a variable is in it. The value of
+also when a variable is in it. The value of
 .B \-\-variable
 stays there to see. Until the
 command has read that option, others can see it. Your shell can keep it in its history,
@@ -609,8 +611,8 @@ is the better place.
 Select a machine or default login from .netrc in the home directory, or from
 FILE. The last option permits a missing file, and a login with a password in the URL counts before the file. A
 readable file without a match supplies no login. A user in the URL gets
-the password of the entry with that login, or else of an entry for the machine, or a default one, without a login. The
-original also sends that user with the password of another one.
+the password of the entry with that login, or else of an entry for the machine, or a default one, without a login.
+The password of another user does not go out.
 A redirect to another server looks that one up, and sends no login if it is not
 there.
 .TP
@@ -705,9 +707,9 @@ and a Host, Authorization, or Cookie field of
 .BR \-H ,
 except that a redirect from HTTP to HTTPS on the same host takes the cookies of
 .B \-b
-and the Host along. The original also sends those two to the same host at another port. A redirect to
+and the Host along. No other redirect to another port does. A redirect to
 another host gets a login only from .netrc, for that host. One whose URL has a login ends the transfer with
-status 3, where the original sends that login.
+status 3, and that login does not go out.
 .TP
 .B \-\-oauth2-bearer TOKEN
 Send this token with Bearer instead of a login, to the original origin only. With an option for a
@@ -747,12 +749,12 @@ such as Linux.
 .PP
 Of several caches, the one whose user is in the realm of the server counts, and otherwise the one that kswitch(1) chose. A cache of another type, such as API, ends the
 transfer with status 94, and so does KEYRING where the system has no keyrings.
-curl only reads the cache. The tickets that it asks for serve one run, where the original stores them.
+curl only reads the cache. The tickets that it asks for serve one run, and are not stored.
 The search for a ticket keeps to
 .BR \-m ,
 and for mail and a directory to
 .B \-\-connect\-timeout
-too, also where the original waits longer for a name server or a KDC that does not answer.
+too, also when a name server or a KDC does not answer.
 .PP
 The configuration is /etc/krb5.conf, or what
 .B KRB5_CONFIG
@@ -777,7 +779,7 @@ Only the four kinds of encryption with AES work: aes128 and aes256, with SHA\-1 
 DES, or Camellia is refused.
 .PP
 Over HTTPS, the token holds for this one connection, as it names the certificate of the server. When the server
-sends a proof of its own that is wrong, the transfer ends with status 94, where the original takes the reply.
+sends a proof of its own that is wrong, the transfer ends with status 94.
 .SH TLS
 HTTPS uses TLS 1.3 or 1.2, whichever is the newest that the server takes. The
 certificate of the server must name the host of the URL and lead to an authority
@@ -804,8 +806,8 @@ without a certificate ends the transfer with status 77.
 .PP
 The variable SSLKEYLOGFILE can name a file that gets the secrets of each TLS and QUIC connection, in the
 lines of RFC 9850, for a program that shows what someone recorded on the network.
-The lines go to the end of the file. Whoever reads it can read those connections, so a new one is for its owner alone, where
-the original leaves that to umask(1). Nothing tells that it cannot be written.
+The lines go to the end of the file. Whoever reads it can read those connections, so a new one is for its owner alone,
+whatever umask(1) says. Nothing tells that it cannot be written.
 .TP
 .B \-\-cacert FILE, \-\-capath DIR
 Trust the certificates in FILE, or in the files of DIR whose names are a hash of
@@ -876,9 +878,9 @@ The levels 3 to 5 are not there.
 .IP
 The suites with AES-CCM, such as AES128-CCM and TLS_AES_128_CCM_SHA256, go out only when a list
 has them, as with the original. Two kinds are weak, or little examined, and go out only when a word names just them.
-Those with Camellia need CAMELLIA or their own name, so that ALL and HIGH leave them out, where the original takes them in.
+Those with Camellia need CAMELLIA or their own name, so that ALL and HIGH leave them out.
 Those with a short tag need AESCCM8, AESCCM, or their own name, such as TLS_AES_128_CCM_8_SHA256, and @SECLEVEL=0 in the list for TLS 1.2.
-ALL:@SECLEVEL=0 leaves them out too, where that of the original has them.
+ALL:@SECLEVEL=0 leaves them out too.
 Their tag has 8 bytes, which makes a forged record likelier to pass. There are none with ARIA or PSK.
 .TP
 .B \-\-curves LIST, \-\-sigalgs LIST
@@ -1008,7 +1010,7 @@ from the first directory of that session to its own. A command of
 .B \-Q
 can change what the next transfer finds there. Another address for
 .B \-\-haproxy\-clientip
-starts a session of its own, where the original goes on in the one of the first address.
+starts a session of its own.
 .TP
 .B \-l, \-\-list\-only
 List only the names in a directory.
@@ -1066,15 +1068,15 @@ demand, so \-\-no\-sessionid can keep a transfer from working.
 .sp
 The last two go back to clear commands after the login, which helps a firewall
 that has to follow them. MODE tells who ends TLS first: the server (passive, the
-default) or this side (active). The original curl 8.14.1 fails after that. This
-one goes on in the clear, and keeps TLS for the data. Until the server ends TLS, it
+default) or this side (active). The commands
+go on in the clear then, and the data keep TLS. Until the server ends TLS, it
 waits, for as long as \-m lets it.
 .sp
 \-\-ssl, \-\-ssl\-reqd, and \-\-ftp\-ssl\-control count for mail too.
 .TP
 .B \-\-krb LEVEL
 Log in with GSSAPI alone. The command cannot do that, so it ends with status 8 before it sends a
-password. The original ends the same way with every server, as it gets a ticket and then does not send it.
+password.
 .SH SFTP AND SCP
 Both go over SSH, at port 22 unless the URL names another. A path starts at the root of the server, and one that starts
 with /~/ at the home of the user. sftp://HOST/DIR/ lists a directory, in the words of the server, and
@@ -1113,9 +1115,9 @@ the status is 2. The file is only read, and ssh(1) can add a server to it.
 .PP
 A line there has the names of a host, separated by commas, the kind of the key, and the key in Base64. A name can be hashed,
 have a port as in [host]:2222, or hold the patterns * and ?, and one after an exclamation mark takes a host out again. A name without a port
-stands for each port but those that have a line of their own. A pattern for any port, such as *, is no such line. The original takes the key of either line then. A line that starts with
+stands for each port but those that have a line of their own. A pattern for any port, such as *, is no such line. A line that starts with
 @revoked ends any transfer from a server with its key,
-also when another line lists that key, where the original goes on then. For a port that has a line of its own, one of these
+also when another line lists that key. For a port that has a line of its own, one of these
 without a port does not count, as with ssh(1). Lines with @cert\-authority do not count.
 .PP
 The keys can be Ed25519, ECDSA with P-256, P-384, or P-521, or RSA of 1024 to 8192 bits with SHA-256 or SHA-512.
@@ -1166,10 +1168,10 @@ for pwd. A plus sign in front is for FTP, and such a command is left out, as in 
 Make or remove a directory, remove a file, or give it another name.
 .TP
 .B ln TARGET LINK, symlink TARGET LINK
-Make a symbolic link. The original makes it too, but reports a failure.
+Make a symbolic link.
 .TP
 .B chmod MODE FILE, chown UID FILE, chgrp GID FILE
-Change the permissions, in octal, the owner, or the group, by number. The original leaves the group as it is.
+Change the permissions, in octal, the owner, or the group, by number.
 .TP
 .B atime DATE FILE, mtime DATE FILE
 Set the time of the last access or change to a date as
@@ -1181,7 +1183,7 @@ Write the numbers about the file system of PATH, or the path of the URL, to the 
 .BR \-D .
 .RE
 .IP
-A command that lacks a word ends with status 21, where the original never ends.
+A command that lacks a word ends with status 21.
 .SS Limits
 Transfers with the same server and login share a session, and up to five wait for later transfers. With
 .BR \-\-parallel ,
@@ -1264,8 +1266,8 @@ and counts only for
 .B \-u
 with nothing in front of the colon, as the ticket says who the user is. The transfer ends with status 94 when there is no
 ticket for the server, whatever else that offers. A server whose first word after the ticket does not prove who it is
-gets no more than a cancel, and the transfer ends with status 67. The original goes on with the next mechanism
-that the server offers, without a user, so it can end up in another account. GSSAPI only signs the login: the
+gets no more than a cancel, and the transfer ends with status 67. No other
+mechanism gets a try then, as it would go without a user. GSSAPI only signs the login: the
 mail itself is as open as it was, unless there is TLS.
 .TP
 .B \-\-login\-options AUTH=NAME
@@ -1442,7 +1444,7 @@ then the message, with nothing between it and the next one.
 or the URL gives a login, which goes out as it is, but one of the URL with a control character ends with status 3.
 .PP
 .B \-\-max\-filesize
-is a limit for all messages together, where the original takes any number of messages below it.
+is a limit for all messages together.
 After a minute without a word, the command asks whether the server is still there. As in the original,
 .B \-\-limit\-rate
 and
@@ -1481,16 +1483,16 @@ and its relatives do not go out, and neither do cookies.
 .B \-C
 ends with status 33, as there is nothing to go on with, and the file of
 .B \-o
-stays as it is, where the original adds the header of
-.B \-i
-first. A reply to another request than this one ends
+stays as it is, also with
+.BR \-i .
+A reply to another request than this one ends
 with status 85, and so does a field CSeq of
 .BR \-H ,
 which numbers the requests.
 .SH RTMP
 .B rtmp://HOST/APPLICATION/STREAM
 names a stream of video or sound on a server of RTMP on port 1935, which can be live or a stored file. rtmps is the
-same inside TLS, on port 443; the original names it too, but no server can talk to it. The last part of the path is the
+same inside TLS, on port 443. The last part of the path is the
 stream, with any text after a question mark, where many services want a key, and up to three parts in front of
 it are the application. As in the original, the name goes out without a .flv at its end, and .mp4, .f4v, and .mp3 get the mp4: or
 mp3: in front that servers want. A slash after the question mark ends a part too, because an application can have such a text of its
@@ -1507,8 +1509,7 @@ with the rate of the file keeps it at the speed of a player. Standard input and 
 The status is 2 for an application or a stream that the server refuses, also when it does so after the last part of an upload, with
 its reason in the line before that, 18
 for a connection that ends in the middle of a stream, 26 for an upload that is not an FLV file, and 55 for a server that goes away
-during an upload. The original reports success for four of these: a cut stream, a cut upload, an upload whose file ends
-within a tag, and one that the server refuses at its end.
+during an upload. An upload whose file ends within a tag fails too, and so does one that the server refuses at its end.
 .PP
 .BR \-I ,
 .BR \-r ,
@@ -1517,7 +1518,7 @@ and
 .B \-u
 do nothing here, as in the original, and a login in the URL does not go out.
 .B \-C
-leaves out the first bytes, which is right for a stored stream only. The original appends the whole stream to the part that is there.
+leaves out the first bytes, which is right for a stored stream only.
 .SH SMB
 .B smb://HOST/SHARE/FILE
 names a file in a share of a server of Windows or Samba on port 445, and FILE can have folders in front of its
@@ -1540,7 +1541,7 @@ and a pipe end with status 55. There are no listings, and nothing makes a folder
 .PP
 The status is 3 for a URL without a share, 7 for a server that does not speak this dialect, 67 without a login or for a wrong one, 78 for a share or
 a file that is not there, 9 for a file that the user may not open, 56 for a folder, 25 for an upload that the server does not take, and 18
-for a file that ends before the length that the server gave, where the original reports success.
+for a file that ends before the length that the server gave.
 .B \-I
 ends with status 8, as in the original.
 .PP
@@ -1548,12 +1549,12 @@ As in the original,
 .B \-r
 does nothing here, and the whole file comes.
 .B \-C
-leaves out the first bytes of a download, while the original appends the whole file to the part that is there. For an
+leaves out the first bytes of a download. For an
 upload, it does nothing, as in the original, and the whole file goes out.
 .B \-\-limit\-rate
 and
 .B \-\-speed\-limit
-count, and in the original they do not.
+count.
 .PP
 .B Warning:
 the dialect is NT LM 0.12 of SMB 1, the only one that the original has. It dates from 1996, and nothing in it is secret but the password.
@@ -1565,7 +1566,7 @@ A host in a URL can have letters that are not ASCII, in UTF\-8 whatever the loca
 the name in its ASCII form (RFC 3492), after the changes that UTS 46 has for Unicode 17. The case of the
 letters does not count, and a letter with a mark of its own is the same as one accented letter. A name
 with a character that no name can have is refused, and so is one where a character that joins letters
-has none to join. The original leaves such a character out, and takes one that stands for a slash. Escapes such as %41 stand for their characters. An
+has none to join. Escapes such as %41 stand for their characters. An
 IPv4 address can have fewer than four numbers, which can be octal or hexadecimal, so 127.1 and
 0x7f000001 are 127.0.0.1. The request, a proxy, and
 .B \-w
@@ -1583,7 +1584,7 @@ it, except for those that start with a dot. The parts . and .. of the path go aw
 .B \-\-path\-as\-is
 keeps them. A file that
 .B \-T
-sends to itself, under this name or another one, stays as it is, where the original empties it.
+sends to itself, under this name or another one, stays as it is.
 .SH OUTPUT
 URLs given with \-\-url and on their own share one sequence.
 The first \-o or \-O applies to the first URL, the second applies
@@ -1597,8 +1598,7 @@ sends with
 or
 .BR \-F :
 the server gets all that it held. From the first byte of the reply on, a copy without a name in the same folder
-has that, or the memory if it is less than 1 MiB or the folder takes no file. The original empties the file, and
-the upload ends with status 26 if some of it was still to go out.
+has that, or the memory if it is less than 1 MiB or the folder takes no file.
 .TP
 .B \-O, \-\-remote\-name, \-\-remote\-name\-all
 Use the final path component of the original URL. The last one does so for each
@@ -1616,9 +1616,8 @@ Even then, it stays when the server says that there is nothing newer, as with
 .B \-z
 or a field If\-None\-Match of
 .BR \-H ,
-where the original empties it. With
-.BR \-i ,
-the original writes the header of such a reply over the file.
+also with
+.BR \-i .
 This does not combine with \-C and a dash. With \-C and an offset, a server that gives a name ends
 the transfer with status 23.
 .TP
@@ -1644,8 +1643,8 @@ Remove the output file when the transfer fails, if it is a regular file.
 .TP
 .B \-\-create\-file\-mode MODE
 Give a file that \-T makes at a file://, sftp://, or scp:// URL these permissions, in octal (default 0644), without
-those that the umask takes away there. With 000, nobody but the superuser can open it, where the original
-takes that for the default and lets everyone read it. The files of \-o and \-O have the usual ones.
+those that the umask takes away there. With 000, nobody but the superuser can
+open it. The files of \-o and \-O have the usual ones.
 .TP
 .B \-\-libcurl FILE
 Write a program in C to FILE that makes the same transfers with the library libcurl, or to standard
@@ -1676,40 +1675,38 @@ Skip OFFSET bytes of the source, and append the rest to the output. With a
 dash, resume a download from the length of the local file, and an upload over FTP or SFTP from the length of
 the file on the server. An upload that is there in whole sends nothing, and one to an FTP server that names
 no length starts over. Over SFTP, only a file that is not there starts over. When the server does not tell the length, or refuses to, the
-status is 79 or 9, and the file there keeps what it has, where the original empties it first. With
+status is 79 or 9, and the file there keeps what it has. With
 .BR \-\-crlf ,
 the length counts the bytes as they went out, with both bytes at the end of a line. Over SFTP, the length is that of the open file. When a
 server tells only about paths, and the length there changed while the file was opened, another file can have taken its place, so the
-status is 79, and nothing goes out. The original takes the length for a place in the
-input, and leaves out a part of that. Over HTTP, a dash sends all of the file, and an OFFSET at the end of the file or behind it ends
+status is 79, and nothing goes out. Over HTTP, a dash sends all of the file, and an OFFSET at the end of the file or behind it ends
 with status 18. When standard input or a pipe ends before OFFSET, the status is 26, or 31 over FTP. With
 .BR \-B ,
 that length does not tell how many lines the server has, as some servers keep the end of a line as two
 bytes and others as one. So once the server has more than the first line, the command reads the last 64 KiB of
 the file there, and goes on behind them. When they are not in the local file or no one may read them, it
-does what the original always does, which takes the length for a place in the local file and can leave
+takes the length for a place in the local file, as the original does, and can leave
 out a part of it. Either way, the file at the server keeps what it has.
 Before appending, check that the server returned a partial response
 starting at that offset. A complete response of exactly OFFSET bytes succeeds without appending, and so does a
 416 response, unless its page breaks off. When a 416 response names a total length above OFFSET, the local file is not
-whole, and the status is 33, where the original ends with 0. A local file that is longer than the server's counts as complete, as with
+whole, and the status is 33. A local file that is longer than the server's counts as complete, as with
 the original. With a dash, a local file
 whose length changes before the data arrives ends the transfer with status 23.
 Servers of IMAP, POP3, SMTP, TFTP, DICT, and Gopher send all of the source again. The
 command leaves OFFSET bytes of that out, and ends with status 36 when there are not so
-many, as with a source that is empty. The original curl appends all of it, so the file gets its start twice. The offset
+many, as with a source that is empty. The offset
 means nothing to telnet and to a WebSocket, whose output goes to the end of the file.
 A file that starts with the headers of
 .B \-i
 does not tell where to resume, so a dash with both ends with status 36 and leaves that file alone.
-The original counts the headers as a part of the source, and spoils the file.
 Combining this option with \-r is unsupported.
 .TP
 .B \-i, \-\-include
 Include response headers. With \-L, both \-i and \-I print redirect
 headers immediately on standard output. For named files, they hold
 up to 3200 KiB per transfer until the final response, or until the first byte
-from a server of another protocol. The original empties the file before that.
+from a server of another protocol. Until then, the file keeps what it has.
 When no final response comes, what a proxy or an interim response said goes only to a file that holds nothing yet.
 .TP
 .B \-D, \-\-dump-header FILE
@@ -1723,7 +1720,7 @@ untouched. The header that
 .B \-I
 asks for goes there all the same, and that of
 .B \-i
-only when the file holds nothing yet, where the original replaces what it holds. When a proxy refuses a tunnel, the status is 22 with the first option, and 56 with the second,
+only when the file holds nothing yet. When a proxy refuses a tunnel, the status is 22 with the first option, and 56 with the second,
 without either, or when the proxy speaks HTTP/2.
 .TP
 .B \-s, \-\-silent, \-S, \-\-show\-error
@@ -1742,8 +1739,8 @@ goes out, < one that arrives, and { or } the size of data. The notes tell each
 step of TLS, what the two sides agree on, and whose certificate the server has.
 Logins show, so take care where you post it. Control characters in the names of a
 certificate show as \e and two hexadecimal digits, as \e0A for a new line. So they
-do in errors and in %{certs}. The original writes them as they are, which lets a
-server add notes of its own, such as that a certificate is good.
+do in errors and in %{certs}, and a
+server cannot add notes of its own, such as that a certificate is good.
 .TP
 .B \-\-trace FILE, \-\-trace\-ascii FILE
 Write that and every byte to FILE, with hexadecimal digits or without. A dash
@@ -1769,8 +1766,8 @@ percent sign, and \en, \er, and \et for a new line, a carriage return, and a tab
 %{http_code}, %{response_code}, %{http_connect}, %{http_version}, %{method},
 %{scheme}, %{content_type}, %{redirect_url}, %{referer}, %{url}, %{urlnum},
 %{url_effective}, %{exitcode}, and %{errormsg} tell about the request and how it
-went. Before any response the status is 000. %{http_connect} is what a proxy answers to CONNECT, over HTTP/2 as well. After a redirect, the URL has no password, which the original
-shows in it, and in %{redirect_url} too.
+went. Before any response the status is 000. %{http_connect} is what a proxy answers to CONNECT, over HTTP/2 as well. After a redirect, the URL has no password,
+and neither has %{redirect_url}.
 .IP \(bu 2
 %{url.PART} and %{urle.PART} give a part of the URL as given or as last fetched:
 scheme, user, password, options, host, port, path, query, fragment, or zoneid.
@@ -1821,8 +1818,7 @@ second option says, the connection ends. The third turns the probes off.
 Send the first data with the packet that opens the connection, once the server has
 allowed that before. This works on Linux, and other systems open the connection as usual.
 A server that refuses such a connection gives status 56. An FTP or SMTP server without
-TLS speaks first, so a connection to one opens as usual, where the original curl waits for
-the server until its time is over.
+TLS speaks first, so a connection to one opens as usual.
 .TP
 .B \-\-mptcp
 Let the connection use several paths at once, with a server that can. Without support
@@ -1871,12 +1867,12 @@ too, or its own certificate in
 The original has more protocols: rtmpt, rtmpts, rtmpe, and rtmpte, which hide RTMP in HTTP or in a cipher that no one has published. A URL
 with one of them ends with status 1.
 .IP \(bu 2
-With an HTTPS proxy that speaks HTTP/2, %{http_connect} is the status that it gave, such as 200 or 403, where the original has 000.
+With an HTTPS proxy that speaks HTTP/2, %{http_connect} is the status that it gave, such as 200 or 403.
 .IP \(bu 2
 For a file:// URL,
 .B \-r \-N
-with an N above the size of the file gives all of it, as a server does, where the original ends with status 36. A directory
-gives its names in order, where the original leaves them as the system has them.
+with an N above the size of the file gives all of it, as a server does. A directory
+gives its names in order.
 .TP
 .B \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-ech, \-\-ssl\-sessions
 Unsupported, as in Debian's build of the original, which ends with status 2 as well. To choose
@@ -1889,34 +1885,30 @@ There are no engines, so this ends with status 53. The name list says so.
 .SS The notes of \-v
 A few notes differ from the original's. With
 .BR \-4 ,
-the addresses of localhost say "IPv6: (none)", where the original names ::1. After an empty reply the connection is closing,
-where the original says shutting down. A bad chunk, and a body in chunks that is larger than
+the addresses of localhost say "IPv6: (none)". After an empty reply the connection is closing.
+A bad chunk, and a body in chunks that is larger than
 .B \-\-max\-filesize
-allows, give one note about the reason, where the original adds a second one. When a length in the header is above that size, the
+allows, give one note about the reason. When a length in the header is above that size, the
 end of the header comes ahead of the note, and not after it. At the limit of
 .B \-\-max\-redirs
-the last note says that the connection is closing, where the original says first that it is left intact.
+the last note says that the connection is closing.
 .SS HTTP
 Compressed data that end too early give status 18, though the body has the length
-that the server named. The original curl reports success, and what is missing
-goes unseen. A gzip body can have several members, as gzip(1) writes them, where the
-original stops after the first one with status 23. Data with two compressions, one inside the other, go
+that the server named. A gzip body can have several members, as gzip(1) writes them. Data with two compressions, one inside the other, go
 out in parts of 64 KiB, even with \-N.
 .PP
 A reply whose first line has HTTP in small letters, or a version such as HTTP/2.0, counts as one of HTTP/1.0 with the
-status that the line gives, or 200 if it gives none. The original reports status 200 for it, whatever it says, so that a 100 in small
-letters ends the transfer there, where the body goes out here. Two lengths that differ in one
-header, or a length such as 2x, end the transfer with status 8, where the original goes on. A header that breaks off gives status 18,
-where the original reports success. The header of a reply over HTTP/1 can have up to 300 KiB.
+status that the line gives, or 200 if it gives none. Two lengths that differ in one
+header, or a length such as 2x, end the transfer with status 8. A header that breaks off gives status 18.
+The header of a reply over HTTP/1 can have up to 300 KiB.
 .PP
 A server can reset an HTTP/2 stream without an error before its reply ends. When the reply
-names no length, it may be cut off, and the transfer fails with status 92, where
-the original curl reports success. So it does for a header over HTTP/1.1 that has no end, which gives
-status 18 here.
+names no length, it may be cut off, and the transfer fails with status 92.
+A header over HTTP/1.1 that has no end gives status 18.
 .PP
 The lines of a header over HTTP/1.1 can end in a line feed alone, and go on in a line that starts with a blank.
 A header with a null character ends the transfer with status 8. So does a Content\-Length that is no number,
-that is too large, or that is there with two values, where the original uses the last one or none. One that goes on in
+that is too large, or that is there with two values. One that goes on in
 a second line gives status 56, and so does a Transfer\-Encoding.
 When the body comes in chunks, no length counts. The query of a URL that ends in a question mark goes out
 without it.
@@ -1930,8 +1922,7 @@ adds the reason and the number that the server gave. Fields that follow the body
 .B \-i
 and
 .B \-D
-put those of a header, as over the other versions. The original writes them into the body over
-HTTP/3, so a file has more in it than the server's. A path that carries no datagrams of 1200 bytes
+put those of a header, as over the other versions. A path that carries no datagrams of 1200 bytes
 has no QUIC. A server that asks for a Retry with a token of more than 944 bytes gets no
 answer to it.
 .SS Connections
@@ -1940,23 +1931,20 @@ holds bytes past the end of its last HTTP/1.1 reply is closed. Each request over
 a reply header of up to 64 KiB and interim replies of up to 64 KiB together, and no server
 push. A reply with status 300 or higher ends a body that is still on
 its way, and over HTTP/1.1 the connection with it. After any other reply, the rest of the body goes
-out first, also when something follows the reply over HTTP/1.1, where the original stops with status 0
-though the server does not have all of it. A server that takes nothing more can keep the command waiting, as it
+out first, also when something follows the reply over HTTP/1.1, so that the
+server has all of it. A server that takes nothing more can keep the command waiting, as it
 does with the original, until
 .B \-m
 ends the transfer. Over HTTP/2 and HTTP/3,
 .B %{size_upload}
-is what went out, where the original adds what it still held.
+is what went out, without what the command still held.
 .PP
 With
 .BR \-\-limit\-rate ,
-a reply that comes before the end of an upload is seen sooner than by the original, which first sends the data of a
-whole second. So
-.B %{size_upload}
-is smaller then, and with a
+a reply that comes before the end of an upload is seen at once. With a
 .B \-\-max\-time
-below a second a reply such as 413 or 307 can end the transfer with its own status, where the original
-gives 28 and writes nothing. After a 200 the status is 28 in both, but here the body of the reply is in the output.
+below a second a reply such as 413 or 307 can end the transfer with its own
+status. After a 200 the status is 28, and the body of the reply is in the output.
 .PP
 A server can close an open connection just as the next request goes out. If
 that ends an HTTP/1.1 or HTTP/3 connection without a word, the request goes out once more over
@@ -1966,12 +1954,12 @@ server says that it did not take it. One that the server took goes on when the s
 its reason is. No option turns this off. A run of curl with one
 URL and no redirect starts with a new connection, so it sends the request once
 over HTTP/1.1. An FTP session that ends without an answer to the first command of a transfer, or with the
-reply 421, gives way to a new one in the same way, where the original fails with status 56 or 28.
+reply 421, gives way to a new one in the same way.
 .PP
 .B \-\-interface
-refuses a value with an empty name, such as "host!", with status 2. The original
-ignores it and connects from anywhere. A name with addresses of both families, such as localhost, works with a
-server of either one, where the original tries only the first. The option also counts
+refuses a value with an empty name, such as "host!", with status 2.
+A name with addresses of both families, such as localhost, works with a
+server of either one. The option also counts
 for the server of
 .BR \-\-doh\-url ,
 and
@@ -1983,8 +1971,7 @@ with another value starts a connection of its own.
 .PP
 An answer of the server of
 .B \-\-doh\-url
-counts only for the name in the question and for the aliases that lead on from it. The original also
-takes the address of any other name in the answer. With
+counts only for the name in the question and for the aliases that lead on from it. With
 .B \-4
 or
 .BR \-6 ,
@@ -1992,8 +1979,8 @@ only that kind of address is asked for.
 .PP
 For
 .BR \-\-alt\-svc ,
-the command follows each place that a header names, and the original stops after the first one that
-has a parameter. The word clear removes the places of a server, which it does not in the original. A host or a port that cannot be one does not count, and
+the command follows each place that a header names, also behind one that
+has a parameter. The word clear removes the places of a server. A host or a port that cannot be one does not count, and
 the time that a cache has held a reply counts against its places. With
 .BR \-k ,
 the places that a server names go into the file too, although nobody checked who it is. When the option comes twice, the last
@@ -2005,84 +1992,77 @@ words of a server in small letters too, and it waits two minutes for each reply.
 .PP
 The command refuses a control character in the user name or the password for a mailbox.
 It takes nothing from inside a message for a reply of the server. A POP3 message that the server
-does not end gives status 18, where the original curl reports success. With
+does not end gives status 18. With
 .B \-\-crlf
-an IMAP server gets the length of what it will read, where the original
-names the length of the file and leaves the server waiting or with a cut message.
+an IMAP server gets the length of what it will read, and not that of the file.
 A mailbox connection serves another transfer only with the same options about the login, such as
 .B \-\-digest
 or
 .BR \-\-login\-options ,
-and so does one for SMTP, where the original also takes one that another kind of login opened.
+and so does one for SMTP.
 After a command of
 .B \-X
-that can open or close a mailbox, the next transfer opens its own again, where the original
-sends its command to the wrong one. News about the flags of a message does not end the wait for
+that can open or close a mailbox, the next transfer opens its own again. News about the flags of a message does not end the wait for
 the message that the URL names, as it does in the original.
 .SS WebSocket, gopher, and telnet
-A WebSocket that ends within a frame or a message gives status 18, where the original curl
-reports success. A ping that arrives in parts gets an answer with all of its text, and
+A WebSocket that ends within a frame or a message gives status 18.
+A ping that arrives in parts gets an answer with all of its text, and
 none of that goes to the output. Like the original, the command does not check
-Sec\-WebSocket\-Accept. It answers a close frame with one of its own and ends the transfer,
-where the original says nothing and waits for the server to end the connection.
+Sec\-WebSocket\-Accept. It answers a close frame with one of its own and ends the transfer.
 .PP
-The command refuses the end of a line in a gopher URL, which has no place there. The original curl
-sends it, so a URL from somewhere else could give commands to a server of another protocol on
-your network. A telnet server that asks for a type of terminal or a display that no
+The command refuses the end of a line in a gopher URL, which has no place there:
+a URL from somewhere else could give commands to a server of another protocol on
+your network with it. A telnet server that asks for a type of terminal or a display that no
 .B \-t
-names gets no answer, where the original curl crashes. A command right after a
+names gets no answer. A command right after a
 carriage return counts, and is not a part of the output. In the parameters of an option,
 .B \-v
 shows a dot for each control character.
 .SS Directories, MQTT, and RTSP
-When an LDAP server names another server that has more, the output goes on with the next entry, where the
-original loses all that come after that and ends with status 0. No URL or part of one leads to that other
-server. A value or a name with the end of a line in it is in Base64, where the original writes it as it is, so that a
-server can add lines to the output. A wrong escape in the URL or one that means a NUL ends with status 3, where the
-original searches with a part of the text. A server that does not speak LDAP ends the transfer with
-status 56 at once, where the original waits, and so does a message of more than 256 MiB. A connection
-serves another transfer only with the same options about the login, where the original also takes one that
-another kind of login opened.
+When an LDAP server names another server that has more, the output goes on with the next
+entry. No URL or part of one leads to that other
+server. A value or a name with the end of a line in it is in Base64, so that no
+server can add lines to the output. A wrong escape in the URL or one that means a NUL ends with status 3.
+A server that does not speak LDAP ends the transfer with
+status 56 at once, and so does a message of more than 256 MiB. A connection
+serves another transfer only with the same options about the login.
 .PP
-A reply of an MQTT server that is no reply ends with status 8. The original takes some of them as good
-ones, waits for ever after others, or loses messages and ends with status 0. A message of 256 MiB or more, which
+A reply of an MQTT server that is no reply ends with status 8. A message of 256 MiB or more, which
 MQTT does not have, ends with status 55 before it goes out.
 .PP
 For RTSP, a field Transport of
 .B \-H
-goes out once, where the original also puts it in front of the next field without the end of its line.
-The requests over one connection have the numbers 1, 2, 3, and so on, where the original gives 0 to
-each one of another URL. A Content-Length of
+goes out once.
+The requests over one connection have the numbers 1, 2, 3, and so on, whatever URL they are for. A Content-Length of
 .B \-H
 does not go out, as no body follows it. Media that come before a reply are not taken for one.
 .B \-\-aws\-sigv4
-signs with the names that you give, which the original does not look at here.
-NTLM works, where the original opens a new connection for each request and never gets in. A Proxy\-Authorization of
+signs with the names that you give.
+NTLM works, as all its requests go over one connection. A Proxy\-Authorization of
 .B \-H
-does not go to the server behind a proxy, where the original sends it.
+does not go to the server behind a proxy.
 .SS RTMP and SMB
 The start of an FLV file from
 .B rtmp
-always says that it has video and sound, where the original looks at the first parts. A stream whose times are all zero arrives, where the
-original writes nothing. When a publisher leaves, the download ends, where the original waits for the next one.
+always says that it has video and sound. A stream whose times are all zero arrives too. When
+a publisher leaves, the download ends.
 .PP
 SMB has no dialect after SMB 1 here, as in the original. A server that would take the password itself, without
 a challenge, does not get it. The older one of the two answers to a challenge, which is the easiest to break,
 does not go out: its place has the newer one. A name with letters that are not ASCII goes out in UTF\-16, so the server
-finds it, where the original sends its bytes and ends with status 78 for most servers. An upload with
+finds it. An upload with
 .B \-\-crlf
-arrives in whole, where the original leaves out a byte at the end for each line. When the server goes away in the middle of a file, the
-status is 56, where the original waits for ever.
+arrives in whole. When the server goes away in the middle of a file, the
+status is 56.
 .SS The program of \-\-libcurl
 The program of
 .B \-\-libcurl
-holds every text in whole, where the original cuts one after 2,000 bytes and still names the full
-length of the data, so that its program sends whatever lies behind them in memory. Ours also calls
+holds every text in whole. It also calls
 curl_easy_reset() before a transfer that lacks a setting of an earlier one, which would otherwise count
 again, such as the data of a POST. A transfer without cookies after one with them gets a handle of its
-own, where the program of the original sends it the cookies. With
+own. With
 .BR \-\-parallel ,
-the original writes a program that transfers nothing.
+the program makes the transfers one after the other.
 .SS Options that change nothing
 Scripts can give the next options, and they change nothing. Either the system or
 this curl already behaves as they ask, or they are about a protocol, a kind of

@@ -699,7 +699,7 @@ fn parse_options(
             let s = syntax(bytes);
             match opt.name {
                 "help" => return output(help(name)),
-                "version" => return output(format!("{}\n", bu_diag::version_line(name, version))),
+                "version" => return output(format!("{}\n", bu_diag::version_text(name, version))),
                 "copyright" => return output(format!("Wonderland gawk\n{}", bu_diag::LICENSE)),
                 "assign" | "field-separator" => assignments.push((opt.name, bytes.to_vec())),
                 "file" | "exec" | "include" => {

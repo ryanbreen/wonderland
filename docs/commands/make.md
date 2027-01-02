@@ -4,7 +4,7 @@
 
 Bring files up to date by the rules of a makefile.
 
-Compared with **GNU Make 4.4.1**, the version in Debian 13, in all of its [293 test cases](../../userland/make/suite).
+Compared with **GNU Make 4.4.1**, the version in Debian 13, in 293 of its [301 test cases](../../userland/make/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -193,6 +193,8 @@ target ... : prerequisite ... | order-only ...
 ```
 
 Each line of a recipe begins with a tab, or with the first character of `.RECIPEPREFIX`. A recipe can also follow the prerequisites after a semicolon. Files behind the bar have to be there, but it does not matter how old they are.
+
+A backslash in front of a blank, :, |, ;, =, or # makes that sign a part of the name, as in `a\ b` for the file 'a b'. In front of \*, ?, and \[ it asks for the file that has this sign in its name. Two of them in front of such a sign are one backslash, and the sign keeps its meaning. In \$(wildcard ...), too, a backslash keeps a blank in a name.
 
 - **`%.o: %.c`**\
   A pattern rule. The part that % stands for is the stem, and is the same on both sides. Of several rules that fit and whose prerequisites can be had, the one with the shortest stem is taken.
@@ -385,14 +387,15 @@ Each variable of the environment is a variable of the makefile, which can change
 - Two things are left out on purpose. There is no `load`: it takes plug-ins that are compiled against the inner C interface of GNU make, and would run other people's C code inside this program. And there is no Guile, which is a whole Scheme interpreter inside make. Debian's standard make has none either, only its package make-guile does. Here \$(guile ...) does nothing, and .FEATURES names neither. A makefile that asks .FEATURES first goes on.
 - `--version` says that this is Wonderland's make. A script that looks for the words "GNU Make" at the start of the first line does not find them. `MAKE_VERSION` is 4.4.1.
 - A random order of `--shuffle` with a number is another one than that of GNU Make with the same number.
-- `-p` lists variables and rules in another order, and has no figures about its own tables. With `-d` and more than one job, a line can come once where GNU Make has it twice.
-- Files that a chain of rules made in between are deleted at the end in the order of their making. That of GNU Make can differ.
+- `-p` lists variables and rules in another order, and has no figures about its own tables. With `-d` and more than one job, the lines can be fewer.
+- Files that a chain of rules made in between are deleted at the end in the order of their making.
 - The rules of an archive member do not count for a goal with a wildcard, as in make 'lib.a(\*.o)'. A target or prerequisite of the makefile can have one.
-- A file that was there before make began, and that no recipe changed, is not deleted as one in between. GNU Make deletes some of them, such as a second target of a pattern rule.
+- A file that was there before make began, and that no recipe changed, is not deleted as one in between, also when it is a second target of a pattern rule.
 - Makefiles that have to be made are made one after the other. `-j` counts for what each of them needs.
 - Where rules need each other in a circle, another one of the prerequisites can be dropped. The same holds for a file that groups of targets, patterns, and rules of its own make at once.
+- \\; and \\= are parts of a name among the prerequisites here, as in all: a\\;b. No recipe begins there, and no variable of the target is set. In the value of a variable of a target, \\; stays as it is.
 - What stands in MAKEFLAGS in the environment is taken as it is: a `$(...)` in it is not expanded.
-- Some rules that need themselves without end, such as sub/%: sub/%, end with a message here, where GNU Make runs out of memory.
+- Some rules that need themselves without end, such as sub/%: sub/%, end with a message.
 
 ## Related
 

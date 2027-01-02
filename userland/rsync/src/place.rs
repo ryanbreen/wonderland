@@ -17,6 +17,7 @@ use bu_rsync::{
 };
 use bu_sys::{server::close_checked, Entry};
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     fs,
     io::{self, ErrorKind},
@@ -169,10 +170,10 @@ impl<'a> Place<'a> {
         bu_sys::user_ids().1 == 0
     }
     /// The name that a file of the list has here.
-    pub fn here(&self, name: &[u8]) -> Vec<u8> {
+    pub fn here<'n>(&self, name: &'n [u8]) -> Cow<'n, [u8]> {
         match &self.single {
-            Some(single) => single.clone(),
-            None => name.to_vec(),
+            Some(single) => Cow::Owned(single.clone()),
+            None => Cow::Borrowed(name),
         }
     }
     pub fn lost(&self, what: &str, name: &[u8], e: &io::Error) {
@@ -195,11 +196,10 @@ impl<'a> Place<'a> {
     }
     /// A path of NAME for the calls that take no open folder.
     pub fn reach(&mut self, name: &[u8]) -> io::Result<Held> {
-        let full = self.tree.full(name);
         let (dir, base) = Tree::split(name);
         let base = if base.is_empty() { b"." } else { base };
         let dir = self.tree.held(dir)?.clone();
-        Ok(Held { at: attrs::reach(&dir, base, || full)?, _dir: dir })
+        Ok(Held { at: attrs::reach(&dir, base, || self.tree.full(name))?, _dir: dir })
     }
 
     /// The same for a name that is a folder at the sender. With --keep-dirlinks a link to a folder is as good.
@@ -387,7 +387,7 @@ impl<'a> Place<'a> {
         let here = self.here(name);
         let mut gone = 0;
         for one in extra.attrs.xattrs.iter().filter(|one| one.size > SHORT_VALUE) {
-            let at = Known::At(here.clone(), one.name.clone());
+            let at = Known::At(here.to_vec(), one.name.clone());
             let has = self.value(&at).is_some_and(|value| is_value(&value, one));
             let mut known = crate::link::lock(&self.known);
             if let Some(Known::Value(value)) = known.get(&one.value).filter(|_| has) {
@@ -503,10 +503,12 @@ impl<'a> Place<'a> {
                 ok = false;
             }
         }
+        // The mask of an ACL can have changed the mode.
+        let mut masked = false;
         if o.acls && !file.is_link() {
             let result = self.reach(name).and_then(|at| {
                 let none = Default::default();
-                attrs::set_acl(&at, extra.attrs.access.as_deref().unwrap_or(&none), mode, false)?;
+                masked = attrs::set_acl(&at, extra.attrs.access.as_deref().unwrap_or(&none), mode, false)?;
                 if file.is_folder() {
                     attrs::set_acl(&at, extra.attrs.default.as_deref().unwrap_or(&none), mode, true)?;
                 }
@@ -517,8 +519,6 @@ impl<'a> Place<'a> {
                 ok = false;
             }
         }
-        // The mask of an ACL can have changed the mode.
-        let masked = o.acls && extra.attrs.access.is_some();
         if !file.is_link() && (masked || mode != look.mode & 0o7777) {
             let result = match &self.open {
                 Some(file) => file.set_permissions(PermissionsExt::from_mode(mode)),

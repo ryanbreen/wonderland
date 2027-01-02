@@ -28,6 +28,7 @@
     {"id": "operators-unknown", "argv": [], "source": "gnu"},
     {"id": "braces", "argv": [], "source": "gnu"},
     {"id": "braces-tilde", "argv": [], "source": "gnu"},
+    {"id": "braces-large", "argv": [], "source": "gnu"},
     {"id": "tilde", "argv": [], "source": "gnu"},
     {"id": "home-in-patterns", "argv": [], "source": "gnu"},
     {"id": "extended-patterns", "argv": [], "source": "gnu"},

@@ -281,6 +281,30 @@ fn a_device_is_copied_and_written_when_that_is_asked() {
 }
 
 /// Only these systems make one for a user who is not root.
+/// A backup that goes by the time of the last change would take each folder again after every run.
+#[test]
+#[cfg(target_os = "linux")]
+fn access_lists_that_are_right_are_not_set_again() {
+    let lab = Lab::new("lists");
+    lab.write("src/plain/f", b"x", 5);
+    lab.write("src/listed/f", b"x", 5);
+    let mut list = bu_acl::Acl(Vec::new());
+    for (tag, id, perm) in [(bu_acl::USER_OBJ, 0, 7), (bu_acl::USER, 1, 5), (bu_acl::GROUP_OBJ, 0, 5), (bu_acl::MASK, 0, 5), (bu_acl::OTHER, 0, 0)] {
+        list.0.push(bu_acl::Entry::new(tag, id, perm));
+    }
+    for default in [false, true] {
+        // Not every file system has such lists.
+        let _ = bu_sys::acl::set(&lab.0.join("src/listed"), default, false, &list.encode());
+    }
+    let changed = || ["plain", "listed"].map(|name| fs::metadata(lab.0.join("dst").join(name)).map(|it| (it.ctime(), it.ctime_nsec())).unwrap());
+    let (status, said) = lab.rsync(&["-aA", "src/", "dst/"]);
+    assert_eq!(status, 0, "{said}");
+    let before = changed();
+    sleep(Duration::from_millis(50));
+    lab.rsync(&["-aA", "src/", "dst/"]);
+    assert_eq!(changed(), before);
+}
+
 #[test]
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 fn a_socket_is_copied_as_one() {

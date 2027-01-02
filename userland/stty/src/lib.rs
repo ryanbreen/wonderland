@@ -18,7 +18,7 @@ use std::{
 static VERSION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!(
         "{}\n",
-        bu_diag::version_line("stty", env!("CARGO_PKG_VERSION"))
+        bu_diag::version_text("stty", env!("CARGO_PKG_VERSION"))
     )
 });
 const HELP: &str = "Usage: stty [-F DEVICE] [-a | -g | SETTING ...]

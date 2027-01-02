@@ -1,0 +1,28 @@
+cat > Makefile <<'E'
+X = b
+b = c
+say = $(info said $(1))
+$(call say,one);
+$(call say,two) ; echo not run
+$(eval A = x\)
+B = [$($(X)]
+ifeq (a),a)
+$(info no)
+else ifeq ((),),())
+$(info no)
+else ifeq (),)
+$(info no)
+else
+$(info last)
+endif
+ifneq ((a,b),(a,b))
+$(info no)
+else ifeq ((a,b), (a,b))
+$(info pairs)
+endif
+all: ; @echo '$(A)' '$(B)' '$(X:=c)'
+E
+make -s all 2>&1
+printf '$(info [$(V)])\nall: ; @echo "[$(V)]"\nV = end\\\n' | make -s -f -
+printf 'all:\n\techo a\\\n' > end; make -f end
+printf '; echo\nall:\n' > end; make -s -f end 2>&1

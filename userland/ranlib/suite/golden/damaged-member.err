@@ -1,0 +1,1 @@
+{prog}: names.a(first.o): invalid ELF string table index, so the index can lack names of it

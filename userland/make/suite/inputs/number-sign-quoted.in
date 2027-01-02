@@ -1,0 +1,37 @@
+cat > Makefile <<'E'
+all: CMD = sed -n /^\#x/p f
+all: a := a \\\# b \# c \\# d
+all: export B = one\#two # three
+all: override C = one \# two
+all: private D += \# one ; two
+%ll: E = of a pattern \# here
+F = a \\\# b \# c \\# d
+export G = one\#two # three
+override H = one \# two
+define I
+a \# b # c
+endef
+define J =
+a \\\# b
+endef
+$(eval K = eval \# one)
+$(eval all: L = eval \# one)
+$(eval all: M = eval \\\# one)
+N = $(subst \#,x,a\#b)
+O = $(shell printf '%s' '\#')
+ifeq (a\#b,a\#b)
+P = same
+endif
+Q != printf '%s' 'a\#b' # c
+all: R = $(subst b,\#,abc) \# $(subst \#,y,\#z)
+.PHONY: all v\#w x\\\#y
+all: v\#w x\\\#y ; @echo first \# here
+	@printf '%s\n' '$(CMD)' '$(a)' "$$B" '$(C)' '$(D)' '$(E)' '$(F)' "$$G" '$(H)' '$(I)' '$(J)' '$(K)' '$(L)' '$(M)'
+	@printf '%s\n' '$(N)' '$(O)' '$(P)' '$(Q)' '$(R)' # \# here
+v\#w x\\\#y: ; @echo '$@' \# '#'
+E
+make -s
+make -s 'X=a\#b' 'Y=#' -f - <<'E'
+all: Z = $(X)\#$(Y)
+all: ; @echo '$(X)' '$(Y)' '$(Z)'
+E
