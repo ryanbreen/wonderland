@@ -1,0 +1,40 @@
+# The action for EXIT after a variable that `set -u` refuses runs where the command stood.
+n=0
+while IFS= read -r c; do
+  n=$((n+1)); echo "== $c"
+  cat > tr$n <<E
+trap 'echo "[\$LINENO] [\${BASH_LINENO[*]}] [\${FUNCNAME[*]}] [\${#BASH_SOURCE[@]}] \$? \$BASH_COMMAND \$x"' EXIT
+g() { local x=in
+  echo hi
+  $c
+}
+f() {
+
+  g a b
+}
+f
+E
+  $BASH tr$n 2>&1; echo "= $?"
+done <<'E'
+exit 3
+set -u; echo $no
+set -u; y=$no
+set -e; false
+set -u; :
+set -u; exit 4
+set -u; [ $no ]
+set -u; echo ${no2[1]}
+set -u; local z=$no
+set -u; (echo $no); echo more
+set -u; x=$(echo $no); echo more
+set -u; { echo $no; }
+set -u; if echo $no; then :; fi
+set -u; : $((no+1))
+set -e; cat < /nosuch
+exec /nosuch
+set -E; trap 'echo ERR $LINENO ${FUNCNAME[*]}' ERR; set -eu; false
+set -E; trap 'echo ERR $LINENO ${FUNCNAME[*]}' ERR; set -eu; echo $no
+set -u; case $no in *) ;; esac
+set -u; [[ $no ]]
+set -u; for i in $no; do :; done
+E

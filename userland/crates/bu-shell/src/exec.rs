@@ -886,13 +886,30 @@ impl Shell {
             self.own.assignments = outer;
             return result;
         }
-        if let Some(text) = self.capture_directly(list)? {
-            return Ok(text);
+        let before = self.count_from_here(list);
+        let result = match self.capture_directly(list) {
+            Ok(None) => self.capture(list.ends_in_program(), |shell| match list.only_reads() {
+                Some(redirects) if !shell.dash => shell.copy_file(redirects),
+                _ => shell.list(list, true),
+            }),
+            Ok(Some(text)) => Ok(text),
+            Err(unwind) => Err(unwind),
+        };
+        self.lines_before = before;
+        result
+    }
+
+    /// In bash, the lines of a substitution go on from that of the command it is in, which can be
+    /// further down when the word has several. The result is what to put back in `lines_before`.
+    pub fn count_from_here(&mut self, list: &List) -> isize {
+        let before = self.lines_before;
+        if self.bash {
+            let first = list.0.first();
+            if let Some(command) = first.and_then(|item| item.and_or.first.commands.first()) {
+                self.lines_before = command.line as isize - self.line as isize;
+            }
         }
-        self.capture(list.ends_in_program(), |shell| match list.only_reads() {
-            Some(redirects) if !shell.dash => shell.copy_file(redirects),
-            _ => shell.list(list, true),
-        })
+        before
     }
 
     /// Run a substitution that is one simple command and cannot change the shell
@@ -1204,6 +1221,9 @@ impl Shell {
         let ends = self.ends.len();
         let announced = std::mem::take(&mut self.announced);
         let starts = std::mem::take(&mut self.starts);
+        let sole = std::mem::take(&mut self.sole);
+        self.sole =
+            sole && matches!(command.kind, Kind::Subshell(_)) && command.redirects.is_empty();
         if starts {
             // A process that was started for a subshell is that one subshell.
             self.subshells -= usize::from(matches!(command.kind, Kind::Subshell(_)));
@@ -1215,6 +1235,7 @@ impl Shell {
             }
             self.halted = false;
             self.settles = starts;
+            self.apart = starts || sole;
             let watched = self.traps.pseudo && self.traps.has(ERR);
             let result = self.simple(simple, &command.redirects, tail);
             if self.ends.len() > ends {
@@ -1254,9 +1275,17 @@ impl Shell {
         if self.in_subshell(command) && !starts && !replaces {
             return self.compound(command, false, starts);
         }
-        let keeps = std::mem::take(&mut self.own.keeps);
+        let keeps = self.own.keeps;
+        self.own.keeps &= self.bash;
         let scope = self.saved.len();
-        self.line = self.line_of(if self.dash { command.line } else { command.end });
+        self.line = self.line_of(match (&command.kind, self.body_line) {
+            _ if self.dash => command.line,
+            (Kind::Test(_) | Kind::Arith(_) | Kind::Subshell(_), _) => command.end,
+            // In a function of bash, the others have its line.
+            (Kind::Count { .. }, Some(_)) => command.line,
+            (_, Some(line)) => line,
+            _ => command.end,
+        });
         // In dash the action for EXIT comes after their end, except with `&`.
         let stay = replaces || starts && (!self.dash || keeps);
         let opened = if stay {
@@ -1438,13 +1467,15 @@ impl Shell {
         match self.dash {
             // Its texts are those of the subshell.
             true => redirects.any(is_text),
-            false => self.bash && !redirects.all(Redirect::is_plain),
+            // An action that runs after it in the shell writes where that does.
+            false => self.bash && (self.traps.any() || !redirects.all(Redirect::is_plain)),
         }
     }
 
     #[inline(never)]
     fn subshell(&mut self, command: &Command, list: &List, tail: bool, starts: bool) -> Flow {
-        if starts || tail && !self.stays() {
+        let sole = std::mem::take(&mut self.sole) && self.bash;
+        if starts || sole || tail && !self.stays() {
             self.traps.nest(self.bash);
             self.nested = true;
             self.failed_line = None;
@@ -1452,6 +1483,8 @@ impl Shell {
             self.substitutes = false;
             self.jobs.nest(self.bash || self.dash);
             self.forget_loops();
+            // In a pipeline the action for ERR runs in it too.
+            self.sole = list.is_sole() && (!starts || self.own.keeps);
             return self.list(list, true).or(Err(Unwind::Exit));
         }
         let text = self.text.clone();
@@ -1476,6 +1509,7 @@ impl Shell {
             shell.nested = true;
             shell.failed_line = None;
             shell.jobs.nest(shell.bash || shell.dash);
+            shell.sole = list.is_sole();
             shell.list(list, true)
         })?;
         let statuses = self.finish_foreground(job)?;
@@ -2453,7 +2487,11 @@ impl Shell {
         let in_child = program && (self.bash || plain && assignments.is_none());
         let (own, later) = redirects.split_at(if in_child { 0 } else { redirects.len() });
         let settles = std::mem::take(&mut self.settles);
+        let apart = std::mem::take(&mut self.apart);
         if self.bash {
+            if apart && program {
+                self.traps.forget_pseudo();
+            }
             if settles {
                 if program || words[0] == b"command" {
                     self.traps.passes = false;
@@ -2660,7 +2698,7 @@ impl Shell {
     fn line_of(&self, line: usize) -> usize {
         match self.lines_before {
             0 => line,
-            before => line.saturating_sub(before).max(1),
+            before => line.saturating_add_signed(before.saturating_neg()).max(1),
         }
     }
 
@@ -2687,10 +2725,12 @@ impl Shell {
             });
         }
         let failed_line = self.failed_line;
+        let own = self.bash.then_some(function.body.line);
+        let body_line = std::mem::replace(&mut self.body_line, own);
         let counted = self.count_arguments(&words);
         let before = self.lines_before;
         self.lines_before = if self.bash && self.session && self.scripts.is_empty() {
-            function.body.line.saturating_sub(1)
+            function.body.line.saturating_sub(1) as isize
         } else {
             0
         };
@@ -2737,6 +2777,7 @@ impl Shell {
             self.bring_back_pseudo(traps);
         }
         self.failed_line = failed_line;
+        self.body_line = body_line;
         self.lines_before = before;
         if let Some(source) = source {
             self.source = source;

@@ -15,6 +15,7 @@ use std::{
 
 mod ahead;
 mod typed;
+use crate::printer::substitution;
 use ahead::Cause;
 
 #[derive(Debug)]
@@ -423,7 +424,10 @@ impl<'a> Parser<'a> {
     fn spelled(&self, start: usize, end: usize) -> Bytes {
         let mut text = Vec::new();
         let mut at = start;
-        for (part, new) in &self.respelled {
+        let first = self
+            .respelled
+            .partition_point(|(part, _)| part.start < start);
+        for (part, new) in &self.respelled[first..] {
             if part.start >= at && part.end <= end {
                 text.extend(self.input.between(at, part.start));
                 text.extend(new);
@@ -682,6 +686,30 @@ impl<'a> Parser<'a> {
         Ok(true)
     }
 
+    /// The newline after the last command of a list. In bash, one that is only a word has the line
+    /// behind the here-documents that start there: the reader looks for its next word.
+    fn newline_of(&mut self, list: &mut List) -> Parsed<bool> {
+        self.skip_blank();
+        let waits = self.dialect.bash && !self.pending.is_empty();
+        let line = self.input.line;
+        let found = self.newline()?;
+        if let (true, true, Some(item)) = (found, waits, list.0.last_mut()) {
+            let and_or = &mut item.and_or;
+            let last = and_or
+                .rest
+                .last_mut()
+                .map_or(&mut and_or.first, |(_, last)| last);
+            if let Some(command) = last.commands.last_mut() {
+                let word = matches!(&command.kind, Kind::Simple(simple)
+                    if simple.words.len() == 1 && simple.assignments.is_empty());
+                if word && command.redirects.is_empty() {
+                    command.line += self.input.line - line - 1;
+                }
+            }
+        }
+        Ok(found)
+    }
+
     fn newlines(&mut self) -> Parsed<()> {
         while self.newline()? {}
         Ok(())
@@ -714,7 +742,7 @@ impl<'a> Parser<'a> {
             return Ok(None);
         }
         let mut list = List::new();
-        while !self.newline()? {
+        while !self.newline_of(&mut list)? {
             if self.at(0).is_none() {
                 self.here_documents()?;
                 break;
@@ -755,6 +783,7 @@ impl<'a> Parser<'a> {
         list.0.push(Item {
             and_or,
             background: operator == Some("&"),
+            line: !separated && self.at(0) == Some(b'\n'),
             text,
         });
         Ok(separated)
@@ -774,7 +803,7 @@ impl<'a> Parser<'a> {
             if closes || self.at(0).is_none() {
                 return Ok(list);
             }
-            if !self.item(&mut list)? && !self.newline()? {
+            if !self.item(&mut list)? && !self.newline_of(&mut list)? {
                 return Ok(list);
             }
         }
@@ -2382,7 +2411,11 @@ impl<'a> Parser<'a> {
                     if depth == 0 && self.is_process() =>
                 {
                     self.nest()?;
+                    let start = self.input.pos;
                     let list = Rc::new(self.substitution()?);
+                    if self.keeps {
+                        self.respell(start, self.input.pos, substitution(&[b, b'('], &list));
+                    }
                     let read = b == b'<';
                     make_room(parts);
                     parts.push(Part::Process { list, read });
@@ -2614,6 +2647,7 @@ impl<'a> Parser<'a> {
                 part?
             }
             Some(b'(') => {
+                let start = self.input.pos;
                 let begins = self.at(2) == Some(b'(');
                 let parts = if begins {
                     self.nest()?;
@@ -2631,6 +2665,9 @@ impl<'a> Parser<'a> {
                         } else {
                             self.substitution().map(|list| Part::Command(Rc::new(list)))
                         };
+                        if let (true, Ok(Part::Command(list))) = (self.keeps, &part) {
+                            self.respell(start, self.input.pos, substitution(b"$(", list));
+                        }
                         let ends = endless.is_none() && self.at(0).is_none();
                         let endless = if ends && begins { Some(line) } else { endless };
                         part.map_err(|error| self.or_endless(error, endless))?

@@ -1,0 +1,15 @@
+map() { local r=0; for _ in "${@:2}"; do "$1" "$_" || (( $# > 255 ? r=1 : ++r )); done; return $r; }
+map echo a b
+f() { local r=0 q=1; echo "1 $_"; for _ in a b; do echo "2 $_"; echo "3 $_"; done; }; f
+for _ in x y; do echo $_ "$_"; done
+g() { for _ in "$@"; do :; echo "4 $_"; true z; echo "5 $_"; done; }; g p q
+read _ <<< "one two"; echo "6 $_"
+_=5; echo "7 $_"; printf -v _ hey; echo "8 $_"
+for _ in 1 2; do "echo" "11 $_"; done
+case $_ in *) echo "12 $_";; esac
+for _ in 1 2; do [[ $_ ]] && echo "13 $_"; done
+for _ in 1 2; do if [ "$_" = 1 ]; then echo "14 $_"; fi; done
+for _ in 1 2; do local_=$_; echo "15 $local_ $_"; done
+while read -r _ a; do echo "16 $_ $a"; done <<< "u v"
+for i in 1; do for _ in 8 9; do echo "17 $_"; done; done
+for ((_=0;_<2;_++)); do echo "18 $_"; done

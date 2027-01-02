@@ -362,6 +362,13 @@ fn describe(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
     Ok(write_out(shell, wanted.command.as_bytes(), &text)?.max(status))
 }
 
+/// Whether a word gives a variable a value.
+fn is_assignment(word: &[u8]) -> bool {
+    let mut parts = word.splitn(2, |&b| b == b'=');
+    let name = parts.next().unwrap_or_default();
+    parts.next().is_some() && is_name(name.strip_suffix(b"+").unwrap_or(name))
+}
+
 /// `declare -f`, `declare -F`, `export -f`, and `readonly -f`.
 fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
     if let Some(&letter) = b"aAi".iter().find(|&&letter| wanted.has(letter)) {
@@ -415,7 +422,14 @@ fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
     let mut status = 0;
     let shows = wanted.has(b'p') && matches!(&wanted.command[..], "declare" | "typeset" | "local");
     for name in names {
-        if name.contains(&b'=') && !only_names {
+        // Only bash has functions whose names look like that.
+        let there = shell.functions.contains_key(name);
+        if name.contains(&b'=') && there && wanted.command == "export" {
+            wanted.says(shell, name, "cannot export");
+            status = 1;
+            continue;
+        }
+        if is_assignment(name) && !there {
             shell.error_about(
                 wanted.command.as_bytes(),
                 "cannot use `-f' to make functions",

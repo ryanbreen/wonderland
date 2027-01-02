@@ -37,8 +37,6 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `RANDOM` gives other numbers after a seed. The sequence is not documented.
 - An associative array lists its subscripts in the order in which they came. In the
   reference the order has no meaning.
-- `declare -f` and `--pretty-print` show a command substitution as it was written. The
-  reference writes it again in its own layout.
 - What they write means the same as the original commands. The reference writes `1<> file` as
   `<> file`, which opens it as the standard input. After the here-document of a command
   with `&` it puts a semicolon or the `&` on a line of its own, which is an error when
@@ -135,9 +133,9 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `bash -c` gives 2 for a syntax error inside `$( )`, and with `--posix` 1 for an error of an
   expansion or an assignment, where the reference gives 127. `! { list; } > file` gives 0
   when the file cannot be opened, and there the reference gives 1.
-- The line in a message about a redirection inside nested compound commands, and `LINENO`
-  inside a command substitution or a here-document of several lines, can be another one. A
-  message about an ambiguous redirect writes a command substitution as `$(...)`.
+- The line in a message about a redirection of `case`, and `LINENO` inside a here-document
+  of several lines, can be another one. A message about an ambiguous redirect writes a
+  command substitution as `$(...)`.
 - After a here-document without its end whose last byte is a backslash, as in the text of
   `-c`, that byte is dropped. The reference writes it, and one more that is not in the text.
 - `unset "m[$k]"` works for a key with a `]`.

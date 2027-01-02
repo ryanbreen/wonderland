@@ -56,6 +56,26 @@ struct Printer {
     inside: bool,
     /// Whether these are the commands of a script, for `--pretty-print`.
     script: bool,
+    /// Whether these are the commands of a substitution, where the end of a
+    /// line stays one.
+    substituted: bool,
+}
+
+/// The commands of `$(...)` or `<(...)` as the shell shows them, after the
+/// bytes that start it.
+pub fn substitution(start: &[u8], list: &List) -> Bytes {
+    let mut printer = Printer {
+        substituted: true,
+        ..Printer::default()
+    };
+    printer.list(list);
+    // Two parentheses would start an expression.
+    let blank: &[u8] = if printer.out.starts_with(b"(") {
+        b" "
+    } else {
+        b""
+    };
+    [start, blank, &printer.out, b")"].concat()
 }
 
 /// The text of a word that is kept as its source.
@@ -68,7 +88,7 @@ fn source(word: &Word) -> &[u8] {
 
 fn raw(parts: &[Part]) -> &[u8] {
     match parts {
-        [Part::Raw(text)] => text.trim_ascii(),
+        [Part::Raw(text)] => text.trim_ascii_start(),
         _ => b"",
     }
 }
@@ -113,12 +133,18 @@ impl Printer {
                     self.put(" ");
                 }
                 self.put(if i < last { " " } else { "" });
+            } else if i < last && item.line && self.substituted {
+                self.end("");
+                self.out.push(b'\n');
+                if self.inside {
+                    self.newline();
+                }
             } else if i < last {
                 self.skips |= i == 0 && !self.bodies.is_empty();
                 self.end(";");
                 if self.inside {
                     self.newline();
-                } else if self.script || !self.out.ends_with(b"\n") {
+                } else if self.script || self.substituted || !self.out.ends_with(b"\n") {
                     self.put(" ");
                 }
             } else {

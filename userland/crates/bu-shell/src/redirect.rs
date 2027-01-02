@@ -348,6 +348,7 @@ impl Shell {
                 let _ = sys::replace(other.as_raw_fd(), stream);
                 drop(other);
                 self.levels += 1;
+                self.count_from_here(list);
                 self.substitutes = true;
                 self.finish_child(|shell| shell.list(list, true));
             }
@@ -584,10 +585,12 @@ impl Shell {
     }
 
     /// Whether a script can use a descriptor. To it, the numbers of our own
-    /// are closed.
+    /// are closed, but in bash not the copy that keeps what a redirection replaces.
     pub fn unusable(&mut self, from: i32) -> io::Result<()> {
         let terminal = self.terminal.file.as_ref().map(File::as_raw_fd);
-        if terminal == Some(from) || self.own_descriptors().any(|own| *own == from) {
+        let copied = self.bash && self.saved.iter().any(|saved| saved.copy == Some(from));
+        let own = !copied && self.own_descriptors().any(|own| *own == from);
+        if terminal == Some(from) || own {
             const EBADF: i32 = 9;
             return Err(io::Error::from_raw_os_error(EBADF));
         }

@@ -471,6 +471,34 @@ impl Traps {
         !on && self.is_cut_short()
     }
 
+    /// Catch Ctrl-C while a script waits for a command, until `judge`. False means that the key
+    /// does something else already.
+    pub fn spare(&mut self) -> bool {
+        let state = &self.states[SIGINT as usize];
+        if self.apart
+            || state.muted
+            || self.actions.contains_key(&SIGINT)
+            || self.starts_ignored(SIGINT)
+        {
+            return false;
+        }
+        self.relays = true;
+        self.apply(SIGINT);
+        true
+    }
+
+    /// Whether Ctrl-C came meanwhile and ends the script, because it ended the command too. If it
+    /// did not, it is as if the key had not come.
+    pub fn judge(&mut self, ended: bool) -> bool {
+        self.relays = false;
+        self.apply(SIGINT);
+        let came = !self.actions.contains_key(&SIGINT) && self.has_come(SIGINT);
+        if came && !ended {
+            self.states[SIGINT as usize].seen = caught(SIGINT);
+        }
+        came && ended
+    }
+
     /// Whether Ctrl-C came to a shell that is `apart` in the meantime, and ends it.
     pub fn relayed(&self) -> bool {
         self.apart && self.relays && self.is_cut_short()
@@ -692,6 +720,12 @@ impl Traps {
         }
     }
 
+    /// Take away the actions for DEBUG, ERR, and RETURN.
+    pub fn forget_pseudo(&mut self) {
+        self.actions.retain(|&number, _| number < DEBUG);
+        self.pseudo = false;
+    }
+
     fn find_pseudo(&mut self) {
         self.pseudo = self.actions.range(DEBUG..).next().is_some();
     }
@@ -797,6 +831,11 @@ impl Traps {
 
     pub fn traps_interrupt(&self) -> bool {
         self.actions.contains_key(&SIGINT)
+    }
+
+    /// Whether the action for this condition of bash runs.
+    pub fn runs(&self, number: i32) -> bool {
+        self.busy.contains(&number)
     }
 
     /// A signal that ends the shell while a command runs. The keyboard's

@@ -607,8 +607,19 @@ impl Shell {
 
     /// Wait for the job that has the shell's place, and set the status. The
     /// result has the status of each process.
+    ///
+    /// After Ctrl-C, a script of bash ends as its command did: one that has an action for the
+    /// key, or takes no notice, lets the script go on. Of a pipeline, the last one to end counts.
     pub fn finish_foreground(&mut self, job: Job) -> Flow<Vec<i32>> {
-        self.outlast(|shell| shell.finish_job(job))
+        if !self.bash || self.interactive || !self.traps.spare() {
+            return self.outlast(|shell| shell.finish_job(job));
+        }
+        self.jobs.by_key = false;
+        let result = self.finish_job(job);
+        if self.traps.judge(self.jobs.by_key) {
+            self.die(SIGINT);
+        }
+        result
     }
 
     fn finish_job(&mut self, mut job: Job) -> Flow<Vec<i32>> {
@@ -618,11 +629,12 @@ impl Shell {
         let control = job.group.is_some();
         while job.state() == State::Running {
             let mut pids = job.running();
-            if !control {
+            if !control && !self.bash {
                 pids.truncate(1);
             }
             match self.await_child(&pids, control, Traps::ending) {
                 Some((pid, state)) => {
+                    self.jobs.by_key = state.is_interrupted();
                     self.report_death(state);
                     job.note(pid, state);
                 }

@@ -66,6 +66,8 @@ pub struct Past {
     pub reading: Lines,
     /// Whether that command is the last one in the list.
     recorded: bool,
+    /// Whether an empty line came since its last one, where a semicolon joins the next.
+    gap: bool,
     /// Whether `fc -s` runs the line again. A list that this one writes has
     /// its own entry as well.
     again: bool,
@@ -380,6 +382,7 @@ impl Shell {
         if starts {
             self.past.reading = Lines::default();
             self.past.recorded = false;
+            self.past.gap = false;
         }
         let open = self.past.reading.open();
         self.past.reading.add(line);
@@ -402,13 +405,15 @@ impl Shell {
         let empty = text.is_empty() && !open.commented && !(keeps && open.ended);
         let dropped = (empty || comment) && !open.inside;
         if !self.past.recorded || dropped {
+            self.past.gap |= !comment && matches!(open.between, Between::Semicolon);
             return;
         }
+        let gap = std::mem::take(&mut self.past.gap);
         let word = text.trim_ascii_start();
         let word = word.split(|b| b" \t\n;".contains(b)).next();
         let between: &[u8] = match open.between {
             Between::Semicolon if open.named && !keeps && word == Some(b"in") => b" ",
-            Between::Semicolon if open.named && !keeps && word == Some(b"do") => b";",
+            Between::Semicolon if open.named && !keeps && !gap && word == Some(b"do") => b";",
             Between::Nothing => {
                 entry.text.pop();
                 b""
@@ -417,6 +422,8 @@ impl Shell {
             // As the original does for a line that could have a here-document.
             _ if !open.elements && text.windows(2).any(|two| two == b"<<") => b"\n",
             Between::Blank => b" ",
+            // An empty line between the two leaves a blank.
+            Between::Semicolon if gap => b";  ",
             Between::Semicolon => b"; ",
             Between::Newline => b"\n",
         };

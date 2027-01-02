@@ -1,0 +1,258 @@
+f () 
+{ 
+    a=$( ( echo 1 ));
+    b=$({ echo 1; });
+    c=$(< file);
+    d=$(< file);
+    e=$();
+    g=$();
+    h=$(echo 1
+echo 2);
+    i=$(while read -r x; do
+    echo $x;
+done < f | sort);
+    j=$(case $x in 
+    a)
+        echo 1
+    ;;
+    b | c)
+        echo 2
+    ;;
+esac);
+    k=$(for i in 1 2;
+do
+    echo $i;
+done);
+    l=$(cat <<X
+q $(echo  2;)
+X
+);
+    m=$(cat <<X
+q
+X
+ echo 2);
+    n=$(echo $(echo 3) "$(echo 4)" '$(echo   5;)' `echo   6;`);
+    o=${x:-$(echo 7)} p="${x#$(echo 8)}" q=$((1+$(echo 9)));
+    r=($(echo 10) "$(echo 11)" [3]=$(echo 12));
+    [[ $(echo 13) == $(echo 14) && -n $(echo 15) ]];
+    case $(echo 16) in 
+        $(echo 17))
+            :
+        ;;
+    esac;
+    cat <(echo 18) > >(echo 19) < $(echo 20);
+    cat <<X
+ $(echo   21;)
+X
+
+    cat <<< $(echo 22);
+    for z in $(echo 23);
+    do
+        :;
+    done;
+    (( $(echo 24) ));
+    let x=$(echo 25);
+    for ((i=$(echo 26); i<1; i++ ))
+    do
+        :;
+    done;
+    s=$(function f () 
+{ 
+    echo 27
+}; f);
+    t=$(echo a & echo b &);
+    u=$(a && b || c | d);
+    v=$([[ a == b ]]; (( 1 )));
+    w=$(! a; time b);
+    y[$(echo 28)]=1;
+    z='a	b'$(echo 'c	d');
+    aa=$(if a; then
+    b
+c;
+else
+    if d; then
+        e;
+    else
+        f;
+    fi;
+fi);
+    bb=$(select x in 1;
+do
+    :;
+done; until a; do
+    b;
+done);
+    cc=$(echo a b);
+    dd=$(echo "a
+  b" c);
+    ee=$(echo 1);
+    ff=$(echo 1; echo 2);
+    gg=$(echo > a 2>&1 < b);
+    hh=$(a=1 b=2 cmd);
+    ii=$(coproc x { a; });
+    jj=$(echo 2>&1 | cat);
+    kk=$(((1+2)*3));
+    ll=$( ((1+2)));
+    mm=$( ( a ) | ( b ));
+    nn=$(exec 3>&- 4<&5);
+    oo=$(while a; do
+    b;
+done
+{ c
+d; }
+( e
+f )
+g)
+}
+D: x=$(echo 1)
+D: echo "$(echo 2; echo 3)"
+2
+3
+D: trap - DEBUG
+[1]+  Running                 sleep 0.1$(echo; echo) &
+f is a function
+f () 
+{ 
+    a=$(cat <<X
+q
+X
+
+echo 2
+echo 3);
+    b=$(a & b
+c & d);
+    c=$(function f () 
+{ 
+    a
+
+    b;
+    c
+}
+f
+function g () 
+{ 
+    ( a
+
+    b )
+});
+    d=$({ a; b
+c; }; ( a; b
+c ));
+    e=$(while a
+b; do
+    c
+d; e;
+done);
+    g=$(if a
+b; then
+    c;
+fi; case x in 
+    a)
+        b
+c
+    ;;
+    d)
+        e; f
+    ;;
+esac);
+    h=$(a | b && c; cat <<X |
+q
+X
+  d
+e);
+    i=$(cat <<X
+q
+X
+ cat <<Y
+r
+Y
+);
+    j=$(cat <<-X && 
+q
+X
+ b
+c);
+    k=$(a
+b);
+    l=$(a | ( b ));
+    m=$( ( a ); b);
+    n=$(! ( a ));
+    o=$(time ( a ));
+    p=$( ((1)));
+    q=$( ( a ) > b);
+    for ((i=0; i<1; i++ ))
+    do
+        :;
+    done;
+    for ((i=0 ; i<1 ; i++ ))
+    do
+        :;
+    done;
+    for ((1; 1; 1))
+    do
+        :;
+    done;
+    if true; then
+        x=$(if a; then
+    b;
+fi);
+    fi;
+    r=$(if a; then
+    b;
+else
+    if c; then
+        d
+e;
+    else
+        f; g;
+    fi;
+fi);
+    s=$(for x in "$@";
+do
+    a;
+done
+for x in "$@";
+do
+    a; b;
+done);
+    t=$(< a);
+    u=$(< a > b);
+    v=$(3< a);
+    w=$(< a);
+    z=$(a < b);
+    za=$(> a);
+    zb="$(echo "$(echo 1)")" zc='x'\''y' zd=$(echo 'x'\''y');
+    ze=$(echo 'a;' \; "b  ;");
+    zf=`echo $(echo 1;)`;
+    zg=$(a=(1 2 3); declare -A b=([x]=$(echo 1)))
+}
+[1]+  Running                 { echo a; echo $(echo b); sleep 0.1; } &
+a
+b
+f () 
+{ 
+    for ((i=0; i<1; i++ ))
+    do
+        :;
+    done;
+    for ((i=0 ; i<1 ; i++ ))
+    do
+        :;
+    done;
+    for ((i=0 ; i<1  ; i++   ))
+    do
+        :;
+    done;
+    for ((1; 1; 1))
+    do
+        :;
+    done;
+    for ((1; 1; 1))
+    do
+        :;
+    done;
+    for ((a  ; 1; 1))
+    do
+        :;
+    done
+}
