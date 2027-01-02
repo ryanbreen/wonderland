@@ -725,7 +725,7 @@ impl Runner<'_> {
             log.archive = named(format!(".{}", rule.start).as_bytes());
             if rule.compress && rule.delay {
                 if exists(&log.archive) {
-                    self.compress(&log.archive, rule)?;
+                    self.compress(&log.archive, rule, None)?;
                 } else {
                     self.report.tell(&format!(
                         "previous log {} does not exist",
@@ -759,7 +759,7 @@ impl Runner<'_> {
         };
         if rule.compress && rule.delay {
             for p in list(b"")? {
-                self.compress(&p, rule)?;
+                self.compress(&p, rule, None)?;
             }
         }
         let old = matching(packed).or_else(|e| {
@@ -1038,7 +1038,7 @@ impl Runner<'_> {
         }
         let mut newest = log.archive.clone();
         if rule.compress && !rule.delay && rule.keep != Some(0) {
-            self.compress(&newest, rule)?;
+            self.compress(&newest, rule, Some(&log.meta))?;
             newest = joined(&newest, &rule.compress_suffix);
         }
         if rule.mail_first && rule.mail.is_some() {
@@ -1075,7 +1075,8 @@ impl Runner<'_> {
         }
         Some(level)
     }
-    fn compress(&mut self, path: &Path, rule: &Rule) -> Step {
+    /// Compress an archive. A copy of a log gets the time that the log had.
+    fn compress(&mut self, path: &Path, rule: &Rule, like: Option<&fs::Metadata>) -> Step {
         let shown = path.display();
         let with = OsStr::from_bytes(&rule.compress_with);
         self.report
@@ -1153,6 +1154,7 @@ impl Runner<'_> {
             ));
         }
         let times = || {
+            let meta = like.unwrap_or(&meta);
             out.sync_all()?;
             out.set_times(
                 FileTimes::new()
@@ -1761,6 +1763,23 @@ mod tests {
         let text = fs::read_to_string(&state).unwrap();
         fs::remove_dir_all(root).unwrap();
         assert!(text.contains(&format!("\"{}\" ", log.display())), "{text}");
+    }
+
+    #[test]
+    fn a_compressed_copy_has_the_time_of_the_log() {
+        let root = folder("copied");
+        let (config, state) = (root.join("config"), root.join("state"));
+        let log = root.join("a");
+        fs::write(&log, "a\n").unwrap();
+        let then = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        let f = fs::File::options().write(true).open(&log).unwrap();
+        f.set_modified(then).unwrap();
+        let block = "copytruncate\ncompress\nrotate 1\nsize 1";
+        fs::write(&config, format!("\"{}\" {{\n{block}\n}}\n", log.display())).unwrap();
+        assert_eq!(options(&state).execute(&[config.as_os_str()]), 0);
+        let time = fs::metadata(root.join("a.1.gz")).unwrap().modified().unwrap();
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(time, then);
     }
 
     #[test]
