@@ -1333,13 +1333,16 @@ impl<'a> State<'a> {
         }
         let rest = &self.text[pos..];
         if let Atom::Ref(ids, class::Fold::None) = atom {
-            // The same characters are the same bytes, unless those end inside of one.
+            // The same characters are the same bytes. Where those end inside of a character, as
+            // after \C, the units are compared below.
             let span = ids.iter().find_map(|&id| self.slots[id].as_ref());
             let known = span.map(|span| &self.text[span.clone()]);
             let found = known.filter(|known| rest.first() == known.first() || known.is_empty());
             let found = found.filter(|known| rest.starts_with(known));
             let end = found.map(|known| pos + known.len());
-            return Ok(end.filter(|&end| self.charset.is_boundary(self.text, end)));
+            if end.is_none_or(|end| self.charset.is_boundary(self.text, end)) {
+                return Ok(end);
+            }
         }
         let next = self.after(pos);
         let prev = || self.before(pos);
