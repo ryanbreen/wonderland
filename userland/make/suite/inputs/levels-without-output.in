@@ -1,0 +1,12 @@
+cat > Makefile <<'E'
+colon: ; @:
+colons: ; -@ :
+	+@:
+below: ; @$(MAKE) colon
+last: ; @true
+words: ; @: word
+shown: ; :
+E
+for goal in colon colons below last words shown; do echo "== $goal"; make -C . $goal; done
+echo == -q; make -C . -q last; echo $?
+echo == -n; make -C . -n colon

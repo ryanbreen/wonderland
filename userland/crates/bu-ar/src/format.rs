@@ -312,7 +312,8 @@ fn header(out: &mut dyn Write, name: &[u8], attrs: Option<Attributes>, size: u64
     Ok(())
 }
 
-/// Write an archive. `STRIPPED` leaves out a symbol index that would name no symbol.
+/// Write an archive. `STRIPPED` leaves out a symbol index that would name no symbol. The answer
+/// has the members with damaged tables, whose names the index can lack, and what is wrong there.
 pub(super) fn write<const STRIPPED: bool>(
     out: &mut File,
     archive: &mut Option<File>,
@@ -320,7 +321,8 @@ pub(super) fn write<const STRIPPED: bool>(
     thin: bool,
     indexed: bool,
     actual: bool,
-) -> Result<()> {
+) -> Result<Vec<Error>> {
+    let mut damaged = Vec::new();
     let mut table = Vec::new();
     let mut fields = Vec::new();
     fields.try_reserve_exact(members.len())?;
@@ -331,7 +333,15 @@ pub(super) fn write<const STRIPPED: bool>(
     for (i, m) in members.iter().enumerate() {
         sizes.push(if thin { m.size } else { m.length()? });
         if indexed {
-            index.add(archive, m, i)?;
+            match index.add(archive, m, i) {
+                Err(Error(text, elf::DAMAGED)) => {
+                    damaged.push(Error(
+                        [b"(", &m.name[..], b"): ", &text].concat(),
+                        elf::DAMAGED,
+                    ));
+                }
+                done => done?,
+            }
         }
         let name = &m.name;
         if name.is_empty() || name.windows(2).any(|p| p == b"/\n") {
@@ -394,5 +404,5 @@ pub(super) fn write<const STRIPPED: bool>(
             }
         }
     }
-    Ok(())
+    Ok(damaged)
 }

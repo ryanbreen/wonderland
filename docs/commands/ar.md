@@ -118,7 +118,7 @@ With M, ar follows the commands on standard input, one on a line, and takes no o
   Start a new archive, or one with the members of an old one. Nothing is written yet.
 
 - **`SAVE`**\
-  Write the archive that was started. Without this, a script changes no archive. A script always writes an archive with the data in it, whatever `--thin` says, like GNU ar. The members of a thin archive are copied from their files.
+  Write the archive that was started. Without this, a script changes no archive. A script always writes an archive with the data in it, whatever `--thin` says, as with GNU ar. The members of a thin archive are copied from their files.
 
 - **`ADDMOD FILE ...`**\
   Add files, before the other members.
@@ -150,24 +150,25 @@ The status is 0 when all went well, 1 for an error, and 9 when an archive, or a 
 
 ## Limits
 
-The reader accepts BSD extended names and GNU long names. Member data streams through the command. The member directory, name tables, symbol index, and current object's ELF tables must fit in memory. Indexed member offsets must fit in 32 bits. On macOS, a new file does not get the access control list of the old one. `--target` takes the name of a format, and `--plugin` that of a file, for scripts that give them. Neither changes anything: the format is read from each member, and there are no plugins.
+The reader accepts BSD extended names and GNU long names. Member data streams through the command. The member directory, name tables, symbol index, and current object's ELF tables must fit in memory. Indexed member offsets must fit in 32 bits. On macOS, a new file does not get the access control list of the old one. `--target` takes the name of a format, and `--plugin` that of a file, for scripts that give them. Neither changes anything: the format is read from each member, and the names in objects that GCC made for link-time optimization are found without its plugin. Of an object made with `-ffat-lto-objects`, the index has also what only its machine code defines, such as a name from an asm statement.
 
-Some cases differ from GNU ar 2.44, which can lose members in them:
+- **A damaged member**\
+  When the names of a member cannot be read, a message names it, the index has those of all other members, and the status is 0. The member itself goes into the archive as it is.
 
 - **An archive that is cut off**\
-  The members before the cut are listed, printed, and extracted. Then ar says what is wrong, and the status is 1. GNU ar is silent when the cut is in a header, and lists a member that is not whole without a word. Such an archive is never changed or added to another.
+  The members before the cut are listed, printed, and extracted. Then ar says what is wrong, and the status is 1. Such an archive is never changed or added to another.
 
 - **A script with a syntax error**\
-  The script ends there with status 1. GNU ar goes on, and saves the archive without the member of that line, with status 0. It also leaves a temporary file behind when a script does not save.
+  The script ends there with status 1, and what it did not save yet does not change an archive.
 
 - **A thin archive whose files have changed**\
-  Where a script copies a member of one, it takes all that the file has now. GNU ar cuts a file that has grown to its old size, and one that has shrunk spoils the members after it, both with status 0.
+  Where a script copies a member of one, it takes all that the file has now, whether the file has grown or shrunk.
 
 - **Names in a script**\
-  A name can have any character but a blank, a comma, a parenthesis, a quote, a \*, or a ;. Quotes are passed over. GNU ar passes over most other marks too, which takes them out of the name. On a terminal there is no prompt, and an error ends the script.
+  A name can have any character but a blank, a comma, a parenthesis, a quote, a \*, or a ;. Quotes are passed over. On a terminal there is no prompt, and an error ends the script.
 
 - **A reader that goes away**\
-  When the caller ignores SIGPIPE, p ends with an error if its output was cut short. GNU ar does so only for more than it keeps in memory, and ends with status 0 for a small member.
+  When the caller ignores SIGPIPE, p ends with an error if its output was cut short, however little it was.
 
 ## Related
 

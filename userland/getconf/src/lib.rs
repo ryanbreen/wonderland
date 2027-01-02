@@ -3,6 +3,8 @@
 #[cfg(target_os = "linux")]
 mod linux;
 mod variables;
+#[cfg(target_os = "linux")]
+pub use linux::version as library;
 use bu_diag::Diagnostics;
 use bu_sys::configuration;
 use std::{

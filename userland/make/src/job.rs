@@ -986,7 +986,7 @@ impl Make {
         let mut constant = names.is_empty() && !globals.clone().any(|(_, var)| var.private);
         let globals: Vec<Str> = globals.filter(|(_, var)| !(inside && var.private)).map(|(name, _)| name.clone()).collect();
         let mut strings = Vec::with_capacity(globals.len() + names.len());
-        let mut search = Vec::new();
+        let mut search = DEFAULT_PATH.to_vec();
         let mut add = |name: &[u8], value: Vec<u8>| {
             if name == b"PATH" {
                 search.clone_from(&value);
@@ -1145,7 +1145,7 @@ impl Make {
             // It comes last, behind one that somebody else has under this name.
             strings.extend(CString::new(format!("{INPUT_FILE}={}:{}", std::process::id(), file.as_raw_fd())));
         }
-        let search = self.first_environment.iter().find(|(name, _)| **name == *b"PATH").map(|(_, value)| value.to_vec()).unwrap_or_default();
+        let search = self.first_environment.iter().find(|(name, _)| **name == *b"PATH").map_or(DEFAULT_PATH.to_vec(), |(_, value)| value.to_vec());
         let environment = Environment { strings, path: search };
         self.out.flush();
         // The new run joins the jobserver of the make above again, or makes one of its own.
@@ -1202,6 +1202,9 @@ fn without_tabs(text: &[u8], prefix: u8) -> Vec<u8> {
     }
     out
 }
+
+/// Where programs are searched for when the environment has no `PATH`.
+const DEFAULT_PATH: &[u8] = b"/bin:/usr/bin";
 
 /// Find a program in the directories of `PATH`.
 fn find_program(name: &[u8], search: &[u8]) -> io::Result<CString> {

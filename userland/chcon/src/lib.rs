@@ -293,7 +293,7 @@ pub fn run(args: &[OsString], labels: &mut dyn Labels, out: &mut dyn Write, err:
                 return 0;
             }
             "version" => {
-                let _ = writeln!(out, "{}", bu_diag::version_line(NAME, env!("CARGO_PKG_VERSION")));
+                let _ = writeln!(out, "{}", bu_diag::version_text(NAME, env!("CARGO_PKG_VERSION")));
                 return 0;
             }
             "dereference" => dereference = Some(true),

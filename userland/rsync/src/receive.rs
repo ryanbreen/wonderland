@@ -693,9 +693,10 @@ impl<'a> Receiver<'a> {
             let told = convert::here(o.convert, told.clone());
             let plain = !matches!(&told[..], b"" | b"." | b"..") && !told.contains(&b'/');
             let place = self.place()?;
-            let here = place.here(&at.map_or_else(Vec::new, |at| files.name(&files.items[at])));
+            let own = at.map_or_else(Vec::new, |at| files.name(&files.items[at]));
+            let here = place.here(&own);
             let there = match usize::from(base - FUZZY).checked_sub(1) {
-                None => Some(here),
+                None => Some(here.into_owned()),
                 Some(n) => (n < o.others.len()).then(|| place.elsewhere(n, &here)),
             };
             wish.old = there.filter(|_| plain).map(|there| crate::tree::Tree::beside(&there, &told));
@@ -703,9 +704,10 @@ impl<'a> Receiver<'a> {
         } else if batched && a.protocol >= 29 && wish.flags & flags & item::DATA != 0 {
             // It also says of which file it has blocks. What stays here from another run says nothing of that.
             let place = self.place()?;
-            let here = place.here(&at.map_or_else(Vec::new, |at| files.name(&files.items[at])));
+            let own = at.map_or_else(Vec::new, |at| files.name(&files.items[at]));
+            let here = place.here(&own);
             let old = match base {
-                None | Some(BACKUP) => Some(here),
+                None | Some(BACKUP) => Some(here.into_owned()),
                 Some(PARTIAL) => place.partial(&here),
                 Some(n) => (usize::from(n) < o.others.len()).then(|| place.elsewhere(n.into(), &here)),
             };
@@ -891,7 +893,7 @@ impl<'a> Receiver<'a> {
         let mode = place.mode(&here, file, like.as_ref());
         let made = if in_place {
             let own = look.map(|look| place.own(&here, &look)).transpose();
-            own.and_then(|own| open_in_place(place, &here, own.as_ref())).map(|file| (here.clone(), file)).inspect_err(|e| {
+            own.and_then(|own| open_in_place(place, &here, own.as_ref())).map(|file| (here.to_vec(), file)).inspect_err(|e| {
                 place.lost("open", &here, e);
             })
         } else {
@@ -968,7 +970,7 @@ impl<'a> Receiver<'a> {
             self.wrong(wish.index, name, if kept { "retained" } else { "discarded" }, again)?;
             return Ok((sum, file.kind() | mode));
         }
-        let (mut made, mut at) = (target.file, &temp);
+        let (mut made, mut at) = (target.file, &temp[..]);
         if over {
             if o.backup && !place.copy_backup(&here) {
                 place.discard(&temp);

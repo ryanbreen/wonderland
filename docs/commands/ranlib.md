@@ -4,10 +4,10 @@
 
 Refresh the symbol index of an archive.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [10 test cases](../../userland/ranlib/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in 10 of its [13 test cases](../../userland/ranlib/suite).
 
 > [!NOTE]
-> **Limits:** An index has the names of ELF objects only. There are no plugins, so `--plugin` is refused.
+> **Limits:** An index has the names of ELF objects only, those that GCC made for link-time optimization included, with what only the machine code of such an object defines. When the names of a damaged member cannot be read, a message names it, the index has those of all other members, and the status is 0.
 
 ## Usage
 
@@ -30,6 +30,9 @@ Rebuild each archive index with the same writer as ar s, which replaces the arch
 
 - **`@FILE`**\
   Take the words in FILE as arguments here. Quotes and backslashes keep blanks in a word. A name that cannot be read is an archive.
+
+- **`--plugin FILE`**\
+  Accepted, without effect: the names in objects for link-time optimization are found without the compiler's plugin.
 
 ## Exit status
 

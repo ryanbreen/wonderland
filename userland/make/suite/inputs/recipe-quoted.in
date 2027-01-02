@@ -1,0 +1,10 @@
+cat > Makefile <<'E'
+all: a\;b
+	@printf '<%s>' $(foreach name,$^,'$(name)'); echo
+said: a\;b ; @echo 'after $^'
+rest = ; @echo 'from a value'
+value: $(rest)
+sum: a\=b c\\\=d ; @echo 'from $^'
+E
+touch 'a;b' 'a\;b' 'c\;d' a=b 'c\=d'
+for goal in all said value sum; do echo "== $goal"; make -rs $goal 2>&1; done

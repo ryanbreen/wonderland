@@ -10,14 +10,16 @@ const HELP: &str = "Usage: ar [-]OP[FLAGS] [OPTIONS] [POSITION] [COUNT] ARCHIVE 
   d  delete members             m  move members
   t  list names                 p  print member data
   x  extract files              s  rebuild the symbol index
-  a  place after POSITION       b, i  place before POSITION
-  c  expect creation            v  show actions or details
-  D  reproducible (default)     U  store file metadata
-  f  shorten names              P  use full paths
-  N  select occurrence COUNT    o  restore extraction times
-  O  list data offsets          u  replace newer files only
-  S  omit index                 T, --thin  reference external files
-  l, --record-libdeps LIST      record linker arguments
+FLAGS, which scripts look for in these brackets:
+  [a] place after POSITION      [b], [i] place before POSITION
+  [c] expect creation           [v] show actions or details
+  [D] reproducible (default)    [U] store file metadata
+  [f] shorten names             [P] use full paths
+  [N] select occurrence COUNT   [o] restore extraction times
+  [O] list data offsets         [u] replace newer files only
+  [S] omit index                [T], --thin  reference external files
+  [l], --record-libdeps LIST    record linker arguments
+OPTIONS:
   --output DIR                  extract into DIR
   V, --version                  show version
   @FILE                         read more arguments from FILE
@@ -66,6 +68,8 @@ pub(super) struct Options {
     pub update: bool,
     pub actual: bool,
     pub index: Option<bool>,
+    /// Whether this is ranlib, which says so in its messages.
+    pub ranlib: bool,
 }
 
 /// The one long option that a word names, in full or by its beginning.
@@ -162,7 +166,8 @@ impl Options {
                         .map(|s| OsString::from_vec(s.to_vec()))
                         .or_else(|| args.next())
                         .ok_or_else(|| {
-                            let text = format!("option '--{}' requires an argument", name.escape_ascii());
+                            let text =
+                                format!("option '--{}' requires an argument", name.escape_ascii());
                             misused(&text)
                         })
                 };
@@ -216,9 +221,7 @@ impl Options {
                         b'l' => {
                             opt.deps = Some(if i + 1 == flags.len() {
                                 args.next()
-                                    .ok_or_else(|| {
-                                        misused("option requires an argument -- 'l'")
-                                    })?
+                                    .ok_or_else(|| misused("option requires an argument -- 'l'"))?
                                     .into_vec()
                             } else {
                                 flags[i + 1..].to_vec()
@@ -249,7 +252,7 @@ impl Options {
                 words.push(word);
             }
             if version {
-                super::line(bu_bytes::version_line("ar", release).as_bytes())?;
+                super::line(bu_bytes::version_text("ar", release).as_bytes())?;
                 return Ok(None);
             }
         }

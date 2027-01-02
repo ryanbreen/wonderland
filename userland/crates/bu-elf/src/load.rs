@@ -13,14 +13,16 @@ pub enum Parts {
     All,
     /// All but the debugging information.
     Kept,
-    /// The headers, and the tables of symbols with their names and versions.
+    /// The headers, and the tables of symbols with their names and versions, and the lists of
+    /// names for link-time optimization.
     Symbols,
     /// The headers and the names of the sections.
     Headers,
 }
 impl Parts {
     fn has(self, s: &Section) -> bool {
-        self == Self::Symbols && matches!(s.kind, 2 | 3 | 6 | 11 | 18 | 0x6fff_fffd..=0x6fff_ffff)
+        let tables = matches!(s.kind, 2 | 3 | 6 | 11 | 18 | 0x6fff_fffd..=0x6fff_ffff);
+        self == Self::Symbols && (tables || bu_ar::lto::holds(s.name))
     }
 }
 /// Whether a section has debugging information that a program runs without.
