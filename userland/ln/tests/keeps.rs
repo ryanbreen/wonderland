@@ -21,5 +21,16 @@ fn files_stay() {
     std::os::unix::fs::symlink("f~", dir.join("alias")).unwrap();
     fails(&["-s", "--backup=simple", "alias", "f"]);
     assert_eq!(fs::read(dir.join("alias")).unwrap(), b"f~");
+    // A second source would move the first link over the only backup of the old file.
+    for options in [["-s", "--backup=simple"], ["-sf", "--backup=existing"], ["-P", "--backup=simple"]] {
+        for (name, text) in [("out/f", "old"), ("out/f~", "older")] {
+            let _ = fs::remove_file(dir.join(name));
+            fs::write(dir.join(name), text).unwrap();
+        }
+        let sources = ["a/f", "b/f"].map(|name| dir.join(name).to_str().unwrap().to_owned());
+        fails(&[options[0], options[1], &sources[0], &sources[1], "out"]);
+        assert_eq!(fs::read(dir.join("out/f")).unwrap(), b"a/f");
+        assert_eq!(fs::read(dir.join("out/f~")).unwrap(), b"old");
+    }
     fs::remove_dir_all(dir).unwrap();
 }

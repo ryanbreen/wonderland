@@ -56,4 +56,19 @@ fn a_signal_removes_what_a_move_has_copied() {
     assert_eq!(old, b"old");
     assert_eq!(whole, [&b"a"[..], b"b", b"inner/c"]);
     wait_for(2);
+
+    // Between two files a signal is kept for the next one, which does not move then.
+    fs::create_dir(&dir).unwrap();
+    let [a, b, c, d] = ["a", "b", "c", "d"].map(|name| dir.join(name));
+    fs::write(&a, "first").unwrap();
+    fs::write(&b, "second").unwrap();
+    let mut engine = Engine::new(Options::moving());
+    engine.cross_device(&a, &c, |_| Ok(true)).unwrap();
+    let before = caught(SIGALRM);
+    alarm();
+    engine.cross_device(&b, &d, |_| Ok(true)).unwrap_err();
+    wait_for(before + 2);
+    let found = [&a, &b, &c, &d].map(|path| fs::read_to_string(path).ok());
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(found, [None, Some("second".into()), Some("first".into()), None]);
 }

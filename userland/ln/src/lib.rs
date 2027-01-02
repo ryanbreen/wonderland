@@ -161,7 +161,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut reports = bu_diag::Reports::default();
     // With -f, a hard link of this command does not give way to the next one, which would lose
     // it without a word. Symbolic links, a question, and numbered backups are not held to that.
-    // What the disk takes for another name of the link or of a backup never does.
+    // What the disk takes for another name of the link never does, and the backup of a file that
+    // was there before neither.
     let numbers = matches!(backups, Backup::Numbered);
     let keeps = replace && !symbolic && replacing.overwrite() == Overwrite::Replace;
     let mut made = Entries::default();
@@ -214,7 +215,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
             let old = dst.symlink_metadata()?;
             before = true;
-            if !numbers && made.holds(&dst)?.is_some_and(|exact| keeps || !exact) {
+            let found = if numbers { None } else { made.holds(&dst)? };
+            if found.is_some_and(|exact| keeps || !exact) {
                 just_made = true;
                 return Ok(false);
             }
@@ -266,16 +268,22 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 let there = path.symlink_metadata();
                 // The new link needs each file on its way.
                 let lost = match there {
-                    Ok(_) => is_on_the_way(&aim, &path) || made.holds(&path)? == Some(false),
+                    Ok(_) => is_on_the_way(&aim, &path),
                     Err(_) => false,
                 };
-                if lost || same_entry(&path, at)? {
+                just_made = !lost && there.is_ok() && made.saves(&path)?;
+                if lost || just_made || same_entry(&path, at)? {
                     return Err(io::Error::from_raw_os_error(17));
                 }
                 let backup = entry(&path)?;
+                // The backup of a link of this command is no file of the user.
+                let mut save = || match found {
+                    Some(_) => made.add(&backup, true),
+                    None => made.save(&backup),
+                };
                 if there.is_ok_and(|m| (m.dev(), m.ino()) == (old.dev(), old.ino())) {
                     // The backup is there already, as another name of the file.
-                    made.add(&backup, true);
+                    save();
                     saved = Some(shown(&path));
                     return fs::rename(temp, at);
                 }
@@ -287,7 +295,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     Err(e) if e.kind() == io::ErrorKind::NotFound => false,
                     done => {
                         done?;
-                        made.add(&backup, true);
+                        save();
                         true
                     }
                 };
@@ -337,7 +345,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 let prefix = saved.map(|p| format!("{} ~ ", q(&p))).unwrap_or_default();
                 reports.line(format_args!("{prefix}{} {arrow} {}", q(&dst), q(from)))
             }
-            Err(e) => {
+            Err(e) if !just_made => {
                 let is_gone = match logical {
                     true => source.metadata().is_err(),
                     false => source.symlink_metadata().is_err(),

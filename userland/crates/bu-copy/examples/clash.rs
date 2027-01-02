@@ -40,7 +40,7 @@ const NAMES: &[&[&str]] = &[
     &["Caf\u{e9}", "CAF\u{c9}", "Cafe\u{301}"],
     &["Stra\u{df}e", "STRASSE", "strasse"],
     &["Long name.text", "LONGNA~1.TEX", "long NAME.text"],
-    &["x", "X", "x."],
+    &["x", "x.", "x.\u{200b}", "X\u{200b}.", "x.\u{ad}"],
 ];
 fn name(r: &mut Random) -> String {
     let row = r.pick(NAMES);
@@ -48,7 +48,8 @@ fn name(r: &mut Random) -> String {
 }
 /// As in bu-copy, but for these names alone.
 fn key(name: &str) -> String {
-    let name = name.trim_end_matches('.').to_lowercase();
+    let name = name.replace(['\u{200b}', '\u{ad}'], "").to_lowercase();
+    let name = name.trim_end_matches('.');
     let name = name.replace('\u{df}', "ss").replace("e\u{301}", "\u{e9}");
     name.replace("longna~1.tex", "long name.text")
 }
@@ -381,11 +382,11 @@ fn judge(
     let empties = order.has(&["--attributes-only"]);
     let keeps = order.has(&["-n", "--update=none"]) && order.program != "ln";
     let came: BTreeSet<String> = places.iter().map(|(path, _)| keys(path)).collect();
-    // A link there can lead a copy to another file.
+    // A link that was there can lead a copy to another file. One that the command made does not.
     let through = before[1].iter().any(|(path, what)| {
         let below = path.strip_prefix("out").map(keys);
         what.starts_with('L') && below.is_ok_and(|path| came.contains(&path))
-    }) || places.len() > came.len();
+    });
     // A file with more than one name goes when one of them is written.
     let mut gone = BTreeMap::new();
     for (path, what) in before.iter().flatten() {
@@ -403,11 +404,10 @@ fn judge(
         let numbered = order.has(&["--backup=numbered"]);
         // The earlier backup of a file that the command replaces.
         let old = name.strip_suffix('~').is_some_and(|of| {
-            let counts = order.has(&["-b", "--backup=existing"]) && reach.contains(of);
-            came.contains(of) && !counts
+            let of = key(of);
+            let counts = order.has(&["-b", "--backup=existing"]) && reach.contains(&of);
+            came.contains(&of) && !counts
         });
-        // As ln(1) says, a second source of the very same name moves the first link over the backup.
-        let old = old || order.program == "ln" && twice;
         let replaced = match order.backs_up() {
             true => old && !numbered,
             false => came.contains(&name) || short.contains(path),
@@ -498,22 +498,31 @@ fn main() {
         for top in ["a", "b"] {
             grow(&mut r, Path::new(top), 0, &mut number, &mut source);
         }
+        // A file of the second tree can have the name of a link of the first.
+        let twins = source.iter().filter_map(|(path, item)| match item {
+            Item::Link(_) => Some(Path::new("b").join(path.strip_prefix("a").ok()?)),
+            _ => None,
+        });
+        for (n, path) in twins.collect::<Vec<_>>().into_iter().enumerate() {
+            if r.one_in(2) {
+                source.push((path, Item::File(format!("twin {n}"), 2)));
+            }
+        }
         grow(&mut r, Path::new("out"), 0, &mut number, &mut dest);
         lab.fresh(&source, &dest);
         let order = order(&mut r, &lab.from, &lab.to);
         let root = if order.inside { &lab.to } else { &lab.from };
         let places = places(&order, root);
         let before = lab.all();
-        // Files with numbered backups, as this disk finds them by the names of the sources.
+        // Files with numbered backups, as this disk finds them by the names of all their sources.
         let has = |path: &Path| {
             let path = lab.to.join("out").join(path);
             (1..3).any(|n| PathBuf::from(format!("{}.~{n}~", path.display())).exists())
         };
-        let reach = places
-            .iter()
-            .filter(|(path, _)| has(path))
-            .map(|(path, _)| keys(path));
-        let reach = reach.collect();
+        let (with, without): (Vec<_>, Vec<_>) = places.iter().partition(|(path, _)| has(path));
+        let without: BTreeSet<_> = without.iter().map(|(path, _)| keys(path)).collect();
+        let reach = with.iter().map(|(path, _)| keys(path));
+        let reach = reach.filter(|name| !without.contains(name)).collect();
         // Files that FAT also finds by a short name that a source has.
         let id = |path: PathBuf| path.symlink_metadata().ok().map(|m| (m.dev(), m.ino()));
         let out = lab.to.join("out");
@@ -558,7 +567,12 @@ fn main() {
                         .any(|(path, _)| path.to_string_lossy().contains('\u{301}'))
                 };
                 let one = cfg!(target_os = "macos") && (accents(&source) || accents(&dest));
-                if !one && ((status, &said) != (other.0, &other.1) || after != lab.all()) {
+                // These refuse what the others do with a loss.
+                let refused = said.contains("just-created");
+                let one = one || refused && other.0 == 0;
+                // For a link in the way they can have other words.
+                let words = said == other.1 || refused && other.1.contains("just-created");
+                if !one && (status != other.0 || !words || after != lab.all()) {
                     result = Err(format!("another result: {} {}", other.0, other.1));
                 }
             }

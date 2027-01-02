@@ -303,11 +303,7 @@ impl Engine {
                         })?;
                         let own = |old| self.made_links.contains(&id(old));
                         if there.is_dir() && existing.as_ref().is_some_and(own) {
-                            let (from, to) =
-                                (bu_quote::diagnostic(path), bu_quote::diagnostic(&out));
-                            let text =
-                                tr!("will not copy %s through just-created symlink %s", from, to);
-                            return Err(said(io::ErrorKind::AlreadyExists, text));
+                            return Err(through_own(path, &out));
                         }
                         existing = Some(there);
                     }
@@ -513,7 +509,7 @@ impl Engine {
         }
         let caught = match caught {
             Some(caught) => caught,
-            None => Rc::new(caught::Caught::new()?),
+            None => self.catch()?,
         };
         // One that was killed outright can have left a name with the same number.
         let mut names = (0..).map(|n| match n {
@@ -541,6 +537,7 @@ impl Engine {
         });
         copier.stage = Some((payload.clone(), self.name(dst).into_owned()));
         copier.links = links;
+        copier.buffer.swap(&self.buffer);
         copier.caught = Some(caught.clone());
         let copied = if m.is_dir() {
             copier.tree(src, &payload, None)
@@ -562,17 +559,18 @@ impl Engine {
             })
         });
         self.links = copier.links;
+        self.buffer = copier.buffer;
         // Rebase the names recorded during traversal only after publication.
         // A later operand may be another name for a file in this tree.
-        self.links.retain(|_, (path, _)| {
-            if let Ok(relative) = path.strip_prefix(&payload) {
-                if published.is_err() {
-                    return false;
+        for id in copier.staged {
+            if published.is_err() {
+                self.links.remove(&id);
+            } else if let Some((path, _)) = self.links.get_mut(&id) {
+                if let Ok(relative) = path.strip_prefix(&payload) {
+                    *path = dst.join(relative);
                 }
-                *path = dst.join(relative);
             }
-            true
-        });
+        }
         if let Err(e) = published {
             // Completed subtrees may already have their source's read-only
             // mode. Open them for cleanup in preorder, without following links.
@@ -585,7 +583,23 @@ impl Engine {
             return Err(e);
         }
         fs::remove_dir(&stage)?;
+        self.rest(caught, m);
         Ok(true)
+    }
+
+    pub(super) fn catch(&self) -> io::Result<Rc<caught::Caught>> {
+        match self.idle.take() {
+            Some(caught) => Ok(caught),
+            None => Ok(Rc::new(caught::Caught::new()?)),
+        }
+    }
+    /// Leave the signals to the next move: to ask for them takes longer than a small file. One that
+    /// has come ends the program now. So does one during what can take long after this, which is to
+    /// remove a directory or to write a report.
+    pub(super) fn rest(&self, caught: Rc<caught::Caught>, m: &Metadata) {
+        if !m.is_dir() && self.options.report.is_none() && caught.check().is_ok() {
+            self.idle.set(Some(caught))
+        }
     }
 }
 

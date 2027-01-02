@@ -169,8 +169,9 @@ FreeBSD and some file systems, such as NFS, cannot rename a file only where the 
 There cp looks once more just before it makes the backup, which replaces a file that takes its name
 after that look.
 .PP
-With several directories, a file of a later one is written through a link to a file that an
-earlier one brought, as in the original. --remove-destination puts the file in the link's place.
+With several directories, a file of a later one does not go through a link that an earlier one
+brought, and cp names it and fails. The original writes to the file that the link leads to.
+--remove-destination puts the file in the link's place.
 Combining --backup with --no-clobber, or with an --update of none or none-fail, fails.
 .PP
 With -l, -s, -f, or --remove-destination, what takes the place of a file is made beside it, under

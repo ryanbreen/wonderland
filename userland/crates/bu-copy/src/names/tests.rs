@@ -66,8 +66,12 @@ fn a_key_is_as_coarse_as_any_disk() {
         ("\u{ac01}", "\u{1100}\u{1161}\u{11a8}"),
         ("a\u{323}\u{307}", "a\u{307}\u{323}"),
         ("Name. .", "name"),
+        ("x.", "x.\u{200b}"),
+        ("X \u{200b}. \u{ad}.", "x"),
+        ("\u{c9}t\u{e9}.\u{200b}", "\u{e9}t\u{e9}"),
     ] {
         assert_eq!(of(a), of(b));
+        assert!(alike(a.as_ref(), b.as_ref()));
     }
     assert_ne!(of("one"), of("two"));
     assert_ne!(of("cafe"), of("caf\u{e9}"));
@@ -75,7 +79,7 @@ fn a_key_is_as_coarse_as_any_disk() {
 
 #[test]
 fn a_short_name_is_one_that_fat_makes() {
-    let short = ["LONGNA~1.TXT", "A~12", "longna~1.t"];
+    let short = ["LONGNA~1.TXT", "A~12", "longna~1.t", "LONGNA~1.TXT. ", "\u{c9}\u{c9}\u{c9}\u{c9}\u{c9}~1"];
     let long = [
         "f.~1~",
         "LONGNAM~1.TXT",

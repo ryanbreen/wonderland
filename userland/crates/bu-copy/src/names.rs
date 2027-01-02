@@ -19,13 +19,12 @@ pub fn entry(path: &Path) -> io::Result<Entry> {
 /// What all spellings have in common that some disk takes for one name: letters without case,
 /// each character in its parts, and no characters that do not show. Accents and other letters
 /// are sorted behind those of ASCII, so that the order of two accents does not count. FAT drops
-/// dots and spaces at the end. Names that no disk takes for one can share a key too.
+/// dots and spaces at the end, and they go last here, because what does not show can be among them.
+/// Names that no disk takes for one can share a key too.
 pub(crate) fn key(name: &OsStr) -> Vec<u8> {
     let name = name.as_bytes();
-    let end = name.iter().rposition(|b| !b". ".contains(b));
-    let name = &name[..end.map_or(0, |end| end + 1)];
     if name.is_ascii() {
-        return name.to_ascii_lowercase();
+        return bare(name).to_ascii_lowercase();
     }
     let (mut key, mut others) = (String::new(), Vec::new());
     for part in String::from_utf8_lossy(name).chars().filter(|c| shows(*c)) {
@@ -42,9 +41,23 @@ pub(crate) fn key(name: &OsStr) -> Vec<u8> {
             }
         })
     }
+    key.truncate(bare(key.as_bytes()).len());
     others.sort_unstable();
     key.extend(others);
     key.into_bytes()
+}
+/// A name without dots and spaces at its end.
+fn bare(name: &[u8]) -> &[u8] {
+    let end = name.iter().rposition(|b| !b". ".contains(b));
+    &name[..end.map_or(0, |end| end + 1)]
+}
+/// Whether two names have one key.
+pub(crate) fn alike(a: &OsStr, b: &OsStr) -> bool {
+    let (x, y) = (a.as_bytes(), b.as_bytes());
+    match x.is_ascii() && y.is_ascii() {
+        true => bare(x).eq_ignore_ascii_case(bare(y)),
+        false => x == y || key(a) == key(b),
+    }
 }
 /// Give `each` the characters that one stands for (UAX 15).
 fn parts(char: char, each: &mut impl FnMut(char)) {
@@ -80,11 +93,11 @@ fn shows(char: char) -> bool {
 }
 /// Whether FAT can have made the name for a long one, such as LONGNA~1.TXT.
 fn is_short(name: &OsStr) -> bool {
-    let name = name.as_bytes();
-    let (base, end) = name.split_at(name.iter().position(|b| *b == b'.').unwrap_or(name.len()));
-    let digits = base.iter().rev().take_while(|b| b.is_ascii_digit()).count();
-    let mark = (base.len() - digits).checked_sub(1);
-    digits > 0 && mark.is_some_and(|at| base[at] == b'~') && base.len() <= 8 && end.len() <= 4
+    let name = String::from_utf8_lossy(bare(name.as_bytes()));
+    let (base, end) = name.split_at(name.find('.').unwrap_or(name.len()));
+    let mark = base.trim_end_matches(|c: char| c.is_ascii_digit());
+    let fits = base.chars().count() <= 8 && end.chars().count() <= 4;
+    fits && mark.len() < base.len() && mark.ends_with('~')
 }
 
 /// Whether two paths are one entry of a folder, in any spelling.
@@ -230,7 +243,7 @@ impl Names {
         }
         let ours = self.ours.entry(key).or_default();
         match ours.iter_mut().find(|(own, _)| own == name) {
-            Some((_, old)) if *old == Kind::Copy => *old = kind,
+            Some((_, old)) if *old == Kind::Copy || kind == Kind::Backup => *old = kind,
             Some(_) => {}
             None => ours.push((name.to_owned(), kind)),
         }
@@ -319,9 +332,20 @@ impl Entries {
     /// Whether `path`, which leads to something, is one of them, and if so, whether the command
     /// wrote the name so.
     pub fn holds(&mut self, path: &Path) -> io::Result<Option<bool>> {
+        Ok(self.find(path)?.map(|(_, exact)| exact))
+    }
+    /// The command has moved a file that was there to this name.
+    pub fn save(&mut self, (dir, name): &Entry) {
+        self.folder(*dir).made(name, Kind::Backup, true)
+    }
+    /// Whether `path`, which leads to something, is such a file, or what the command has made
+    /// under another spelling.
+    pub fn saves(&mut self, path: &Path) -> io::Result<bool> {
+        Ok(matches!(self.find(path)?, Some((Kind::Backup, _) | (_, false))))
+    }
+    fn find(&mut self, path: &Path) -> io::Result<Option<(Kind, bool)>> {
         let (dir, name) = entry(path)?;
-        let found = self.folder(dir).find(Folder::of(path), &name)?;
-        Ok(found.map(|(_, exact)| exact))
+        self.folder(dir).find(Folder::of(path), &name)
     }
 }
 

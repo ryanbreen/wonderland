@@ -24,7 +24,7 @@ use bu_messages::{text, tr, Message};
 use bu_sys::{acl::Held, Entry as Place, Status};
 pub use bu_walk::Follow;
 pub use failure::message;
-use failure::{cannot, failed, just_created, said};
+use failure::{cannot, failed, just_created, said, through_own};
 use names::{is_entry, Entry, Folder, Kind};
 pub use names::{can_meet, entry, respelled, same_entry, Entries};
 pub use replacing::Replacing;
@@ -384,7 +384,11 @@ pub struct Engine {
     // A later operand can name the same source inode. Check that the first
     // destination still names the inode we created before linking to it.
     links: HashMap<Id, (PathBuf, Id)>,
-    /// The symbolic links that it has made, for `keep_directory_symlink`.
+    /// Their copies. A later source does not write into one, which a link can still be made to.
+    copies: HashSet<Id>,
+    /// Those of them that the copy in a stage has added. Their paths change with its name.
+    staged: Vec<Id>,
+    /// The symbolic links that it has made, where something else can come to them.
     made_links: HashSet<Id>,
     /// The files that cp was given, each with the directory that has its name.
     sources: HashSet<(Id, Entry)>,
@@ -396,6 +400,8 @@ pub struct Engine {
     beside: RefCell<Option<(PathBuf, PathBuf)>>,
     /// What ends the copy of a stage early.
     caught: Option<Rc<caught::Caught>>,
+    /// The signals that the last move has caught, for the next one.
+    idle: Cell<Option<Rc<caught::Caught>>>,
     /// Another way to the directory that sources go to, and the name that messages show for it.
     detour: Option<(PathBuf, PathBuf)>,
     /// A new directory in one with a default ACL does not have it applied.
@@ -407,6 +413,8 @@ pub struct Engine {
     new: Option<Rc<New>>,
     /// Which directory of a tree's copy that is.
     inside: Option<Id>,
+    /// The directory that the operand goes to, while it does.
+    above: Option<Id>,
     buffer: RefCell<Vec<u8>>,
     /// What a copy with a backup has made at the destination.
     made: Cell<Option<Id>>,
@@ -449,16 +457,20 @@ impl Engine {
             names: RefCell::default(),
             made_links: HashSet::new(),
             links: HashMap::new(),
+            copies: HashSet::new(),
+            staged: Vec::new(),
             sources: HashSet::new(),
             trees: HashMap::new(),
             stage: None,
             beside: RefCell::default(),
             caught: None,
+            idle: Cell::default(),
             detour: None,
             umask,
             dir: None,
             new: None,
             inside: None,
+            above: None,
             buffer: RefCell::default(),
             made: Cell::new(None),
             input: RefCell::default(),
@@ -472,9 +484,9 @@ impl Engine {
     fn directory(&self) -> Option<&File> {
         self.dir.as_ref().map(|dir| dir.file())
     }
-    /// What `entry` has for a name in the open directory.
+    /// What `entry` has for a name in the open directory, or beside the operand.
     fn entry(&self, path: &Path) -> io::Result<Entry> {
-        match (self.inside, &self.dir, path.file_name()) {
+        match (self.inside.or(self.above), &self.dir, path.file_name()) {
             (Some(id), _, Some(name)) => Ok((id, name.to_owned())),
             (_, Some(dir), Some(name)) => Ok((id(&dir.metadata()?), name.to_owned())),
             _ => entry(path),
@@ -510,7 +522,7 @@ impl Engine {
     /// Move the file at `dst` to the name `saved`, which leads to something if it is `taken`.
     fn set_aside(&self, dst: &Path, saved: &Path, taken: bool) -> io::Result<()> {
         let to = self.entry(saved)?;
-        self.options.backup.set_aside_in(self.directory(), dst, saved)?;
+        self.options.backup.set_aside_in(self.directory(), dst, saved, taken)?;
         self.moved(dst, &to, taken);
         // From now on it is the only copy of what was there, whatever fails next.
         let mut names = self.names.borrow_mut();
@@ -774,7 +786,10 @@ impl Engine {
                 return Err(self.cannot_create(src, dst, &meta, e));
             }
         };
-        self.replace(src, dst, &meta, confirm, cross, key)
+        self.above = key.as_ref().map(|(dir, _)| *dir);
+        let done = self.replace(src, dst, &meta, confirm, cross, key);
+        self.above = None;
+        done
     }
 
     /// Whether a move of the file with `m` only changes how its name is written.
@@ -1056,7 +1071,10 @@ impl Engine {
             }
             // Check the entry before following a possibly dangling link, and
             // before prompting, backing up or staging a hard-linked payload.
-            self.check_made(src, dst, operand.is_some())?;
+            let own = through && self.made_links.contains(&id(target));
+            if !own {
+                self.check_made(src, dst, operand.is_some())?;
+            }
             let resolved = if through { Some(resolve()?) } else { None };
             let dest = resolved.as_ref().unwrap_or(target);
             // A move with a backup only renames the two.
@@ -1126,6 +1144,9 @@ impl Engine {
             if old_enough {
                 return Ok(self.skipped(src, dst));
             }
+            if own {
+                return Err(through_own(src, &self.name(dst)));
+            }
             validate_link()?;
             let interactive = opts.overwrite == Overwrite::Interactive;
             let asks = moving
@@ -1143,6 +1164,8 @@ impl Engine {
                     status: dest,
                     protected,
                 };
+                // While the user thinks, a signal ends the program at once.
+                self.idle.take();
                 if !confirm(&question)? {
                     return Ok(self.skipped(src, dst));
                 }
@@ -1179,7 +1202,7 @@ impl Engine {
                 }
                 let taken = self.check_backup(src, dst, m, target, &path, operand.is_none())?;
                 if moving && caught.is_none() {
-                    caught = Some(Rc::new(caught::Caught::new()?));
+                    caught = Some(self.catch()?);
                 }
                 // A staged hard link must follow its first output through
                 // the backup rename.
@@ -1238,7 +1261,9 @@ impl Engine {
             (Err(e), Some(path)) => return Err(self.give_back(path, dst).err().unwrap_or(e)),
             (result, _) => result?,
         };
-        drop(caught);
+        if let Some(caught) = caught {
+            self.rest(caught, m);
+        }
         let links = self.options.preserve.links && again && !m.is_dir() && first.is_none();
         let asked = operand.is_some() || links || self.options.report.is_some();
         // Publication can succeed even if something later fails.
@@ -1268,7 +1293,7 @@ impl Engine {
                 self.options.operation,
                 Operation::HardLink | Operation::SymbolicLink
             );
-        if self.options.keep_directory_symlink && linked {
+        if (self.options.keep_directory_symlink || self.options.meets) && linked {
             let made = fs::symlink_metadata(dst)?;
             if made.is_symlink() {
                 self.made_links.insert(id(&made));
@@ -1287,6 +1312,10 @@ impl Engine {
         let symbolic = self.options.operation == Operation::SymbolicLink;
         if links && (symbolic || !out.is_symlink() || m.is_symlink()) {
             self.links.insert(id(m), (dst.to_owned(), id(&out)));
+            self.copies.insert(id(&out));
+            if self.stage.is_some() {
+                self.staged.push(id(m));
+            }
         }
         // A move to another file system tells of a file once, and not of its other names.
         let crossing = remove_source || self.stage.is_some();
@@ -1520,7 +1549,9 @@ impl Engine {
         }
         let replace = self.options.remove_destination
             || (self.options.preserve.links
-                && existing.is_some_and(|target| target.is_file() && target.nlink() > 1))
+                && existing.is_some_and(|target| {
+                    target.is_file() && (target.nlink() > 1 || self.copies.contains(&id(target)))
+                }))
             || first.is_some()
             || m.is_symlink()
             || matches!(self.options.operation, Operation::Install { .. });

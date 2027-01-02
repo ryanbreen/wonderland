@@ -221,6 +221,68 @@ fn a_link_that_the_copy_made_is_not_followed() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// A second tree, or a file of its own, does not go where a link of the first one leads. Through a
+/// link that was there before, it does.
+#[test]
+fn a_file_does_not_go_through_a_link_that_the_copy_made() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-through-{}", std::process::id()));
+    for name in ["one", "two"] {
+        fs::create_dir_all(dir.join(name)).unwrap();
+    }
+    fs::write(dir.join("two/x"), "new").unwrap();
+    fs::write(dir.join("keep"), "old").unwrap();
+    symlink(dir.join("keep"), dir.join("one/x")).unwrap();
+    for (n, (first, second)) in [("", ""), ("x", ""), ("x", "x"), ("", "x")].iter().enumerate() {
+        let out = dir.join(n.to_string());
+        fs::create_dir(&out).unwrap();
+        let mut engine = Engine::new(Options {
+            meets: true,
+            ..Options::recursive()
+        });
+        let mut copy = |from: &str, name: &str| {
+            let (from, to) = (dir.join(from), &out);
+            match name {
+                "" => engine.run(&from, to, |_| Ok(true)),
+                _ => engine.run(&from.join(name), &to.join(name), |_| Ok(true)),
+            }
+        };
+        copy("one", first).unwrap();
+        let error = copy("two", second).unwrap_err();
+        assert!(error.to_string().contains("through just-created symlink"), "{error}");
+        assert_eq!(fs::read(dir.join("keep")).unwrap(), b"old");
+        Engine::new(Options::recursive())
+            .run(&dir.join("two"), &out, |_| Ok(true))
+            .unwrap();
+        assert_eq!(fs::read(dir.join("keep")).unwrap(), b"new");
+        fs::write(dir.join("keep"), "old").unwrap();
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The first tree has a file, the second one another with its name, and then a link to the first.
+#[test]
+fn a_hard_link_keeps_its_contents() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-contents-{}", std::process::id()));
+    for name in ["one", "two", "out"] {
+        fs::create_dir_all(dir.join(name)).unwrap();
+    }
+    fs::write(dir.join("one/x"), "first").unwrap();
+    fs::write(dir.join("two/x"), "second").unwrap();
+    fs::hard_link(dir.join("one/x"), dir.join("two/y")).unwrap();
+    let mut engine = Engine::new(Options {
+        meets: true,
+        preserve: bu_copy::Preserve::ALL,
+        ..Options::recursive()
+    });
+    for name in ["one", "two"] {
+        let copied = engine.run(&dir.join(name), &dir.join("out"), |_| Ok(true));
+        copied.unwrap();
+    }
+    let found = ["out/x", "out/y"].map(|name| fs::read_to_string(dir.join(name)).unwrap());
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(found, ["second", "first"]);
+}
+
 /// The reference gives the owner and the mode to whatever has the name then.
 #[test]
 fn a_file_with_other_names_gets_no_mode_after_strip() {
