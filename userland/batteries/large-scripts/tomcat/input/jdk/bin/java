@@ -1,0 +1,2 @@
+#!/bin/sh
+case "$*" in *"Bootstrap "*start) exec sleep 20;; *Bootstrap*) for a; do echo "<$a>"; done;; *ServerInfo*) echo "Server version: x";; *) echo "[java $*]";; esac

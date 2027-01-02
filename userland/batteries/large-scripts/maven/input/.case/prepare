@@ -1,0 +1,6 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+chmod 755 apache-maven/src/assembly/maven/jdk/bin/java apache-maven/src/assembly/maven/bin/mvn
+mkdir -p apache-maven/src/assembly/maven/lib apache-maven/src/assembly/maven/p/sub/deep
+# Only their names matter.
+mkdir -p apache-maven/src/assembly/maven/p/sub/.mvn
+for f in apache-maven/src/assembly/maven/p/sub/.mvn/jvm.config apache-maven/src/assembly/maven/p/sub/.mvn/maven.config; do [ -e $f ] || : > $f; done

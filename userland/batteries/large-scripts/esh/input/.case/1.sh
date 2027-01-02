@@ -1,0 +1,1 @@
+./esh -h; ./esh -V; printf 'A <%%= $X %%>\n<%% for i in 1 2; do -%%>\n i=<%%= $i %%>\n<%% done -%%>\n<%%# c %%>end\n<%%+ inc.esh %%>\n' > t.esh; echo 'inc <%= $X %>' > inc.esh; ./esh t.esh X=7; ./esh -d t.esh; ./esh -o out t.esh X=8; cat out; ./esh nosuch; echo $?

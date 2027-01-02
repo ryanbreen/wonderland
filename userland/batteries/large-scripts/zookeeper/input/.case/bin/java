@@ -1,0 +1,2 @@
+#!/bin/sh
+case "$*" in *-version*) echo 'openjdk version "17.0.9" 2023-10-17' >&2;; *QuorumPeerMain*) exec sleep 20;; *) echo "$*" | tr ' ' '\n' | tail -6;; esac

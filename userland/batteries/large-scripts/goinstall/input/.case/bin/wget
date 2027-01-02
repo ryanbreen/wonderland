@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "[wget $*]" >&2; while [ $# -gt 0 ]; do [ "$1" = -O ] && { mkdir -p /tmp/q/go/bin; echo x > /tmp/q/go/bin/go; tar -C /tmp/q -czf "$2" go; exit; }; shift; done; echo '"version": "go1.22.1"'

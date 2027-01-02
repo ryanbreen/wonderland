@@ -1,0 +1,1 @@
+./tomdoc.sh --help; ./tomdoc.sh --version; ./tomdoc.sh tomdoc.sh; ./tomdoc.sh -m tomdoc.sh; ./tomdoc.sh -t tomdoc.sh; ./tomdoc.sh -a Public -m tomdoc.sh; ./tomdoc.sh --bad; cat tomdoc.sh | ./tomdoc.sh -m -

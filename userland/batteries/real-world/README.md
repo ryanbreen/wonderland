@@ -174,6 +174,7 @@ It needs Python 3, Docker, and the Rust toolchain of this repository.
     python3 run.py compare curl/real-world        # one folder, or one script
     python3 run.py compare --pairs 0 SCRIPT       # without the timing
     python3 run.py whole jq/real-world            # whole machines, shells included
+    python3 run.py whole batteries/large-scripts  # the same, for forty large scripts
     python3 run.py --set FOLDER whole FOLDER      # scripts from outside this repository
 
 A diff for each script that differs goes to `~/Library/Caches/breenix-wonderland/real-scripts/diffs`.

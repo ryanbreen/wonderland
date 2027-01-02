@@ -1,0 +1,7 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+chmod 755 .case/bin/*
+mkdir -p root
+# Only their names matter.
+mkdir -p . contrib repo/a repo/b repo/c
+for f in .woodpecker.yml LICENSE README contrib/kiss-chroot contrib/kiss-depends contrib/kiss-fork contrib/kiss-help contrib/kiss-link contrib/kiss-maintainer contrib/kiss-manifest contrib/kiss-new contrib/kiss-orphans contrib/kiss-outdated contrib/kiss-owns contrib/kiss-repodepends contrib/kiss-reporevdepends contrib/kiss-revdepends contrib/kiss-size repo/a/build repo/b/build repo/c/build; do [ -e $f ] || : > $f; done
+chmod 755 kiss contrib/kiss-link contrib/kiss-help contrib/kiss-size contrib/kiss-owns contrib/kiss-depends contrib/kiss-outdated contrib/kiss-reporevdepends contrib/kiss-maintainer contrib/kiss-manifest contrib/kiss-chroot contrib/kiss-orphans contrib/kiss-repodepends contrib/kiss-new contrib/kiss-fork contrib/kiss-revdepends repo/c/build repo/a/build repo/b/build

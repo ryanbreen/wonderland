@@ -1,0 +1,1 @@
+printf '8 3\n' | sed -f samples/binary-add.sed 2>&1 | head; echo 1+2 | sed -f samples/binary-add.sed | head -3; for s in samples/*.sed; do echo "== $s"; printf 'one\ntwo three\n1 5 9\n' | timeout 5 sed -f $s | head -20; done; ./sed s/a/b/ README.md | md5sum; ls -R test | head -20; bash test/* 2>&1 | head -50

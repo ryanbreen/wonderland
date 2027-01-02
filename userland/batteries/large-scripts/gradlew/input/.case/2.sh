@@ -1,0 +1,1 @@
+JAVA_HOME=/nosuch ./gradlew x; echo $?; ./gradlew x; echo $?; mkdir s; ln -s ../gradlew s/g; JAVA_HOME=$PWD/jdk bash s/g q; JAVA_HOME=$PWD/jdk dash s/g q; JAVA_OPTS='$(touch bad)' JAVA_HOME=$PWD/jdk ./gradlew x; echo $?; ls

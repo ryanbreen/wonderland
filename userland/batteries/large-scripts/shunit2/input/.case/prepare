@@ -1,0 +1,2 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+chmod 755 shunit2_macros_test.sh shunit2_asserts_test.sh shunit2_failures_test.sh shunit2_shopt_test.sh shunit2 examples/suite_test.sh examples/lineno_test.sh examples/mock_file.sh examples/mock_file_test.sh examples/equality_test.sh examples/math_test.sh examples/mkdir_test.sh examples/output_test.sh examples/party_test.sh

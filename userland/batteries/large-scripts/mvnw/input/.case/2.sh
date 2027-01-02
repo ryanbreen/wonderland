@@ -1,0 +1,1 @@
+cd maven-wrapper-distribution/src/resources; export JAVA_HOME=/nosuch; ./mvnw x; echo $?; export JAVA_HOME=$PWD/jdk; sed -i 's/^distributionSha256Sum=.*/distributionSha256Sum=00/' .mvn/wrapper/maven-wrapper.properties; MAVEN_USER_HOME=/tmp/m3 ./mvnw x; echo $?; rm .mvn/wrapper/maven-wrapper.properties; bash ./mvnw x; echo $?

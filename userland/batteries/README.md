@@ -135,6 +135,7 @@ It also names the scripts in the real-world folders whose tables list a command 
 affects. Those are other people's scripts, run against recorded servers;
 [`real-world/README.md`](real-world/README.md) describes them.
 [`fresh-scripts/README.md`](fresh-scripts/README.md) has ten more, chosen blind, and their first run.
+[`large-scripts/README.md`](large-scripts/README.md) has forty large ones, run several ways each, and the results of 173 others.
 
 `coverage.tsv` lists each (command, option group) the steps use, counted
 against `tools/breplay/options.tsv`. An option that requires an argument

@@ -1,0 +1,13 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+chmod 755 mdsh.md bin/mdsh
+# Only their names matter.
+mkdir -p . script specs
+for f in .dkrc .editorconfig .envrc .gitignore .travis.yml README.md composer.json package.sh script/README.md script/bootstrap specs/Commonmark.cram.md specs/Compiling.cram.md specs/Doc-Examples.cram.md specs/Embedding.cram.md specs/Extending.cram.md specs/Modules.cram.md; do [ -e $f ] || : > $f; done
+ln -s bootstrap script/clean
+ln -s bootstrap script/cibuild
+ln -s bootstrap script/setup
+ln -s bootstrap script/server
+ln -s bootstrap script/console
+ln -s bootstrap script/build
+ln -s bootstrap script/test
+ln -s bootstrap script/update

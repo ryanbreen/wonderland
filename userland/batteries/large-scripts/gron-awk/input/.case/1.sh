@@ -1,0 +1,1 @@
+echo '{"a":[1,2.5e3,{"b":null}],"c d":"x\"y\u00e9","d":{}}' > a.json; awk -f gron.awk a.json; awk -f gron.awk a.json > g; awk -f gron.awk -u g; awk -f gron.awk - < a.json | grep -v null | awk -f gron.awk - --ungron; echo '{' | awk -f gron.awk -; echo $?

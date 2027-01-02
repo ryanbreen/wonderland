@@ -1,0 +1,2 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+chmod 755 tomdoc.sh test/04-access.t test/03-variables.t test/05-comment-parsing.t test/01-generate.t test/06-command-line.t test/02-functions.t

@@ -1,0 +1,2 @@
+#!/bin/sh
+case $* in *bpkg.json*) cat /work/pkg/bpkg.json;; *term.sh*) cat /work/pkg/term.sh;; *) exit 22;; esac

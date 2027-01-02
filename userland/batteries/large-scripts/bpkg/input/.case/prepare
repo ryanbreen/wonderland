@@ -1,0 +1,22 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+chmod 755 bpkg.sh lib/getdeps/getdeps.sh lib/utils/utils.sh lib/install/install.sh lib/env/env.sh lib/list/list.sh lib/run/run.sh lib/term/term.sh lib/init/init.sh lib/package/package.sh lib/json/JSON.sh lib/realpath/realpath.sh lib/suggest/suggest.sh
+chmod 755 .case/bin/*
+# Only their names matter.
+mkdir -p . lib/init lib/json lib/show lib/source lib/suggest lib/term lib/update pkg scripts
+for f in .shellcheckrc .travis.yml LICENSE Makefile README.md lib/init/LICENSE.md lib/init/Makefile lib/init/README.md lib/init/bpkg.json lib/json/LICENSE.APACHE2 lib/json/LICENSE.MIT lib/json/README.md lib/show/show.sh lib/source/source.sh lib/suggest/LICENSE lib/suggest/Makefile lib/suggest/README.md lib/suggest/bpkg.json lib/term/LICENSE lib/term/Makefile lib/term/README.md lib/term/bpkg.json lib/update/update.sh pkg/term.sh scripts/fix-tag-history scripts/update-versions.sh setup.sh; do [ -e $f ] || : > $f; done
+ln -s lib/init/init.sh bpkg-init
+ln -s lib/json/JSON.sh bpkg-json
+ln -s lib/update/update.sh bpkg-update
+ln -s lib/realpath/realpath.sh bpkg-realpath
+ln -s lib/source/source.sh bpkg-source
+ln -s lib/package/package.sh bpkg-package
+ln -s lib/term/term.sh bpkg-term
+ln -s lib/run/run.sh bpkg-run
+ln -s lib/show/show.sh bpkg-show
+ln -s lib/env/env.sh bpkg-env
+ln -s lib/getdeps/getdeps.sh bpkg-getdeps
+ln -s lib/utils/utils.sh bpkg-utils
+ln -s lib/install/install.sh bpkg-install
+ln -s lib/suggest/suggest.sh bpkg-suggest
+ln -s bpkg.sh bpkg
+ln -s lib/list/list.sh bpkg-list

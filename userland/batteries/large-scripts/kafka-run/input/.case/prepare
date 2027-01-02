@@ -1,0 +1,6 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+chmod 755 bin/kafka-topics.sh bin/kafka-server-stop.sh bin/kafka-storage.sh bin/kafka-run-class.sh
+chmod 755 .case/bin/*
+# Only their names matter.
+mkdir -p . config libs
+for f in LICENSE config/log4j2.yaml config/tools-log4j2.yaml libs/a.jar libs/b-test.jar libs/c-sources.jar; do [ -e $f ] || : > $f; done
