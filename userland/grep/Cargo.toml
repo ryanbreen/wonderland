@@ -10,7 +10,9 @@ bu-bytes = { path = "../crates/bu-bytes" }
 bu-color = { path = "../crates/bu-color" }
 bu-diag = { path = "../crates/bu-diag" }
 bu-io = { path = "../crates/bu-io" }
+bu-choice = { path = "../crates/bu-choice" }
 bu-locale = { path = "../crates/bu-locale" }
+bu-messages = { path = "../crates/bu-messages" }
 bu-nls = { path = "../crates/bu-nls" }
 bu-opt = { path = "../crates/bu-opt" }
 bu-quote = { path = "../crates/bu-quote" }

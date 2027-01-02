@@ -1,5 +1,6 @@
 //! Signals that end a move to another file system. What it has copied so far has a name that
 //! nobody looks for, so it goes first.
+use bu_messages::tr;
 use bu_sys::{
     handlers::caught,
     signal::{
@@ -50,7 +51,7 @@ impl Caught {
 
     pub fn check(&self) -> io::Result<()> {
         match self.first() {
-            Some(_) => Err(io::Error::other("interrupted")),
+            Some(_) => Err(io::Error::other(tr!("interrupted"))),
             None => Ok(()),
         }
     }

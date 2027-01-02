@@ -192,7 +192,7 @@ impl Method {
         if a.has("encrypted") {
             return Ok(Self::sha(6, bu_crypt::DEFAULT_ROUNDS));
         }
-        let given = a.get("sha-rounds").map(|n| edit::typed("numeric argument", n)).transpose()?;
+        let given = a.get("sha-rounds").map(|n| edit::typed(edit::bad_number, n)).transpose()?;
         let costs = Costs(given, c);
         let sha = |id| Self::sha(id, costs.sha());
         let known = |name: &[u8]| match name {
@@ -513,7 +513,7 @@ pub(super) fn change(root: &Path, db: &mut Db, a: &Args, uid: u32, user: &[u8]) 
             row[i] = if v == b"-1" {
                 vec![]
             } else {
-                edit::typed("numeric argument", v)?.to_string().into_bytes()
+                edit::typed(edit::bad_number, v)?.to_string().into_bytes()
             }
         }
     }

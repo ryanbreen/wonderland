@@ -1,0 +1,1381 @@
+# Japanese messages of Wonderland: wget.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: ja\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Password for user %s: "
+msgstr "ユーザー %s のパスワード: "
+
+msgid "Password: "
+msgstr "パスワード: "
+
+msgid "Username for '%s%s': "
+msgstr "「%s%s」のユーザー名: "
+
+msgid "Password for '%s%s@%s': "
+msgstr "「%s%s@%s」のパスワード: "
+
+msgid "Error spawning %s: %d"
+msgstr "%s の起動エラー: %d"
+
+msgid "Error reading response from command \"%s %s\": %s"
+msgstr "コマンド \"%s %s\" の応答の読み込みエラー: %s"
+
+msgid "Converting links in %s... "
+msgstr "%s のリンクを変換しています... "
+
+msgid "nothing to do.\n"
+msgstr "することはありません。\n"
+
+msgid "Error in server response. Closing.\n"
+msgstr "サーバーの応答にエラーがあります。閉じます。\n"
+
+msgid "Server does not like implicit FTPS connections.\n"
+msgstr "サーバーは暗黙の FTPS 接続を受け付けません。\n"
+
+msgid "Logging in as %s ... "
+msgstr "%s としてログインしています ... "
+
+msgid "The server refuses login.\n"
+msgstr "サーバーがログインを拒否しています。\n"
+
+msgid "Login incorrect.\n"
+msgstr "ログイン情報が正しくありません。\n"
+
+msgid "Logged in!\n"
+msgstr "ログインしました!\n"
+
+msgid "done.    "
+msgstr "完了。    "
+
+msgid "done.\n"
+msgstr "完了。\n"
+
+msgid "Unknown type `%c', closing control connection.\n"
+msgstr "不明な種類「%c」です。制御接続を閉じます。\n"
+
+msgid "done.  "
+msgstr "完了。  "
+
+msgid "Resuming SSL session in data connection.\n"
+msgstr "データ接続で SSL セッションを再開します。\n"
+
+msgid "Server does not support AUTH TLS. Falling back to FTP.\n"
+msgstr "サーバーは AUTH TLS に対応していません。FTP に戻ります。\n"
+
+msgid "Server does not support AUTH TLS.\n"
+msgstr "サーバーは AUTH TLS に対応していません。\n"
+
+msgid " done.\n"
+msgstr " 完了。\n"
+
+msgid "Server did not accept the 'PBSZ 0' command.\n"
+msgstr "サーバーはコマンド「PBSZ 0」を受け付けませんでした。\n"
+
+msgid "Server did not accept the 'PROT %c' command.\n"
+msgstr "サーバーはコマンド「PROT %c」を受け付けませんでした。\n"
+
+msgid "Error in server response, closing control connection.\n"
+msgstr "サーバーの応答にエラーがあります。制御接続を閉じます。\n"
+
+msgid "Control connection closed.\n"
+msgstr "制御接続が閉じられました。\n"
+
+msgid "%s: invalid FTP operand\n"
+msgstr "%s: FTP の引数が正しくありません\n"
+
+msgid "Write failed, closing control connection.\n"
+msgstr "書き込めませんでした。制御接続を閉じます。\n"
+
+msgid "==> CWD not required.\n"
+msgstr "==> CWD は要りません。\n"
+
+msgid "==> CWD not needed.\n"
+msgstr "==> CWD は不要です。\n"
+
+msgid "No such directory %s.\n\n"
+msgstr "ディレクトリ %s はありません。\n\n"
+
+msgid "Invalid PORT.\n"
+msgstr "PORT が正しくありません。\n"
+
+msgid "Cannot initiate %s transfer.\n"
+msgstr "%s の転送を始められません。\n"
+
+msgid "Cannot parse %s response.\n"
+msgstr "%s への応答を解釈できません。\n"
+
+msgid "couldn't connect to %s port %d: %s\n"
+msgstr "%s、ポート %d に接続できません: %s\n"
+
+msgid "(try:%2d)"
+msgstr "(試行:%2d)"
+
+msgid "The TLS connection was non-properly terminated."
+msgstr "TLS 接続が正しく終わりませんでした。"
+
+msgid "%s (%s) - Data connection: %s; "
+msgstr "%s (%s) - データ接続: %s; "
+
+msgid "Data transfer aborted.\n"
+msgstr "データ転送が中断されました。\n"
+
+msgid "Removed %s.\n"
+msgstr "%s を削除しました。\n"
+
+msgid "%s: the listing is too long\n"
+msgstr "%s: 一覧が長すぎます\n"
+
+msgid "Unsupported listing type, trying Unix listing parser.\n"
+msgstr "不明な種類の一覧です。Unix のものとして読んでみます。\n"
+
+msgid "No such file or directory %s.\n\n"
+msgstr "ファイルやディレクトリ %s はありません。\n\n"
+
+msgid "%s (%s) - written to stdout [%s]\n\n"
+msgstr "%s (%s) - 標準出力へ書き込みました [%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s]\n\n"
+msgstr "%s (%s) - %s を保存しました [%s]\n\n"
+
+msgid "Wrote HTML-ized index to %s [%s].\n"
+msgstr "HTML の索引を %s に書き込みました [%s]。\n"
+
+msgid "%s: the server lists files in an unknown form\n"
+msgstr "%s: サーバーのファイル一覧は不明な形式です\n"
+
+msgid "No matches on pattern %s.\n"
+msgstr "パターン %s に合うものはありません。\n"
+
+msgid "Skipping directory %s.\n"
+msgstr "ディレクトリ %s を飛ばします。\n"
+
+msgid "%s: unknown/unsupported file type.\n"
+msgstr "%s: 不明または対応していない種類のファイルです。\n"
+
+msgid "Not descending to %s as it is excluded/not-included.\n"
+msgstr "%s には入りません。除外されているか、対象に含まれていません。\n"
+
+msgid "Rejecting %s (Invalid Entry).\n"
+msgstr "%s を捨てます (正しくない項目)。\n"
+
+msgid "Rejecting %s.\n"
+msgstr "%s を捨てます。\n"
+
+msgid "%s is excluded/not-included through regex.\n"
+msgstr "%s は正規表現で除外されているか、含まれていません。\n"
+
+msgid "File %s already there; not retrieving.\n"
+msgstr "ファイル %s はすでにあるので取得しません。\n"
+
+msgid "Remote file no newer than local file %s -- not retrieving.\n"
+msgstr "サーバーのファイルは手元のファイル %s より新しくありません -- 取得しません。\n"
+
+msgid "Remote file is newer than local file %s -- retrieving.\n\n"
+msgstr "サーバーのファイルは手元のファイル %s より新しいです -- 取得します。\n\n"
+
+msgid "The sizes do not match (local %s) -- retrieving.\n\n"
+msgstr "サイズが違います (手元は %s) -- 取得します。\n\n"
+
+msgid "Failed to set permissions for %s.\n"
+msgstr "%s のアクセス権を設定できませんでした。\n"
+
+msgid "Removing %s.\n"
+msgstr "%s を削除します。\n"
+
+msgid "No such file %s.\n\n"
+msgstr "ファイル %s はありません。\n\n"
+
+msgid "done.\n\n"
+msgstr "完了。\n\n"
+
+msgid "No such file %s.\n"
+msgstr "ファイル %s はありません。\n"
+
+msgid "File %s exists.\n"
+msgstr "ファイル %s があります。\n"
+
+msgid "File has already been retrieved.\n"
+msgstr "ファイルはすでに取得済みです。\n"
+
+msgid "done.    \n"
+msgstr "完了。    \n"
+
+msgid "\nREST failed, starting from scratch.\n\n"
+msgstr "\nREST が失敗したので最初から始めます。\n\n"
+
+msgid ", %s remaining"
+msgstr "、残り %s"
+
+msgid " (unauthoritative)\n"
+msgstr " (不確か)\n"
+
+msgid "Length: "
+msgstr "長さ: "
+
+msgid "Will not apply HSTS. The HSTS database must be a regular and non-world-writable file.\nERROR: could not open HSTS store at '%s'. HSTS will be disabled.\n"
+msgstr "HSTS は適用されません。HSTS データベースは、誰もが書き込めるものではない通常ファイルでなければなりません。\nエラー: HSTS の保存先「%s」を開けませんでした。HSTS を無効にします。\n"
+
+msgid "Cannot write to %s (%s).\n"
+msgstr "%s に書き込めません (%s)。\n"
+
+msgid "Giving up.\n\n"
+msgstr "あきらめます。\n\n"
+
+msgid "Retrying.\n\n"
+msgstr "もう一度試します。\n\n"
+
+msgid "nofollow attribute found in %s. Will not follow any links on this page\n"
+msgstr "%s に nofollow 属性があります。このページのリンクはたどりません\n"
+
+msgid "Loading robots.txt; please ignore errors.\n"
+msgstr "robots.txt を読み込みます。エラーは無視してください。\n"
+
+msgid "Removing %s since it should be rejected.\n"
+msgstr "%s は捨てるべきものなので削除します。\n"
+
+msgid "%s: Cannot resolve incomplete link %s.\n"
+msgstr "%s: 不完全なリンク %s を解決できません。\n"
+
+msgid "%s: Invalid URL %s: %s\n"
+msgstr "%s: URL %s が正しくありません: %s\n"
+
+msgid "No URLs found in %s.\n"
+msgstr "%s に URL が見つかりません。\n"
+
+msgid "-k or -r can be used together with -O only if outputting to a regular file."
+msgstr "-k と -r は、出力が通常ファイルのときだけ -O と使えます。"
+
+msgid "Cannot open cookies file %s: %s\n"
+msgstr "クッキーファイル %s を開けません: %s\n"
+
+msgid "Error closing %s: %s\n"
+msgstr "%s を閉じるときのエラー: %s\n"
+
+msgid "Converted links in %d files in %s seconds.\n"
+msgstr "%d 個のファイルのリンクを %s 秒で変換しました。\n"
+
+msgid "Found no broken links.\n\n"
+msgstr "切れたリンクは見つかりません。\n\n"
+
+msgid "Found %d broken link.\n\n"
+msgid_plural "Found %d broken links.\n\n"
+msgstr[0] "切れたリンクが %d 個見つかりました。\n\n"
+
+msgid "FINISHED --%s--\nTotal wall clock time: %s\nDownloaded: %d files, %s in %s (%s)\n"
+msgstr "終了 --%s--\n経過時間の合計: %s\n取得: %d ファイル、%s、%s (%s)\n"
+
+msgid "Download quota of %s EXCEEDED!\n"
+msgstr "取得量の上限 %s を超えました!\n"
+
+msgid "Continuing in background, pid %d.\n"
+msgstr "背景で続けます。PID %d。\n"
+
+msgid "Output will be written to %s.\n"
+msgstr "出力は %s に書き込まれます。\n"
+
+msgid "Skipping key with wrong size (%d/32): %s\n"
+msgstr "長さの違う鍵を飛ばします (%d/32): %s\n"
+
+msgid "ERROR: Cannot open directory %s.\n"
+msgstr "エラー: ディレクトリ %s を開けません。\n"
+
+msgid "Loaded CA certificate '%s'\n"
+msgstr "CA 証明書「%s」を読み込みました\n"
+
+msgid "ERROR: Failed to open cert %s: (%d).\n"
+msgstr "エラー: 証明書 %s を開けませんでした: (%d)。\n"
+
+msgid "cannot use the certificate in %s"
+msgstr "%s の証明書は使えません"
+
+msgid "cannot use the private key in %s"
+msgstr "%s の秘密鍵は使えません"
+
+msgid "the private key in %s has a password"
+msgstr "%s の秘密鍵にはパスワードがあります"
+
+msgid "the private key belongs to another certificate"
+msgstr "秘密鍵は別の証明書のものです"
+
+msgid "ERROR: Failed to load CRL file '%s': (%d)\nDisabling SSL due to encountered errors.\n"
+msgstr "エラー: CRL ファイル「%s」を読み込めませんでした: (%d)\nエラーのため SSL を無効にします。\n"
+
+msgid "Loaded CRL file '%s'\n"
+msgstr "CRL ファイル「%s」を読み込みました\n"
+
+msgid "Unable to establish SSL connection.\n"
+msgstr "SSL 接続を確立できません。\n"
+
+msgid "No or insufficient priorities were set."
+msgstr "優先度の指定がないか、足りません。"
+
+msgid "GnuTLS: %s"
+msgstr "GnuTLS: %s"
+
+msgid "--ciphers wants a check that is not supported"
+msgstr "--ciphers が対応していない検査を求めています"
+
+msgid "The request is invalid."
+msgstr "要求が正しくありません。"
+
+msgid "An algorithm that is not enabled was negotiated."
+msgstr "有効にしていないアルゴリズムが選ばれました。"
+
+msgid "One of the involved algorithms has insufficient security level."
+msgstr "アルゴリズムの一つの安全性が足りません。"
+
+msgid "GnuTLS: A TLS fatal alert has been received.\n"
+msgstr "GnuTLS: 致命的な TLS 警告を受け取りました。\n"
+
+msgid "received alert [%d]: %s"
+msgstr "警告 [%d] を受け取りました: %s"
+
+msgid "A packet with illegal or unsupported version was received."
+msgstr "許可されない、または対応していないバージョンのパケットを受け取りました。"
+
+msgid "An unexpected TLS packet was received."
+msgstr "予期しない TLS パケットを受け取りました。"
+
+msgid "The public key does not match pinned public key!\n"
+msgstr "公開鍵が固定した鍵と一致しません!\n"
+
+msgid "WARNING"
+msgstr "警告"
+
+msgid "ERROR"
+msgstr "エラー"
+
+msgid "%s: The certificate of %s is not trusted.\n"
+msgstr "%s: %s の証明書は信頼できません。\n"
+
+msgid "%s: The certificate of %s has been revoked.\n"
+msgstr "%s: %s の証明書は失効しています。\n"
+
+msgid "%s: The certificate of %s doesn't have a known issuer.\n"
+msgstr "%s: %s の証明書の発行者が不明です。\n"
+
+msgid "%s: The certificate of %s is not yet activated.\n"
+msgstr "%s: %s の証明書はまだ有効ではありません。\n"
+
+msgid "The certificate has not yet been activated\n"
+msgstr "証明書はまだ有効ではありません\n"
+
+msgid "%s: The certificate of %s has expired.\n"
+msgstr "%s: %s の証明書は期限切れです。\n"
+
+msgid "The certificate has expired\n"
+msgstr "証明書は期限切れです\n"
+
+msgid "The certificate's owner does not match hostname %s\n"
+msgstr "証明書の所有者がホスト名 %s と一致しません\n"
+
+msgid "Close notify"
+msgstr "終了の通知"
+
+msgid "Unexpected message"
+msgstr "予期しないメッセージ"
+
+msgid "Bad record MAC"
+msgstr "レコードの MAC が正しくありません"
+
+msgid "Decryption failed"
+msgstr "復号できませんでした"
+
+msgid "Record overflow"
+msgstr "レコードが長すぎます"
+
+msgid "Decompression failed"
+msgstr "展開できませんでした"
+
+msgid "Handshake failed"
+msgstr "ハンドシェイクに失敗しました"
+
+msgid "No certificate (SSL 3.0)"
+msgstr "証明書がありません (SSL 3.0)"
+
+msgid "Certificate is bad"
+msgstr "証明書に問題があります"
+
+msgid "Certificate is not supported"
+msgstr "対応していない証明書です"
+
+msgid "Certificate was revoked"
+msgstr "証明書は失効しています"
+
+msgid "Certificate is expired"
+msgstr "証明書は期限切れです"
+
+msgid "Unknown certificate"
+msgstr "不明な証明書"
+
+msgid "Illegal parameter"
+msgstr "許可されないパラメーター"
+
+msgid "CA is unknown"
+msgstr "CA が不明です"
+
+msgid "Access was denied"
+msgstr "アクセスが拒否されました"
+
+msgid "Decode error"
+msgstr "デコードエラー"
+
+msgid "Decrypt error"
+msgstr "復号エラー"
+
+msgid "Export restriction"
+msgstr "輸出の制限"
+
+msgid "Error in protocol version"
+msgstr "プロトコルのバージョンのエラー"
+
+msgid "Insufficient security"
+msgstr "安全性が足りません"
+
+msgid "Internal error"
+msgstr "内部エラー"
+
+msgid "Inappropriate fallback"
+msgstr "不適切なバージョンの引き下げ"
+
+msgid "User canceled"
+msgstr "ユーザーが取り消しました"
+
+msgid "No renegotiation is allowed"
+msgstr "再ネゴシエーションは許可されていません"
+
+msgid "An extension was expected but was not seen"
+msgstr "必要な拡張が来ませんでした"
+
+msgid "An unsupported extension was sent"
+msgstr "対応していない拡張が送られました"
+
+msgid "Could not retrieve the specified certificate"
+msgstr "指定された証明書を取得できませんでした"
+
+msgid "The server name sent was not recognized"
+msgstr "送ったサーバー名が知られていません"
+
+msgid "The SRP/PSK username is missing or not known"
+msgstr "SRP/PSK のユーザー名がないか不明です"
+
+msgid "Certificate is required"
+msgstr "証明書が必要です"
+
+msgid "No supported application protocol could be negotiated"
+msgstr "共通のアプリケーションプロトコルがありません"
+
+msgid "(unknown)"
+msgstr "(不明)"
+
+msgid "Resolving %s... "
+msgstr "%s のアドレスを調べています... "
+
+msgid "failed: %s.\n"
+msgstr "失敗: %s。\n"
+
+msgid "%s: unable to resolve host address %s\n"
+msgstr "%s: ホスト %s のアドレスが見つかりません\n"
+
+msgid "No IPv4/IPv6 addresses for host"
+msgstr "ホストに IPv4/IPv6 アドレスがありません"
+
+msgid "%s: unable to resolve bind address %s\n"
+msgstr "%s: 手元のアドレス %s を解決できません\n"
+
+msgid "Connecting to %s:%d... "
+msgstr "%s:%d に接続しています... "
+
+msgid "Connecting to %s|%s|:%d... "
+msgstr "%s|%s|:%d に接続しています... "
+
+msgid "connected.\n"
+msgstr "接続しました。\n"
+
+msgid "no answer yet.\n"
+msgstr "まだ応答がありません。\n"
+
+msgid "Error parsing proxy URL %s: %s.\n"
+msgstr "プロキシの URL %s を解釈できません: %s。\n"
+
+msgid "Error in proxy URL %s: Must be HTTP.\n"
+msgstr "プロキシの URL %s のエラー: HTTP でなければなりません。\n"
+
+msgid "Reusing existing connection to %s:%d.\n"
+msgstr "%s:%d への接続を再び使います。\n"
+
+msgid "Proxy tunneling failed: %s"
+msgstr "プロキシのトンネルに失敗しました: %s"
+
+msgid "Failed writing HTTP request: %s.\n"
+msgstr "HTTP 要求を書き込めませんでした: %s。\n"
+
+msgid "%s request sent, awaiting response... "
+msgstr "%s 要求を送りました。応答を待っています... "
+
+msgid "No data received.\n"
+msgstr "データを受け取っていません。\n"
+
+msgid "Read error (%s) in headers.\n"
+msgstr "ヘッダーの読み込みエラー (%s)。\n"
+
+msgid "Malformed header.\n"
+msgstr "ヘッダーの形が正しくありません。\n"
+
+msgid "%s ERROR %d: %s.\n"
+msgstr "%s エラー %d: %s。\n"
+
+msgid "Malformed status line"
+msgstr "状態の行の形が正しくありません"
+
+msgid "%s received.\n"
+msgstr "%s を受け取りました。\n"
+
+msgid "%s, so the log stays here.\n"
+msgstr "%s。ログはここに残ります。\n"
+
+msgid "Redirecting output to %s.\n"
+msgstr "これからの出力は %s に書き込まれます。\n"
+
+msgid "Warning: wildcards not supported in HTTP.\n"
+msgstr "警告: HTTP ではワイルドカードを使えません。\n"
+
+msgid "The destination name is too long (%d), reducing to %d\n"
+msgstr "宛先の名前が長すぎます (%d)。%d に短くします\n"
+
+msgid "%s: %s:%d: unknown token \"%s\"\n"
+msgstr "%s: %s:%d: 不明な語 \"%s\"\n"
+
+msgid "Usage: %s [OPTION]... [URL]...\n"
+msgstr "使い方: %s [オプション]... [URL]...\n"
+
+msgid "Try `%s --help' for more options.\n"
+msgstr "ほかのオプションは「%s --help」を見てください。\n"
+
+msgid "%s: %s: Invalid boolean %s; use `on' or `off'.\n"
+msgstr "%s: %s: 値 %s が正しくありません。「on」か「off」を使ってください。\n"
+
+msgid "%s: %s: Negative time period %s\n"
+msgstr "%s: %s: 負の時間 %s\n"
+
+msgid "%s: %s: Invalid time period %s\n"
+msgstr "%s: %s: 時間 %s が正しくありません\n"
+
+msgid "%s: %s: Invalid byte value %s\n"
+msgstr "%s: %s: バイト数 %s が正しくありません\n"
+
+msgid "%s: %s: Invalid number %s.\n"
+msgstr "%s: %s: 数値 %s が正しくありません。\n"
+
+msgid "%s: %s: Invalid value %s.\n"
+msgstr "%s: %s: 値 %s が正しくありません。\n"
+
+msgid "%s: %s: Invalid encoding %s.\n"
+msgstr "%s: %s: 文字コード %s が正しくありません。\n"
+
+msgid "%s: %s: Invalid %s; use `on', `off' or `quiet'.\n"
+msgstr "%s: %s: %s が正しくありません。「on」、「off」、「quiet」のどれかを使ってください。\n"
+
+msgid "%s: %s: Invalid header %s.\n"
+msgstr "%s: %s: ヘッダー %s が正しくありません。\n"
+
+msgid "Invalid dot style specification %s; leaving unchanged."
+msgstr "点のスタイル %s が正しくありません。変更しません。"
+
+msgid "%s: %s: Invalid progress type %s.\n"
+msgstr "%s: %s: 進み具合の種類 %s が正しくありません。\n"
+
+msgid "%s: %s: Invalid restriction %s,\n    use [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii].\n"
+msgstr "%s: %s: 制限 %s が正しくありません。\n    [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii] を使ってください。\n"
+
+msgid "%s: %s: Invalid WARC header %s.\n"
+msgstr "%s: %s: WARC ヘッダー %s が正しくありません。\n"
+
+msgid "%s: Syntax error in %s at line %d.\n"
+msgstr "%s: %s の %d 行に構文エラーがあります。\n"
+
+msgid "%s: Unknown command %s in %s at line %d.\n"
+msgstr "%s: 不明なコマンド %s (%s の %d 行)。\n"
+
+msgid "%s: Error in %s at line %d.\n"
+msgstr "%s: %s の %d 行にエラーがあります。\n"
+
+msgid "Exiting due to error in %s\n"
+msgstr "%s のエラーのため終了します\n"
+
+msgid "%s: WGETRC points to %s, which couldn't be accessed because of error: %s.\n"
+msgstr "%s: WGETRC は %s を指していますが、次のエラーでアクセスできません: %s。\n"
+
+msgid "Can't be verbose and quiet at the same time.\n"
+msgstr "詳しい表示と表示なしは同時に指定できません。\n"
+
+msgid "Cannot specify both -k or --convert-file-only and -O if multiple URLs are given, or in combination\nwith -p or -r. See the manual for details.\n\n"
+msgstr "-k や --convert-file-only は、URL が複数のときの -O や、\n-p、-r とは同時に使えません。詳しくはマニュアルを見てください。\n\n"
+
+msgid "You cannot specify both --post-data and --post-file.\n"
+msgstr "--post-data と --post-file は同時に指定できません。\n"
+
+msgid "You cannot use --post-data or --post-file along with --method. --method expects data through --body-data and --body-file options\n"
+msgstr "--post-data と --post-file は --method と同時に使えません。--method のデータは --body-data か --body-file で渡します\n"
+
+msgid "You must specify a method through --method=HTTPMethod to use with --body-data or --body-file.\n"
+msgstr "--body-data や --body-file には --method=HTTPメソッド の指定が必要です。\n"
+
+msgid "You cannot specify both --body-data and --body-file.\n"
+msgstr "--body-data と --body-file は同時に指定できません。\n"
+
+msgid "BODY data file %s missing: %s\n"
+msgstr "BODY のファイル %s がありません: %s\n"
+
+msgid "%s: illegal option -- `-n%c'\n"
+msgstr "%s: 許可されないオプション -- 「-n%c」\n"
+
+msgid "use-askpass requires a string or either environment variable WGET_ASKPASS or SSH_ASKPASS to be set.\n"
+msgstr "use-askpass には値か、環境変数 WGET_ASKPASS または SSH_ASKPASS が必要です。\n"
+
+msgid "%s: missing URL\n"
+msgstr "%s: URL がありません\n"
+
+msgid "Both --no-clobber and --convert-links were specified, only --convert-links will be used."
+msgstr "--no-clobber と --convert-links の両方が指定されました。--convert-links だけを使います。"
+
+msgid "Both --no-clobber and --convert-file-only were specified, only --convert-file-only will be used."
+msgstr "--no-clobber と --convert-file-only の両方が指定されました。--convert-file-only だけを使います。"
+
+msgid "Can't timestamp and not clobber old files at the same time.\n"
+msgstr "時刻の比較と古いファイルの保護は同時に使えません。\n"
+
+msgid "Cannot specify both --inet4-only and --inet6-only.\n"
+msgstr "--inet4-only と --inet6-only は同時に指定できません。\n"
+
+msgid "WARC output does not work with --no-clobber, --no-clobber will be disabled."
+msgstr "WARC の出力は --no-clobber と使えません。--no-clobber を無効にします。"
+
+msgid "WARC output does not work with timestamping, timestamping will be disabled."
+msgstr "WARC の出力は時刻の比較と使えません。時刻の比較を無効にします。"
+
+msgid "WARC output does not work with --spider.\n"
+msgstr "WARC の出力は --spider と使えません。\n"
+
+msgid "WARC output does not work with --continue or --start-pos, they will be disabled."
+msgstr "WARC の出力は --continue や --start-pos と使えません。それらを無効にします。"
+
+msgid "Cannot specify both --ask-password and --password.\n"
+msgstr "--ask-password と --password は同時に指定できません。\n"
+
+msgid "WARNING: No username set with --ask-password. This is usually not what you want."
+msgstr "警告: ユーザー名なしの --ask-password です。普通はこのように使いません。"
+
+msgid "%s: Invalid --execute command %s\n"
+msgstr "%s: --execute のコマンド %s が正しくありません\n"
+
+msgid "WARNING: combining -O with -r or -p will mean that all downloaded content\nwill be placed in the single file you specified.\n\n"
+msgstr "警告: -O と -r または -p では、取得したものがすべて\n指定した一つのファイルに入ります。\n\n"
+
+msgid "WARNING: timestamping does nothing in combination with -O. See the manual\nfor details.\n\n"
+msgstr "警告: 時刻の比較は -O と使うと何もしません。詳しくは\nマニュアルを見てください。\n\n"
+
+msgid "Invalid regular expression %s, %s\n"
+msgstr "正規表現 %s が正しくありません、%s\n"
+
+msgid "Specifying both --start-pos and --continue is not recommended; --continue will be disabled.\n"
+msgstr "--start-pos と --continue を同時に使うことは勧めません。--continue を無効にします。\n"
+
+msgid "Retrieve files over HTTP, HTTPS, FTP, or FTPS."
+msgstr "HTTP、HTTPS、FTP、FTPS でファイルを取得します。"
+
+msgid "Starting and messages:"
+msgstr "起動とメッセージ:"
+
+msgid "go on without the terminal"
+msgstr "端末なしで続ける"
+
+msgid "take LINE as one of a settings file"
+msgstr "「行」を設定ファイルの行として受け取る"
+
+msgid "read FILE in place of ~/.wgetrc"
+msgstr "~/.wgetrc の代わりに「ファイル」を読む"
+
+msgid "read no settings file"
+msgstr "設定ファイルを読まない"
+
+msgid "write messages to FILE"
+msgstr "メッセージを「ファイル」に書く"
+
+msgid "add them to the end of FILE"
+msgstr "「ファイル」の末尾に書き足す"
+
+msgid "also write requests, replies, and decisions"
+msgstr "要求、応答、および判断も書く"
+
+msgid "silence progress and diagnostics"
+msgstr "進み具合とメッセージを表示しない"
+
+msgid "write all messages, as without -q and -nv"
+msgstr "-q や -nv がないときのようにすべてのメッセージを書く"
+
+msgid "print one line for each file"
+msgstr "ファイルごとに 1 行表示"
+
+msgid "show dots or a bar (dot:mega, bar:force)"
+msgstr "点か棒を表示 (dot:mega, bar:force)"
+
+msgid "show the progress even with -q or -nv"
+msgstr "-q や -nv でも進み具合を表示"
+
+msgid "give speeds in bits"
+msgstr "速度をビットで示す"
+
+msgid "read one URL per line (- for stdin)"
+msgstr "1 行に一つずつ URL を読む (- は標準入力)"
+
+msgid "read the input file as HTML"
+msgstr "入力ファイルを HTML として読む"
+
+msgid "start the links of the input file from URL"
+msgstr "入力ファイルのリンクを URL から始める"
+
+msgid "print the version, or this text"
+msgstr "バージョンまたはこの説明を表示"
+
+msgid "Files:"
+msgstr "ファイル:"
+
+msgid "combine downloads in FILE (- for stdout)"
+msgstr "取得したものを「ファイル」にまとめる (- は標準出力)"
+
+msgid "save files below DIR"
+msgstr "ファイルを「DIR」の下に保存"
+
+msgid "resume a partial file"
+msgstr "途中までのファイルの続きを取得"
+
+msgid "leave out the first SIZE bytes"
+msgstr "最初の「サイズ」バイトを飛ばす"
+
+msgid "skip files that exist"
+msgstr "既存のファイルを飛ばす"
+
+msgid "rotate N copies of a file that exists"
+msgstr "既存のファイルのコピーを N 個残す"
+
+msgid "remove a file before writing it again"
+msgstr "書き直す前にファイルを削除"
+
+msgid "skip unchanged files"
+msgstr "変わっていないファイルを飛ばす"
+
+msgid "compare times by a request of their own"
+msgstr "別の要求で時刻を比べる"
+
+msgid "leave new files with the current time"
+msgstr "新しいファイルを現在の時刻のままにする"
+
+msgid "make no directories"
+msgstr "ディレクトリを作らない"
+
+msgid "make them without -r too"
+msgstr "-r がなくても作る"
+
+msgid "make none for the host"
+msgstr "ホストのディレクトリを作らない"
+
+msgid "leave out the first N of the others"
+msgstr "残りのうち最初の N 個を省く"
+
+msgid "start them with the name of the protocol"
+msgstr "先頭にプロトコル名を付ける"
+
+msgid "call the page of a directory NAME"
+msgstr "ディレクトリのページの名前を「名前」にする"
+
+msgid "end names of pages in .html or .css"
+msgstr "ページの名前の終わりを .html か .css にする"
+
+msgid "limit names to unix, vms, windows, ascii, lowercase, uppercase, or nocontrol"
+msgstr "名前の制限: unix, vms, windows, ascii, lowercase, uppercase, nocontrol"
+
+msgid "take the file name that the server gives"
+msgstr "サーバーが示すファイル名を使う"
+
+msgid "take the file name that a redirect ends at"
+msgstr "転送先のファイル名を使う"
+
+msgid "read arguments and name files in this encoding"
+msgstr "引数の読み取りとファイルの名前にこの文字コードを使う"
+
+msgid "read links of servers in this encoding"
+msgstr "サーバーのリンクをこの文字コードで読む"
+
+msgid "leave names and links outside ASCII alone"
+msgstr "ASCII 以外の名前とリンクをそのままにする"
+
+msgid "note the URL in the attributes of the file"
+msgstr "URL をファイルの属性に書く"
+
+msgid "Connections:"
+msgstr "接続:"
+
+msgid "try each file N times (0 or inf for no limit)"
+msgstr "各ファイルを N 回試す (0 か inf: 無制限)"
+
+msgid "wait up to TIME before another try"
+msgstr "再試行の前に最長で「時間」待つ"
+
+msgid "try again after those errors too"
+msgstr "次のエラーの後も試す"
+
+msgid "try again after these HTTP statuses"
+msgstr "次の HTTP 状態の後も試す"
+
+msgid "limit each connection and each read to TIME"
+msgstr "接続と読み込みをそれぞれ「時間」で区切る"
+
+msgid "limit one of them"
+msgstr "そのうちの一つを区切る"
+
+msgid "pause between files (--random-wait varies it)"
+msgstr "ファイルの間で待つ (--random-wait で変動)"
+
+msgid "receive at most SIZE bytes a second"
+msgstr "1 秒に最大「サイズ」バイト受け取る"
+
+msgid "stop -r and -i once SIZE bytes have arrived"
+msgstr "「サイズ」バイト受け取ったら -r と -i を止める"
+
+msgid "connect only to IPv4 addresses"
+msgstr "IPv4 アドレスにだけ接続"
+
+msgid "connect only to IPv6 addresses"
+msgstr "IPv6 アドレスにだけ接続"
+
+msgid "try addresses of KIND first (IPv4, IPv6, or none)"
+msgstr "先に試すアドレスの「種類」(IPv4, IPv6, none)"
+
+msgid "connect from this address of the machine"
+msgstr "この機械のこのアドレスから接続"
+
+msgid "look a name up again for each connection"
+msgstr "接続のたびに名前を調べ直す"
+
+msgid "ignore the proxies of the environment"
+msgstr "環境変数のプロキシを使わない"
+
+msgid "log in to the proxy"
+msgstr "プロキシにログイン"
+
+msgid "log in to HTTP and FTP servers as NAME"
+msgstr "HTTP と FTP のサーバーに「名前」でログイン"
+
+msgid "log in with WORD"
+msgstr "「語」をパスワードとしてログイン"
+
+msgid "ask for the password"
+msgstr "パスワードを尋ねる"
+
+msgid "let PROGRAM ask for the name and the password"
+msgstr "「プログラム」に名前とパスワードを尋ねさせる"
+
+msgid "leave ~/.netrc alone"
+msgstr "~/.netrc を使わない"
+
+msgid "HTTP:"
+msgstr "HTTP:"
+
+msgid "use NAME instead of --user for HTTP"
+msgstr "HTTP では --user の代わりに「名前」を使う"
+
+msgid "use WORD instead of --password for HTTP"
+msgstr "HTTP では --password の代わりに「語」を使う"
+
+msgid "send the login before the server asks"
+msgstr "サーバーが求める前にログイン情報を送る"
+
+msgid "send TEXT as a field of each HTTP request"
+msgstr "HTTP の要求ごとに「文字列」をヘッダーとして送る"
+
+msgid "identify as NAME (--referer=URL names a page)"
+msgstr "自分を「名前」と名乗る (--referer=URL はページを示す)"
+
+msgid "ask caches for a new copy"
+msgstr "キャッシュに新しいものを求める"
+
+msgid "accept gzip (auto, gzip, or none)"
+msgstr "gzip を受け付ける (auto, gzip, none)"
+
+msgid "follow at most N redirects"
+msgstr "転送を最大 N 回たどる"
+
+msgid "open a connection for each request"
+msgstr "要求ごとに接続を開く"
+
+msgid "read each file to the end of its connection"
+msgstr "各ファイルを接続の終わりまで読む"
+
+msgid "show server replies"
+msgstr "サーバーの応答を表示"
+
+msgid "save the header of the reply before the file"
+msgstr "応答のヘッダーをファイルの前に保存"
+
+msgid "save what comes with an error status"
+msgstr "エラー状態で届いたものも保存"
+
+msgid "neither send nor take cookies"
+msgstr "クッキーを送らず受け取らない"
+
+msgid "start with the cookies in FILE"
+msgstr "「ファイル」のクッキーから始める"
+
+msgid "write the cookies to FILE at the end"
+msgstr "最後にクッキーを「ファイル」に書く"
+
+msgid "write those of the session too"
+msgstr "セッションのクッキーも書く"
+
+msgid "send DATA with POST to each HTTP URL"
+msgstr "HTTP の URL ごとに「データ」を POST で送る"
+
+msgid "send the contents of FILE with POST instead"
+msgstr "代わりに「ファイル」の中身を POST で送る"
+
+msgid "send VERB, with --body-data or --body-file"
+msgstr "「メソッド」を --body-data か --body-file と送る"
+
+msgid "check availability without saving files"
+msgstr "ファイルを保存せず、あるかどうかを調べる"
+
+msgid "HTTPS:"
+msgstr "HTTPS:"
+
+msgid "take only this version of TLS (TLSv1_3, or auto)"
+msgstr "この TLS バージョンだけを使う (TLSv1_3 か auto)"
+
+msgid "follow only links with HTTPS"
+msgstr "HTTPS のリンクだけをたどる"
+
+msgid "disable TLS identity checks (unsafe)"
+msgstr "TLS の認証をやめる (安全ではない)"
+
+msgid "trust the authorities in FILE"
+msgstr "「ファイル」の認証局を信頼"
+
+msgid "trust the authorities in the files of DIR"
+msgstr "「DIR」のファイルの認証局を信頼"
+
+msgid "refuse the certificates that a list in FILE has"
+msgstr "「ファイル」の一覧にある証明書を拒否"
+
+msgid "show the server the certificate in FILE"
+msgstr "「ファイル」の証明書をサーバーに示す"
+
+msgid "prove it with the key in FILE"
+msgstr "「ファイル」の鍵でそれを証明"
+
+msgid "PEM or DER"
+msgstr "PEM か DER"
+
+msgid "accept only a server with this key, a file or sha256//HASH"
+msgstr "この鍵のサーバーだけを受け入れる。ファイルか sha256//ハッシュ"
+
+msgid "take only the ciphers of this GnuTLS string"
+msgstr "この GnuTLS 文字列の暗号だけを使う"
+
+msgid "forget which hosts ask for HTTPS"
+msgstr "どのホストが HTTPS を求めるかを忘れる"
+
+msgid "keep them in FILE, not ~/.wget-hsts"
+msgstr "それを ~/.wget-hsts ではなく「ファイル」に置く"
+
+msgid "FTP:"
+msgstr "FTP:"
+
+msgid "use NAME instead of --user for FTP"
+msgstr "FTP では --user の代わりに「名前」を使う"
+
+msgid "use WORD instead of --password for FTP"
+msgstr "FTP では --password の代わりに「語」を使う"
+
+msgid "let the server open the data connection"
+msgstr "データ接続をサーバーに開かせる"
+
+msgid "take * and ? in a file name as they are"
+msgstr "ファイル名の * と ? を文字どおりに扱う"
+
+msgid "keep the listings of directories"
+msgstr "ディレクトリの一覧を残す"
+
+msgid "give files the permissions that they have there"
+msgstr "ファイルに元と同じアクセス権を付ける"
+
+msgid "get the files that links lead to"
+msgstr "リンクの先のファイルを取得"
+
+msgid "begin with TLS for an ftps URL (port 990)"
+msgstr "ftps の URL を TLS で始める (ポート 990)"
+
+msgid "start a new TLS session for each data connection"
+msgstr "データ接続ごとに新しい TLS セッションを始める"
+
+msgid "have TLS for the commands only"
+msgstr "TLS をコマンドにだけ使う"
+
+msgid "go on without TLS if the server has none (unsafe)"
+msgstr "サーバーに TLS がなければなしで続ける (安全ではない)"
+
+msgid "Archives:"
+msgstr "アーカイブ:"
+
+msgid "also write what came and went to NAME.warc.gz"
+msgstr "送受信したものを 名前.warc.gz にも書く"
+
+msgid "add TEXT to the record that describes it"
+msgstr "説明のレコードに「文字列」を加える"
+
+msgid "begin another file after SIZE bytes"
+msgstr "「サイズ」バイトの後で新しいファイルを始める"
+
+msgid "write an index to NAME.cdx"
+msgstr "索引を 名前.cdx に書く"
+
+msgid "store nothing again that the index FILE has"
+msgstr "「ファイル」の索引にあるものは再び保存しない"
+
+msgid "write NAME.warc without gzip"
+msgstr "名前.warc を gzip なしで書く"
+
+msgid "leave out the digests, or the messages"
+msgstr "ハッシュまたはメッセージを省く"
+
+msgid "keep what arrives in DIR until it is complete"
+msgstr "届いたものがそろうまで「DIR」に置く"
+
+msgid "Recursive downloads:"
+msgstr "再帰的な取得:"
+
+msgid "follow links to depth five"
+msgstr "リンクを 5 段までたどる"
+
+msgid "follow links to DEPTH (0 or inf for no limit)"
+msgstr "リンクを「深さ」までたどる (0 か inf: 無制限)"
+
+msgid "fetch the images and style sheets of a page"
+msgstr "ページの画像とスタイルシートを取得"
+
+msgid "recurse without a depth limit and timestamp files"
+msgstr "深さの制限なしでたどり、時刻を比べる"
+
+msgid "remove each file once it is read"
+msgstr "読み終えたファイルを削除"
+
+msgid "make saved pages link to saved files"
+msgstr "保存したページのリンクを保存したファイルに向ける"
+
+msgid "change only the name in a link"
+msgstr "リンクの名前の部分だけを変える"
+
+msgid "keep converted files as FILE.orig"
+msgstr "変換したファイルを ファイル.orig として残す"
+
+msgid "save only files with these suffixes or patterns"
+msgstr "この接尾辞やパターンのファイルだけを保存"
+
+msgid "save none with these"
+msgstr "これらのファイルを保存しない"
+
+msgid "take only, or never, URLs that match"
+msgstr "一致する URL だけを取る、または取らない"
+
+msgid "posix or pcre"
+msgstr "posix か pcre"
+
+msgid "follow links only into these directories"
+msgstr "これらのディレクトリへのリンクだけをたどる"
+
+msgid "follow none into these"
+msgstr "これらへはたどらない"
+
+msgid "follow links only to these domains"
+msgstr "これらのドメインへのリンクだけをたどる"
+
+msgid "follow none to these"
+msgstr "これらへはたどらない"
+
+msgid "follow links to other hosts"
+msgstr "ほかのホストへのリンクもたどる"
+
+msgid "follow relative links only"
+msgstr "相対リンクだけをたどる"
+
+msgid "stay under the starting directory"
+msgstr "始めのディレクトリより上へ行かない"
+
+msgid "follow links to FTP servers"
+msgstr "FTP サーバーへのリンクもたどる"
+
+msgid "take only, or never, links of these elements"
+msgstr "これらの要素のリンクだけを取る、または取らない"
+
+msgid "compare names without their case"
+msgstr "名前の大文字と小文字を区別しない"
+
+msgid "end a comment of HTML as SGML does"
+msgstr "HTML のコメントを SGML と同じように終える"
+
+msgid "write why links were left out to FILE"
+msgstr "リンクを飛ばした理由を「ファイル」に書く"
+
+msgid "[ skipping %sK ]"
+msgstr "[ %sK を飛ばします ]"
+
+msgid "    in "
+msgstr "    時間 "
+
+msgid "    eta %s"
+msgstr "    残り %s"
+
+msgid "not enough memory to follow more links"
+msgstr "ほかのリンクをたどるにはメモリが足りません"
+
+msgid "A symbolic link has this name, and only --unlink replaces it"
+msgstr "この名前はシンボリックリンクで、--unlink だけが置き換えます"
+
+msgid "the file changed between two tries"
+msgstr "二つの試行の間にファイルが変わりました"
+
+msgid "Not a regular file"
+msgstr "通常ファイルではありません"
+
+msgid "The file has other names too, and only --unlink replaces it"
+msgstr "ファイルにほかの名前もあり、--unlink だけが置き換えます"
+
+msgid "local file changed"
+msgstr "手元のファイルが変わりました"
+
+msgid "This run writes a file of its own there"
+msgstr "この実行が自分のファイルをそこに書いています"
+
+msgid "Skipping symlink %s.\n"
+msgstr "シンボリックリンク %s を飛ばします。\n"
+
+msgid "%s: no link takes the place of a file that this run writes\n\n"
+msgstr "%s: この実行が書いているファイルをリンクで置き換えません\n\n"
+
+msgid "Already have correct symlink %s -> %s\n\n"
+msgstr "正しいシンボリックリンク %s -> %s がすでにあります\n\n"
+
+msgid "Creating symlink %s -> %s\n"
+msgstr "シンボリックリンク %s -> %s を作ります\n"
+
+msgid "This run writes to a file with the name of a backup"
+msgstr "この実行がバックアップの名前のファイルに書いています"
+
+msgid "partial file changed during transfer"
+msgstr "転送中に途中までのファイルが変わりました"
+
+msgid "Could not read CDX file %s for deduplication.\n"
+msgstr "重複を調べるための CDX ファイル %s を読めませんでした。\n"
+
+msgid "CDX file does not list original urls. (Missing column 'a'.)\n"
+msgstr "CDX ファイルに元の URL がありません。(列「a」がありません。)\n"
+
+msgid "CDX file does not list checksums. (Missing column 'k'.)\n"
+msgstr "CDX ファイルにチェックサムがありません。(列「k」がありません。)\n"
+
+msgid "CDX file does not list record ids. (Missing column 'u'.)\n"
+msgstr "CDX ファイルにレコード ID がありません。(列「u」がありません。)\n"
+
+msgid "Loaded %d record from CDX.\n\n"
+msgid_plural "Loaded %d records from CDX.\n\n"
+msgstr[0] "CDX から %d 件のレコードを読み込みました。\n\n"
+
+msgid "Digests are disabled; WARC deduplication will not find duplicate records.\n"
+msgstr "ハッシュは無効なので、重複する WARC レコードは見つけられません。\n"
+
+msgid "Could not open temporary WARC file: %s.\n"
+msgstr "一時 WARC ファイルを開けませんでした: %s。\n"
+
+msgid "Could not open WARC file.\n"
+msgstr "WARC ファイルを開けませんでした。\n"
+
+msgid "Could not open CDX file for output.\n"
+msgstr "CDX ファイルを書き込み用に開けませんでした。\n"
+
+msgid "Opening WARC file %s.\n\n"
+msgstr "WARC ファイル %s を開きます。\n\n"
+
+msgid "Error opening WARC file %s.\n"
+msgstr "WARC ファイル %s を開くときのエラー。\n"
+
+msgid "Found exact match in CDX file. Saving revisit record to WARC.\n"
+msgstr "CDX ファイルに完全に一致するものがあります。WARC には参照を保存します。\n"
+
+msgid "Prepended http:// to '%s'"
+msgstr "「%s」の前に http:// を付けました"
+
+msgid "Unsupported scheme"
+msgstr "対応していないスキームです"
+
+msgid "Scheme missing"
+msgstr "スキームがありません"
+
+msgid "Unterminated IPv6 numeric address"
+msgstr "IPv6 の数値アドレスが閉じていません"
+
+msgid "Invalid IPv6 numeric address"
+msgstr "IPv6 の数値アドレスが正しくありません"
+
+msgid "Invalid host name"
+msgstr "ホスト名が正しくありません"
+
+msgid "Bad port number"
+msgstr "ポート番号が正しくありません"
+
+msgid "Cookie coming from %s attempted to set domain to %s\n"
+msgstr "%s からのクッキーがドメインを %s にしようとしました\n"
+
+msgid "Authentication selected: %s\n"
+msgstr "選んだ認証: %s\n"
+
+msgid "the server refused the login"
+msgstr "サーバーがログインを拒否しました"
+
+msgid "Unknown authentication scheme.\n"
+msgstr "不明な認証方法です。\n"
+
+msgid "Username/Password Authentication Failed.\n"
+msgstr "ユーザー名とパスワードの認証に失敗しました。\n"
+
+msgid "File %s already there; not retrieving.\n\n"
+msgstr "ファイル %s はすでにあるので取得しません。\n\n"
+
+msgid "URL transformed to HTTPS due to an HSTS policy\n"
+msgstr "HSTS の規則により URL を HTTPS に変えました\n"
+
+msgid "Spider mode enabled. Check if remote file exists.\n"
+msgstr "スパイダーモードです。サーバーにファイルがあるか調べます。\n"
+
+msgid "File %s not modified on server. Omitting download.\n\n"
+msgstr "ファイル %s はサーバーで変わっていません。取得しません。\n\n"
+
+msgid "Location: %s%s\n"
+msgstr "場所: %s%s\n"
+
+msgid "unspecified"
+msgstr "指定なし"
+
+msgid " [following]"
+msgstr " [続き]"
+
+msgid "ERROR: Redirection (%d) without location.\n"
+msgstr "エラー: 場所のない転送です (%d)。\n"
+
+msgid "%d redirections exceeded.\n"
+msgstr "転送が %d 回を超えました。\n"
+
+msgid "Remote file does not exist -- broken link!!!\n"
+msgstr "サーバーにファイルがありません -- リンク切れです!!!\n"
+
+msgid "(no description)"
+msgstr "(説明なし)"
+
+msgid "Remote file exists and could contain links to other resources -- retrieving.\n\n"
+msgstr "サーバーにファイルがあり、ほかへのリンクを含むかもしれません -- 取得します。\n\n"
+
+msgid "Remote file exists but does not contain any link -- not retrieving.\n\n"
+msgstr "サーバーにファイルがありますが、リンクを含みません -- 取得しません。\n\n"
+
+msgid "Remote file exists and could contain further links,\nbut recursion is disabled -- not retrieving.\n\n"
+msgstr "サーバーにファイルがあり、さらにリンクを含むかもしれませんが、\n再帰は無効です -- 取得しません。\n\n"
+
+msgid "Remote file exists.\n\n"
+msgstr "サーバーにファイルがあります。\n\n"
+
+msgid "Last-modified header missing -- time-stamps turned off.\n"
+msgstr "Last-Modified ヘッダーがありません -- 時刻の設定を無効にします。\n"
+
+msgid "Remote file is newer, retrieving.\n\n"
+msgstr "サーバーのファイルのほうが新しいので取得します。\n\n"
+
+msgid "Server file no newer than local file %s -- not retrieving.\n\n"
+msgstr "サーバーのファイルは手元のファイル %s より新しくありません -- 取得しません。\n\n"
+
+msgid "\n    The file is already fully retrieved; nothing to do.\n\n"
+msgstr "\n    ファイルはすでに全部そろっています。することはありません。\n\n"
+
+msgid "ignored"
+msgstr "無視しました"
+
+msgid "invalid partial content length"
+msgstr "部分的な内容の長さが正しくありません"
+
+msgid "Server ignored If-Modified-Since header for file %s.\nYou might want to add --no-if-modified-since option.\n\n"
+msgstr "サーバーはファイル %s の If-Modified-Since ヘッダーを無視しました。\nオプション --no-if-modified-since を試すとよいかもしれません。\n\n"
+
+msgid "Last-modified header invalid -- time-stamp ignored.\n"
+msgstr "Last-Modified ヘッダーが正しくありません -- 時刻を無視します。\n"
+
+msgid "Saving to: %s\n"
+msgstr "保存先: %s\n"
+
+msgid "%s (%s) - Connection closed at byte %s. "
+msgstr "%s (%s) - %s バイトで接続が閉じられました。 "
+
+msgid "%s (%s) - Read error at byte %s/%s (%s). "
+msgstr "%s (%s) - %s/%s バイトで読み込みエラー (%s)。 "
+
+msgid "%s (%s) - Read error at byte %s (%s)."
+msgstr "%s (%s) - %s バイトで読み込みエラー (%s)。"
+
+msgid "%s (%s) - The server sent only a part, up to byte %d/%s. "
+msgstr "%s (%s) - サーバーは一部だけを %d/%s バイトまで送りました。 "
+
+msgid "%s (%s) - written to stdout %s[%s/%s]\n\n"
+msgstr "%s (%s) - 標準出力へ書き込みました %s[%s/%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s/%s]\n\n"
+msgstr "%s (%s) - %s を保存しました [%s/%s]\n\n"
+
+msgid "cannot read links back from a combined output file"
+msgstr "まとめた出力ファイルからリンクを読み戻せません"
+
+msgid "the part is longer than the server said"
+msgstr "部分がサーバーの示した長さより長いです"
+
+msgid "LINE"
+msgstr "行"
+
+msgid "SIZE"
+msgstr "サイズ"
+
+msgid "TIME"
+msgstr "時間"
+
+msgid "KIND"
+msgstr "種類"
+
+msgid "ADDRESS"
+msgstr "アドレス"
+
+msgid "WORD"
+msgstr "語"
+
+msgid "DATA"
+msgstr "データ"
+
+msgid "VERB"
+msgstr "メソッド"
+
+msgid "KEY"
+msgstr "鍵"
+
+msgid "STRING"
+msgstr "文字列"
+
+msgid "DEPTH"
+msgstr "深さ"

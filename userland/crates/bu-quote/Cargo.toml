@@ -11,3 +11,4 @@ workspace = true
 [dependencies]
 bu-bytes = { path = "../bu-bytes" }
 bu-locale = { path = "../bu-locale" }
+bu-messages = { path = "../bu-messages" }

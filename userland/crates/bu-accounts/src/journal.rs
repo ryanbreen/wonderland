@@ -42,7 +42,8 @@
 //! that is cut short. A directory that is not empty and has no state file, or
 //! that lacks any other file that its state implies, is a refusal.
 use crate::store::{flush, keep_old};
-use crate::{master, replace_set, Result};
+use crate::{master, shown_path, replace_set, Result};
+use bu_messages::{raw, text, tr, Message};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -60,8 +61,8 @@ pub fn no_hook(_: &'static str) -> io::Result<()> {
     Ok(())
 }
 
-fn failure(e: io::Error) -> String {
-    bu_sys::errno::reason(&e)
+fn failure(e: io::Error) -> Message {
+    bu_messages::reason(&e)
 }
 
 /// Each is a link to the PID file of the writer that holds it.
@@ -184,7 +185,9 @@ fn published(root: &Path, name: &str, mode: u32, hook: Hook) -> Result<Option<Ve
     read(root, name, mode)
 }
 
-const INCOMPLETE: &str = "the saved files are not those that the account journal lists";
+fn incomplete() -> Message {
+    tr!("the saved files are not those that the account journal lists")
+}
 
 struct Table {
     name: &'static str,
@@ -251,7 +254,7 @@ fn listing(tables: &[Table]) -> Vec<u8> {
 fn pending(root: &Path, dir: &Path, hook: Hook) -> Result<Vec<Table>> {
     let tables = survey(root, dir, hook)?;
     if copy(&dir.join(PENDING), hook)? != Some(listing(&tables)) {
-        return Err(INCOMPLETE.into());
+        return Err(incomplete());
     }
     Ok(tables)
 }
@@ -264,12 +267,12 @@ pub enum Unopened {
         /// The name of the database under etc.
         database: &'static str,
         path: PathBuf,
-        why: String,
+        why: Message,
     },
-    Failed(String),
+    Failed(Message),
 }
-impl From<String> for Unopened {
-    fn from(why: String) -> Self {
+impl From<Message> for Unopened {
+    fn from(why: Message) -> Self {
         Self::Failed(why)
     }
 }
@@ -312,7 +315,7 @@ fn take(dir: &Path, etc: &Path, name: &'static str) -> std::result::Result<(), U
             })
         }
         linked => linked.map_err(|e| {
-            Unopened::Failed(format!("cannot acquire {name}: {}", bu_sys::errno::reason(&e)))
+            Unopened::Failed(tr!("cannot acquire %s: %s", name, e))
         }),
     }
 }
@@ -334,7 +337,7 @@ fn supplant(dir: &Path, path: &Path) -> Result<()> {
         swapped => swapped,
     };
     let taken = taken
-        .map_err(|e| format!("cannot replace lock {}: {}", path.display(), failure(e)))
+        .map_err(|e| tr!("cannot replace lock %s: %s", shown_path(path), failure(e)))
         .and_then(|()| held(&old, path));
     if taken.is_err() {
         let marker = fs::symlink_metadata(marker).map_err(failure)?;
@@ -351,7 +354,7 @@ fn supplant(dir: &Path, path: &Path) -> Result<()> {
 fn supplant_stepwise(dir: &Path, path: &Path) -> Result<()> {
     let old = away(dir, path);
     let marker = dir.join(PID);
-    let failed = |e| format!("cannot replace lock {}: {}", path.display(), failure(e));
+    let failed = |e| tr!("cannot replace lock %s: %s", shown_path(path), failure(e));
     fs::rename(path, &old).map_err(failed)?;
     let free = held(&old, path);
     let put = if free.is_ok() { &marker } else { &old };
@@ -404,26 +407,23 @@ fn give_back(dir: &Path, path: &Path, marker: &fs::Metadata, hook: Hook) -> Resu
 /// Fails unless the lock is that of a process that is gone. A file that names
 /// no process may be anyone's, so it stays. Messages have the name `shown`.
 fn held(path: &Path, shown: &Path) -> Result<()> {
-    let shown = shown.display();
+    let shown = shown_path(shown);
     if !fs::symlink_metadata(path).map_err(failure)?.is_file() {
-        return Err(format!("lock {shown} is not a file"));
+        return Err(tr!("lock %s is not a file", shown));
     }
     let mut text = Vec::new();
     File::open(path)
         .and_then(|f| f.take(32).read_to_end(&mut text))
         .map_err(failure)?;
     if text.is_empty() {
-        return Err(format!("existing lock file {shown} without a PID"));
+        return Err(tr!("existing lock file %s without a PID", shown));
     }
     let digits = std::str::from_utf8(&text).ok().filter(|t| t.bytes().all(|b| b.is_ascii_digit()));
     match digits.and_then(|t| t.parse::<i32>().ok()).filter(|pid| *pid > 0) {
-        None => Err(format!(
-            "existing lock file {shown} with an invalid PID '{}'",
-            text.escape_ascii()
-        )),
+        None => Err(tr!("existing lock file %s with an invalid PID '%s'", shown, text.escape_ascii())),
         // A number that this process has now was another's when the lock was made.
         Some(pid) if pid as u32 == std::process::id() || gone(pid) => Ok(()),
-        Some(pid) => Err(format!("lock {shown} already used by PID {pid}")),
+        Some(pid) => Err(tr!("lock %s already used by PID %lu", shown, pid)),
     }
 }
 
@@ -494,11 +494,11 @@ fn save_set(
         // The new contents were made of these, maybe before their lock was taken.
         let made = write.is_some() && (range || master::used(root));
         if made && now.as_ref() != write.map(|w| &w.3) {
-            return Err(format!("{name} changed in the meantime"));
+            return Err(tr!("%s changed in the meantime", name));
         }
         let optional = matches!(name, "shadow" | "gshadow");
         if now.is_none() && (!optional || new.is_some()) {
-            return Err(format!("missing {name}"));
+            return Err(text!("missing %s", name));
         }
         tables.push(Table {
             name,
@@ -536,7 +536,7 @@ pub fn commit(root: &Path, hook: Hook) -> Result<()> {
             continue;
         }
         if t.now != t.replacement.or(t.original) {
-            return Err(format!("{} is not as it was written", t.name));
+            return Err(tr!("%s is not as it was written", t.name));
         }
     }
     settle(&dir, PENDING, hook)
@@ -545,12 +545,12 @@ pub fn commit(root: &Path, hook: Hook) -> Result<()> {
 /// After a commit, keep each database that the set replaced as `NAME-`. The copies
 /// have no other use then. The answer is what could not be kept, which does not
 /// undo the set.
-pub fn keep_originals(root: &Path) -> Vec<String> {
+pub fn keep_originals(root: &Path) -> Vec<Message> {
     let dir = own(root);
     let replaced = databases(root).iter().filter(|(name, _)| replacement(&dir, name).exists());
     let kept = replaced.map(|(name, mode)| {
         keep_old(&root.join("etc"), name, *mode, &original(&dir, name))
-            .map_err(|why| format!("the old {name} is not kept as {name}-: {why}"))
+            .map_err(|why| tr!("the old %s is not kept as %s: %s", name, Message::from(*name) + "-", why))
     });
     kept.filter_map(|kept| kept.err()).collect()
 }
@@ -651,7 +651,9 @@ fn holds_locks(root: &Path, dir: &Path, hook: Hook) -> Result<bool> {
     Ok(true)
 }
 
-const UNLOCKED: &str = "a lock file of a lost edit is missing";
+fn unlocked() -> Message {
+    tr!("a lock file of a lost edit is missing")
+}
 
 /// Put back the databases that a lost writer replaced. Anything that this does
 /// not account for is a refusal, before the first change.
@@ -677,17 +679,17 @@ fn restore(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
             (Some(now), Some(original), Some(new)) if now == new => {
                 writes.push((t.name, t.mode, original, now))
             }
-            _ => return Err(format!("{} changed after a lost edit", t.name)),
+            _ => return Err(tr!("%s changed after a lost edit", t.name)),
         }
     }
     if !holds_locks(root, dir, hook)? {
-        return Err(UNLOCKED.into());
+        return Err(unlocked());
     }
     scratch(root, dir, hook)?;
     replace_set(root, &writes, &mut || hook("publish").map_err(failure))?;
     for t in pending(root, dir, hook)? {
         if t.now != t.original && !(shared && t.changed()) {
-            return Err(format!("{} is not as it was restored", t.name));
+            return Err(tr!("%s is not as it was restored", t.name));
         }
         if t.now.is_some() {
             // An administrator, or an earlier attempt, may have put it back.
@@ -702,7 +704,7 @@ fn restore(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
 /// Another program has built on the set of a lost writer, so what is left of the set is done.
 fn complete(root: &Path, dir: &Path, tables: Vec<Table>, hook: Hook) -> Result<()> {
     if !holds_locks(root, dir, hook)? {
-        return Err(UNLOCKED.into());
+        return Err(unlocked());
     }
     scratch(root, dir, hook)?;
     let left = |t: Table| match (t.now, t.original, t.replacement) {
@@ -726,18 +728,18 @@ fn unused(root: &Path, dir: &Path, names: &[OsString], hook: Hook) -> Result<()>
         *name == EDITING || *name == PID || name.as_encoded_bytes().starts_with(STALE.as_bytes())
     };
     if !locked && !names.iter().all(|name| early(&name)) {
-        return Err(UNLOCKED.into());
+        return Err(unlocked());
     }
     let any = |kind: &str| {
         let mut names = names.iter().map(|name| name.as_encoded_bytes());
         names.any(|name| name.starts_with(kind.as_bytes()))
     };
-    let list = copy(&dir.join(EDITING), hook)?.ok_or(STATELESS)?;
+    let list = copy(&dir.join(EDITING), hook)?.ok_or_else(stateless)?;
     // On FreeBSD another program may have changed a file since, and that stays.
     if (any(ORIGINAL) || any(REPLACEMENT) || !list.is_empty()) && !master::used(root) {
         let tables = survey(root, dir, hook)?;
         if !list.is_empty() && list != listing(&tables) {
-            return Err(INCOMPLETE.into());
+            return Err(incomplete());
         }
         let saved = if any(REPLACEMENT) {
             tables.len()
@@ -747,10 +749,10 @@ fn unused(root: &Path, dir: &Path, names: &[OsString], hook: Hook) -> Result<()>
         };
         for t in &tables[..saved] {
             if t.original.is_none() && t.now.is_some() {
-                return Err(format!("the saved copy of {} is missing", t.name));
+                return Err(tr!("the saved copy of %s is missing", t.name));
             }
             if t.now != t.original {
-                return Err(format!("{} is not the same as its saved copy", t.name));
+                return Err(tr!("%s is not the same as its saved copy", t.name));
             }
         }
     }
@@ -851,13 +853,15 @@ fn remove_empty(dir: &Path, hook: Hook) -> Result<()> {
     }
 }
 
-const STATELESS: &str = "the account journal does not have one state file";
+fn stateless() -> Message {
+    tr!("the account journal does not have one state file")
+}
 
 /// The directory listing gives the state. A lookup that misses a file cannot
 /// turn one state into another.
 fn recover(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
     if !lookup(dir, hook)?.is_some_and(|m| m.is_dir()) {
-        return Err("the account journal is not a directory".into());
+        return Err(tr!("the account journal is not a directory"));
     }
     let names = list(dir, hook)?;
     if names.is_empty() {
@@ -867,7 +871,7 @@ fn recover(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
         [true, false, false] => unused(root, dir, &names, hook)?,
         [false, true, false] => restore(root, dir, hook)?,
         [false, false, true] => {}
-        _ => return Err(STATELESS.into()),
+        _ => return Err(stateless()),
     }
     discard(root, dir, hook)
 }
@@ -897,14 +901,11 @@ pub fn unfinished(root: &Path) -> bool {
 pub fn reclaim(root: &Path, hook: Hook) -> Result<()> {
     let etc = root.join("etc");
     let context = |dir: &Path, e| {
-        let dir = dir.as_os_str();
-        match dir.to_str() {
-            Some(dir) => format!("{e}; the account journal is in {dir}"),
-            None => {
-                let dir = dir.as_encoded_bytes().escape_ascii();
-                format!("{e}; the account journal is in {dir}")
-            }
-        }
+        let shown = match dir.to_str() {
+            Some(_) => shown_path(dir),
+            None => Message::default() + dir.as_os_str().as_encoded_bytes().escape_ascii(),
+        };
+        tr!("%s; the account journal is in %s", e, shown)
     };
     let names = list(&etc, hook).map_err(|e| context(&etc.join(format!("{PRIVATE}*")), e))?;
     for name in names {
@@ -954,14 +955,13 @@ pub fn read(root: &Path, name: &str, mode: u32) -> Result<Option<Vec<u8>>> {
         && m.nlink() == 1
         && m.mode() & 0o7777 == mode;
     if !exact && !crate::store::readable_secret(name, mode, &m, uid) {
-        return Err(format!(
-            "unsafe {name} ownership, type, link count, or mode"
-        ));
+        // The program names the database, or its own copy of one.
+        return Err(tr!("unsafe %s ownership, type, link count, or mode", raw(name)));
     }
     let mut file = File::open(path).map_err(failure)?;
     let opened = file.metadata().map_err(failure)?;
     if (m.dev(), m.ino()) != (opened.dev(), opened.ino()) {
-        return Err("account database changed".into());
+        return Err(tr!("account database changed"));
     }
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(failure)?;
@@ -984,7 +984,7 @@ mod tests {
             fs::write(&path, "1").unwrap();
             let theirs = fs::metadata(&path).unwrap().ino();
             let why = replace(&dir, &path).unwrap_err();
-            assert_eq!(why, format!("lock {} already used by PID 1", path.display()));
+            assert_eq!(why, text!("lock %s already used by PID 1", shown_path(&path)));
             assert_eq!(fs::metadata(&path).unwrap().ino(), theirs);
             assert!(!displaced(&dir, &path).exists());
             fs::write(&path, "2147483646").unwrap();

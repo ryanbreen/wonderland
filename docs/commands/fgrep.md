@@ -64,6 +64,11 @@ Read lines from files or standard input. Exit 0 for a selection, 1 for none or 2
 - **`--color[=WHEN]`**, **`--colour[=WHEN]`**, **`--line-buffered`**\
   Apply `GREP_COLORS` always, never or automatically. Use line buffering to flush each result.
 
+## Environment
+
+- **`LC_ALL`**, **`LC_MESSAGES`**, **`LANG`**, **`LANGUAGE`**\
+  The first of `LC_ALL`, `LC_MESSAGES`, and LANG that is not empty names the language of messages and of `--help`. LANGUAGE can then name several, as in de:fr, and they are tried in turn. Messages are in English in C, POSIX, C.UTF-8, and English, and where no translation is installed. `--version` and this page are always in English.
+
 ## Related
 
 [grep(1)](grep.md), [egrep(1)](egrep.md)

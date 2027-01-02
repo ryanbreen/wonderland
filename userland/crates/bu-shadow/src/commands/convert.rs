@@ -36,7 +36,7 @@ fn open(root: &Path, name: &str) -> Result<Option<Lines>> {
     match Lines::read(Some(root), &given) {
         Ok(lines) => Ok(Some(lines)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("cannot open {}: {}", given.display(), ioerr(e)).into()),
+        Err(e) => Err(format!("cannot open {}: {}", given.display(), bu_diag::file_error(&e)).into()),
     }
 }
 

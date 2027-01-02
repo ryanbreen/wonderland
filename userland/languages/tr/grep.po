@@ -1,0 +1,209 @@
+# Turkish messages of Wonderland: grep.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: tr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "%s: warning: recursive directory loop"
+msgstr "%s: uyarı: dizinler bir döngü oluşturuyor"
+
+msgid "%s: exceeded PCRE's backtracking limit"
+msgstr "%s: PCRE geri dönüş sınırı aşıldı"
+
+msgid "%s: input file is also the output"
+msgstr "%s: girdi dosyası aynı zamanda çıktı"
+
+msgid "%s: binary file matches"
+msgstr "%s: ikili dosya eşleşiyor"
+
+msgid "(standard input)"
+msgstr "(standart girdi)"
+
+msgid "Usage: %s [OPTION]... PATTERNS [FILE]..."
+msgstr "Kullanım: %s [SEÇENEK]... KALIPLAR [DOSYA]..."
+
+msgid "invalid context length argument"
+msgstr "geçersiz bağlam uzunluğu"
+
+msgid "conflicting matchers specified"
+msgstr "çelişen kalıp türleri verildi"
+
+msgid "invalid max count"
+msgstr "geçersiz en büyük sayı"
+
+msgid "warning: --unix-byte-offsets (-u) is obsolete"
+msgstr "uyarı: --unix-byte-offsets (-u) eskidi"
+
+msgid "unknown binary-files type"
+msgstr "ikili dosyalar için bilinmeyen tür"
+
+msgid "unknown devices method"
+msgstr "aygıtlar için bilinmeyen yöntem"
+
+msgid "Search records from files or standard input (-). A match exits 0, no match exits 1, and trouble exits 2. With -q a match takes priority over trouble."
+msgstr "Dosyalarda ya da standart girdide (-) satır arar. Eşleşme varsa durum 0, yoksa 1, hata varsa 2 olur. -q ile eşleşme hatadan önce gelir."
+
+msgid "Basic (default), extended, literal or Perl patterns"
+msgstr "Temel (varsayılan), genişletilmiş, düz ya da Perl kalıpları"
+
+msgid "Add a pattern or newline-separated alternatives"
+msgstr "Bir kalıp ya da ayrı satırlarda birkaç kalıp ekle"
+
+msgid "Add patterns from FILE, one per line"
+msgstr "DOSYA'daki kalıpları ekle, her satırda bir tane"
+
+msgid "Fold case (--no-ignore-case cancels)"
+msgstr "Büyük küçük harf ayırma (--no-ignore-case geri alır)"
+
+msgid "Select records that fail to match"
+msgstr "Eşleşmeyen satırları seç"
+
+msgid "Require word boundaries or a whole record"
+msgstr "Sözcük sınırı ya da tam satır iste"
+
+msgid "Print the selected count for each file"
+msgstr "Her dosyanın seçilen satır sayısını göster"
+
+msgid "List files with or without selected records"
+msgstr "Seçilen satırı olan ya da olmayan dosyaları listele"
+
+msgid "Stop after NUM selections in each input"
+msgstr "Her girdide N seçilen satırdan sonra dur"
+
+msgid "Print each nonempty match separately"
+msgstr "Boş olmayan her eşleşmeyi ayrı göster"
+
+msgid "Stop silently on success, or suppress file errors"
+msgstr "Başarıda sessizce çık ya da dosya hatalarını bildirme"
+
+msgid "Force or hide file names (--label=NAME names stdin)"
+msgstr "Dosya adlarını göster ya da gizle (--label=AD standart girdiyi adlandırır)"
+
+msgid "Show record numbers, byte positions, align with a tab"
+msgstr "Satır numarası ya da bayt konumu göster, sekmeyle hizala"
+
+msgid "End file names or input and output records with NUL"
+msgstr "Dosya adlarını ya da girdi ve çıktı satırlarını NUL ile bitir"
+
+msgid "Include N following, preceding or surrounding records"
+msgstr "Sonraki, önceki ya da çevredeki N satırı da göster"
+
+msgid "Set or omit context divider"
+msgstr "Bağlam ayırıcısını ayarla ya da kaldır"
+
+msgid "Use GREP_COLORS (always, never or auto)"
+msgstr "GREP_COLORS kullan (always, never ya da auto)"
+
+msgid "Flush each output record"
+msgstr "Her satırı hemen yaz"
+
+msgid "Treat binary files as text or skip their matches"
+msgstr "İkili dosyaları metin say ya da eşleşmelerini atla"
+
+msgid "binary, text or without-match"
+msgstr "binary, text ya da without-match"
+
+msgid "Use native byte input"
+msgstr "Baytları sistemin verdiği gibi oku"
+
+msgid "read or skip devices"
+msgstr "aygıtlar için read ya da skip"
+
+msgid "read, skip or recurse into directories"
+msgstr "dizinler için read, skip ya da recurse"
+
+msgid "Descend, following operand links or all links"
+msgstr "Argümanlardaki bağları ya da tüm bağları izleyerek in"
+
+msgid "Filter names"
+msgstr "Adlara göre süz"
+
+msgid "Read exclusion patterns"
+msgstr "Dışlama kalıplarını oku"
+
+msgid "Show usage or release"
+msgstr "Kullanımı ya da sürümü göster"
+
+msgid "warning: GREP_COLOR='%s' is deprecated; use GREP_COLORS='mt=%s'"
+msgstr "uyarı: GREP_COLOR='%s' eskidi; GREP_COLORS='mt=%s' kullanın"
+
+msgid "* at start of expression"
+msgstr "* ifadenin başında"
+
+msgid "+ at start of expression"
+msgstr "+ ifadenin başında"
+
+msgid "? at start of expression"
+msgstr "? ifadenin başında"
+
+msgid "{...} at start of expression"
+msgstr "{...} ifadenin başında"
+
+msgid "warning: %s"
+msgstr "uyarı: %s"
+
+msgid "the -P option only supports a single pattern"
+msgstr "-P seçeneği yalnız tek bir kalıbı destekler"
+
+msgid "character class syntax is [[:space:]], not [:space:]"
+msgstr "karakter sınıfı [[:space:]] diye yazılır, [:space:] diye değil"
+
+msgid "regular expression too big"
+msgstr "düzenli ifade çok büyük"
+
+msgid "Unmatched ) or \\)"
+msgstr "Eşi olmayan ) ya da \\)"
+
+msgid "Unmatched ( or \\("
+msgstr "Eşi olmayan ( ya da \\("
+
+msgid "Invalid regular expression"
+msgstr "Geçersiz düzenli ifade"
+
+msgid "Unmatched [, [^, [:, [., or [="
+msgstr "Eşi olmayan [, [^, [:, [. ya da [="
+
+msgid "Trailing backslash"
+msgstr "Sonda ters eğik çizgi"
+
+msgid "Invalid preceding regular expression"
+msgstr "Önceki düzenli ifade geçersiz"
+
+msgid "Unmatched \\{"
+msgstr "Eşi olmayan \\{"
+
+msgid "Invalid content of \\{\\}"
+msgstr "\\{\\} içeriği geçersiz"
+
+msgid "Invalid character class name"
+msgstr "Geçersiz karakter sınıfı adı"
+
+msgid "Invalid range end"
+msgstr "Geçersiz aralık sonu"
+
+msgid "Invalid back reference"
+msgstr "Geçersiz geri başvuru"
+
+msgid "Invalid collation character"
+msgstr "Geçersiz sıralama karakteri"
+
+msgid "Regular expression too big"
+msgstr "Düzenli ifade çok büyük"
+
+msgid "PATTERNS"
+msgstr "KALIPLAR"
+
+msgid "PATTERN"
+msgstr "KALIP"
+
+msgid "NUM"
+msgstr "N"
+
+msgid "TYPE"
+msgstr "TÜR"
+
+msgid "ACTION"
+msgstr "EYLEM"

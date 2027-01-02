@@ -253,7 +253,7 @@ fn passwd(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines]
                 match gid.map_or(Ok(false), |gid| others.find("GID", gid)) {
                     Ok(true) => {}
                     Ok(false) => s.fault(text)?,
-                    Err(why) => s.fault(format!("{text}: {why}"))?,
+                    Err(why) => s.fault(format!("{text}: {}", why.lossy()))?,
                 }
             }
             let system = value(&row[2]).is_some_and(|uid| system.contains(&uid));
@@ -349,7 +349,7 @@ fn without_strangers(
         let is_known = users.contains(member) || match others.find_uid(member) {
             Ok(found) => found.is_some(),
             Err(why) => {
-                s.fault(format!("{group}: no {kind}user {name}: {why}"))?;
+                s.fault(format!("{group}: no {kind}user {name}: {}", why.lossy()))?;
                 true
             }
         };
@@ -534,7 +534,7 @@ impl Held {
                     io::ErrorKind::AlreadyExists => {
                         format!("existing lock file {}", lock.display())
                     }
-                    _ => ioerr(e),
+                    _ => bu_diag::file_error(&e),
                 };
                 let then = format!("cannot lock {}; try again later.", file.shown());
                 return Err(Kind::Status(4).with(why).and(then));
@@ -594,12 +594,12 @@ fn failed(file: &Lines, why: String) -> Failure {
 /// when it has a password, or when `private` says that it is where passwords were.
 pub fn write(files: &[Lines], private: bool) -> Result<()> {
     for file in files {
-        if fs::read(&file.path).map_err(|e| failed(file, ioerr(e)))? != file.was {
+        if fs::read(&file.path).map_err(|e| failed(file, bu_diag::file_error(&e)))? != file.was {
             return Err(failed(file, "it changed in the meantime".into()));
         }
     }
     for (at, file) in files.iter().enumerate().rev().filter(|(_, file)| file.changed) {
-        let own = fs::symlink_metadata(&file.path).map_err(|e| failed(file, ioerr(e)))?;
+        let own = fs::symlink_metadata(&file.path).map_err(|e| failed(file, bu_diag::file_error(&e)))?;
         if !own.is_file() || own.nlink() != 1 {
             return Err(failed(file, "it is not a file with one name".into()));
         }
@@ -612,7 +612,7 @@ pub fn write(files: &[Lines], private: bool) -> Result<()> {
         let bytes = file.bytes();
         publish(&file.path, &beside(&file.path, "-"), &file.was, (&own, mode & kept))
             .and_then(|()| publish(&file.path, &file.path, &bytes, (&own, mode)))
-            .map_err(|e| failed(file, ioerr(e)))?;
+            .map_err(|e| failed(file, bu_diag::file_error(&e)))?;
     }
     Ok(())
 }
@@ -694,7 +694,7 @@ pub fn run(tool: &str, args: &Args) -> Result<()> {
         let previous = deferred()?;
         let whole = trusted(root).and_then(|()| Ok(ac::Lock::acquire_prefix(root).map(drop)?));
         previous.restore().map_err(ioerr)?;
-        whole.map_err(|why| Kind::Status(4).with(String::from(why)))?;
+        whole.map_err(|why| why.turned(Kind::Status(4)))?;
     }
     let mut files = Vec::new();
     if usual {
@@ -721,7 +721,7 @@ pub fn run(tool: &str, args: &Args) -> Result<()> {
         locked(etc.as_deref(), &files, || Ok(())).map_err(|why| match why.kind {
             Kind::Other => {
                 let then = format!("cannot lock {}; try again later.", files[0].shown());
-                Kind::Status(4).with(String::from(why)).and(then)
+                why.turned(Kind::Status(4)).and(then)
             }
             _ => why,
         })?;

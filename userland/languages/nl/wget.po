@@ -1,0 +1,1383 @@
+# Dutch messages of Wonderland: wget.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: nl\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Password for user %s: "
+msgstr "Wachtwoord van gebruiker %s: "
+
+msgid "Password: "
+msgstr "Wachtwoord: "
+
+msgid "Username for '%s%s': "
+msgstr "Gebruikersnaam voor ‘%s%s’: "
+
+msgid "Password for '%s%s@%s': "
+msgstr "Wachtwoord voor ‘%s%s@%s’: "
+
+msgid "Error spawning %s: %d"
+msgstr "Fout bij het starten van %s: %d"
+
+msgid "Error reading response from command \"%s %s\": %s"
+msgstr "Fout bij het lezen van het antwoord van opdracht \"%s %s\": %s"
+
+msgid "Converting links in %s... "
+msgstr "Koppelingen in %s worden omgezet... "
+
+msgid "nothing to do.\n"
+msgstr "niets te doen.\n"
+
+msgid "Error in server response. Closing.\n"
+msgstr "Fout in het antwoord van de server. Sluiten.\n"
+
+msgid "Server does not like implicit FTPS connections.\n"
+msgstr "De server wil geen impliciete FTPS-verbindingen.\n"
+
+msgid "Logging in as %s ... "
+msgstr "Aanmelden als %s ... "
+
+msgid "The server refuses login.\n"
+msgstr "De server weigert de aanmelding.\n"
+
+msgid "Login incorrect.\n"
+msgstr "Aanmeldgegevens onjuist.\n"
+
+msgid "Logged in!\n"
+msgstr "Aangemeld!\n"
+
+msgid "done.    "
+msgstr "klaar.    "
+
+msgid "done.\n"
+msgstr "klaar.\n"
+
+msgid "Unknown type `%c', closing control connection.\n"
+msgstr "Onbekend type ‘%c’, besturingsverbinding wordt gesloten.\n"
+
+msgid "done.  "
+msgstr "klaar.  "
+
+msgid "Resuming SSL session in data connection.\n"
+msgstr "SSL-sessie wordt hervat in de gegevensverbinding.\n"
+
+msgid "Server does not support AUTH TLS. Falling back to FTP.\n"
+msgstr "De server kent AUTH TLS niet. Verder met FTP.\n"
+
+msgid "Server does not support AUTH TLS.\n"
+msgstr "De server kent AUTH TLS niet.\n"
+
+msgid " done.\n"
+msgstr " klaar.\n"
+
+msgid "Server did not accept the 'PBSZ 0' command.\n"
+msgstr "De server heeft de opdracht ‘PBSZ 0’ niet aanvaard.\n"
+
+msgid "Server did not accept the 'PROT %c' command.\n"
+msgstr "De server heeft de opdracht ‘PROT %c’ niet aanvaard.\n"
+
+msgid "Error in server response, closing control connection.\n"
+msgstr "Fout in het antwoord van de server, besturingsverbinding wordt gesloten.\n"
+
+msgid "Control connection closed.\n"
+msgstr "Besturingsverbinding gesloten.\n"
+
+msgid "%s: invalid FTP operand\n"
+msgstr "%s: ongeldige FTP-operand\n"
+
+msgid "Write failed, closing control connection.\n"
+msgstr "Schrijven mislukt, besturingsverbinding wordt gesloten.\n"
+
+msgid "==> CWD not required.\n"
+msgstr "==> CWD niet vereist.\n"
+
+msgid "==> CWD not needed.\n"
+msgstr "==> CWD niet nodig.\n"
+
+msgid "No such directory %s.\n\n"
+msgstr "Map %s bestaat niet.\n\n"
+
+msgid "Invalid PORT.\n"
+msgstr "Ongeldige PORT.\n"
+
+msgid "Cannot initiate %s transfer.\n"
+msgstr "Kan overdracht %s niet beginnen.\n"
+
+msgid "Cannot parse %s response.\n"
+msgstr "Antwoord op %s is niet te begrijpen.\n"
+
+msgid "couldn't connect to %s port %d: %s\n"
+msgstr "geen verbinding met %s, poort %d: %s\n"
+
+msgid "(try:%2d)"
+msgstr "(poging:%2d)"
+
+msgid "The TLS connection was non-properly terminated."
+msgstr "De TLS-verbinding is niet netjes beëindigd."
+
+msgid "%s (%s) - Data connection: %s; "
+msgstr "%s (%s) - Gegevensverbinding: %s; "
+
+msgid "Data transfer aborted.\n"
+msgstr "Gegevensoverdracht afgebroken.\n"
+
+msgid "Removed %s.\n"
+msgstr "%s verwijderd.\n"
+
+msgid "%s: the listing is too long\n"
+msgstr "%s: de lijst is te lang\n"
+
+msgid "Unsupported listing type, trying Unix listing parser.\n"
+msgstr "Onbekend soort lijst, ontleding zoals bij Unix wordt geprobeerd.\n"
+
+msgid "No such file or directory %s.\n\n"
+msgstr "Bestand of map %s bestaat niet.\n\n"
+
+msgid "%s (%s) - written to stdout [%s]\n\n"
+msgstr "%s (%s) - naar standaarduitvoer geschreven [%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s]\n\n"
+msgstr "%s (%s) - %s opgeslagen [%s]\n\n"
+
+msgid "Wrote HTML-ized index to %s [%s].\n"
+msgstr "Index in HTML geschreven naar %s [%s].\n"
+
+msgid "%s: the server lists files in an unknown form\n"
+msgstr "%s: de server toont bestanden in een onbekende vorm\n"
+
+msgid "No matches on pattern %s.\n"
+msgstr "Niets past bij patroon %s.\n"
+
+msgid "Skipping directory %s.\n"
+msgstr "Map %s wordt overgeslagen.\n"
+
+msgid "%s: unknown/unsupported file type.\n"
+msgstr "%s: onbekend of niet ondersteund bestandstype.\n"
+
+msgid "Not descending to %s as it is excluded/not-included.\n"
+msgstr "Geen afdaling in %s, want het is uitgesloten of niet opgenomen.\n"
+
+msgid "Rejecting %s (Invalid Entry).\n"
+msgstr "%s geweigerd (ongeldig item).\n"
+
+msgid "Rejecting %s.\n"
+msgstr "%s geweigerd.\n"
+
+msgid "%s is excluded/not-included through regex.\n"
+msgstr "%s is uitgesloten of niet opgenomen volgens de reguliere uitdrukking.\n"
+
+msgid "File %s already there; not retrieving.\n"
+msgstr "Bestand %s is er al; wordt niet opgehaald.\n"
+
+msgid "Remote file no newer than local file %s -- not retrieving.\n"
+msgstr "Bestand op afstand is niet nieuwer dan lokaal bestand %s -- wordt niet opgehaald.\n"
+
+msgid "Remote file is newer than local file %s -- retrieving.\n\n"
+msgstr "Bestand op afstand is nieuwer dan lokaal bestand %s -- wordt opgehaald.\n\n"
+
+msgid "The sizes do not match (local %s) -- retrieving.\n\n"
+msgstr "De groottes verschillen (lokaal %s) -- wordt opgehaald.\n\n"
+
+msgid "Failed to set permissions for %s.\n"
+msgstr "Kan toegangsrechten van %s niet instellen.\n"
+
+msgid "Removing %s.\n"
+msgstr "%s wordt verwijderd.\n"
+
+msgid "No such file %s.\n\n"
+msgstr "Bestand %s bestaat niet.\n\n"
+
+msgid "done.\n\n"
+msgstr "klaar.\n\n"
+
+msgid "No such file %s.\n"
+msgstr "Bestand %s bestaat niet.\n"
+
+msgid "File %s exists.\n"
+msgstr "Bestand %s bestaat.\n"
+
+msgid "File has already been retrieved.\n"
+msgstr "Bestand is al opgehaald.\n"
+
+msgid "done.    \n"
+msgstr "klaar.    \n"
+
+msgid "\nREST failed, starting from scratch.\n\n"
+msgstr "\nREST mislukt, opnieuw vanaf het begin.\n\n"
+
+msgid ", %s remaining"
+msgstr ", nog %s"
+
+msgid " (unauthoritative)\n"
+msgstr " (niet zeker)\n"
+
+msgid "Length: "
+msgstr "Lengte: "
+
+msgid "Will not apply HSTS. The HSTS database must be a regular and non-world-writable file.\nERROR: could not open HSTS store at '%s'. HSTS will be disabled.\n"
+msgstr "HSTS wordt niet toegepast. De HSTS-database moet een gewoon bestand zijn dat niet iedereen kan beschrijven.\nFOUT: kan HSTS-opslag ‘%s’ niet openen. HSTS wordt uitgeschakeld.\n"
+
+msgid "Cannot write to %s (%s).\n"
+msgstr "Kan niet schrijven naar %s (%s).\n"
+
+msgid "Giving up.\n\n"
+msgstr "Opgegeven.\n\n"
+
+msgid "Retrying.\n\n"
+msgstr "Nieuwe poging.\n\n"
+
+msgid "nofollow attribute found in %s. Will not follow any links on this page\n"
+msgstr "kenmerk nofollow gevonden in %s. Geen enkele koppeling op deze pagina wordt gevolgd\n"
+
+msgid "Loading robots.txt; please ignore errors.\n"
+msgstr "robots.txt wordt geladen; negeer fouten.\n"
+
+msgid "Removing %s since it should be rejected.\n"
+msgstr "%s wordt verwijderd omdat het geweigerd moet worden.\n"
+
+msgid "%s: Cannot resolve incomplete link %s.\n"
+msgstr "%s: Kan onvolledige koppeling %s niet herleiden.\n"
+
+msgid "%s: Invalid URL %s: %s\n"
+msgstr "%s: Ongeldige URL %s: %s\n"
+
+msgid "No URLs found in %s.\n"
+msgstr "Geen URL's gevonden in %s.\n"
+
+msgid "-k or -r can be used together with -O only if outputting to a regular file."
+msgstr "-k of -r gaan alleen samen met -O als de uitvoer een gewoon bestand is."
+
+msgid "Cannot open cookies file %s: %s\n"
+msgstr "Kan cookiebestand %s niet openen: %s\n"
+
+msgid "Error closing %s: %s\n"
+msgstr "Fout bij het sluiten van %s: %s\n"
+
+msgid "Converted links in %d files in %s seconds.\n"
+msgstr "Koppelingen omgezet in %d bestanden in %s seconden.\n"
+
+msgid "Found no broken links.\n\n"
+msgstr "Geen dode koppelingen gevonden.\n\n"
+
+msgid "Found %d broken link.\n\n"
+msgid_plural "Found %d broken links.\n\n"
+msgstr[0] "%d dode koppeling gevonden.\n\n"
+msgstr[1] "%d dode koppelingen gevonden.\n\n"
+
+msgid "FINISHED --%s--\nTotal wall clock time: %s\nDownloaded: %d files, %s in %s (%s)\n"
+msgstr "KLAAR --%s--\nTotale verstreken tijd: %s\nOpgehaald: %d bestanden, %s in %s (%s)\n"
+
+msgid "Download quota of %s EXCEEDED!\n"
+msgstr "Ophaalquotum van %s OVERSCHREDEN!\n"
+
+msgid "Continuing in background, pid %d.\n"
+msgstr "Verder op de achtergrond, PID %d.\n"
+
+msgid "Output will be written to %s.\n"
+msgstr "Uitvoer wordt geschreven naar %s.\n"
+
+msgid "Skipping key with wrong size (%d/32): %s\n"
+msgstr "Sleutel met verkeerde grootte (%d/32) overgeslagen: %s\n"
+
+msgid "ERROR: Cannot open directory %s.\n"
+msgstr "FOUT: Kan map %s niet openen.\n"
+
+msgid "Loaded CA certificate '%s'\n"
+msgstr "CA-certificaat ‘%s’ geladen\n"
+
+msgid "ERROR: Failed to open cert %s: (%d).\n"
+msgstr "FOUT: Kan certificaat %s niet openen: (%d).\n"
+
+msgid "cannot use the certificate in %s"
+msgstr "het certificaat in %s is niet bruikbaar"
+
+msgid "cannot use the private key in %s"
+msgstr "de privésleutel in %s is niet bruikbaar"
+
+msgid "the private key in %s has a password"
+msgstr "de privésleutel in %s heeft een wachtwoord"
+
+msgid "the private key belongs to another certificate"
+msgstr "de privésleutel hoort bij een ander certificaat"
+
+msgid "ERROR: Failed to load CRL file '%s': (%d)\nDisabling SSL due to encountered errors.\n"
+msgstr "FOUT: Kan CRL-bestand ‘%s’ niet laden: (%d)\nSSL wordt uitgeschakeld vanwege de fouten.\n"
+
+msgid "Loaded CRL file '%s'\n"
+msgstr "CRL-bestand ‘%s’ geladen\n"
+
+msgid "Unable to establish SSL connection.\n"
+msgstr "Kan geen SSL-verbinding opzetten.\n"
+
+msgid "No or insufficient priorities were set."
+msgstr "Geen of onvoldoende prioriteiten ingesteld."
+
+msgid "GnuTLS: %s"
+msgstr "GnuTLS: %s"
+
+msgid "--ciphers wants a check that is not supported"
+msgstr "--ciphers wil een controle die niet wordt ondersteund"
+
+msgid "The request is invalid."
+msgstr "Het verzoek is ongeldig."
+
+msgid "An algorithm that is not enabled was negotiated."
+msgstr "Er is een algoritme afgesproken dat niet is ingeschakeld."
+
+msgid "One of the involved algorithms has insufficient security level."
+msgstr "Een van de algoritmen is niet veilig genoeg."
+
+msgid "GnuTLS: A TLS fatal alert has been received.\n"
+msgstr "GnuTLS: Er is een fatale TLS-melding ontvangen.\n"
+
+msgid "received alert [%d]: %s"
+msgstr "melding [%d] ontvangen: %s"
+
+msgid "A packet with illegal or unsupported version was received."
+msgstr "Er is een pakket met een verboden of niet ondersteunde versie ontvangen."
+
+msgid "An unexpected TLS packet was received."
+msgstr "Er is een onverwacht TLS-pakket ontvangen."
+
+msgid "The public key does not match pinned public key!\n"
+msgstr "De openbare sleutel is niet de vastgelegde sleutel!\n"
+
+msgid "WARNING"
+msgstr "WAARSCHUWING"
+
+msgid "ERROR"
+msgstr "FOUT"
+
+msgid "%s: The certificate of %s is not trusted.\n"
+msgstr "%s: Het certificaat van %s wordt niet vertrouwd.\n"
+
+msgid "%s: The certificate of %s has been revoked.\n"
+msgstr "%s: Het certificaat van %s is ingetrokken.\n"
+
+msgid "%s: The certificate of %s doesn't have a known issuer.\n"
+msgstr "%s: Het certificaat van %s heeft geen bekende uitgever.\n"
+
+msgid "%s: The certificate of %s is not yet activated.\n"
+msgstr "%s: Het certificaat van %s is nog niet geldig.\n"
+
+msgid "The certificate has not yet been activated\n"
+msgstr "Het certificaat is nog niet geldig\n"
+
+msgid "%s: The certificate of %s has expired.\n"
+msgstr "%s: Het certificaat van %s is verlopen.\n"
+
+msgid "The certificate has expired\n"
+msgstr "Het certificaat is verlopen\n"
+
+msgid "The certificate's owner does not match hostname %s\n"
+msgstr "De houder van het certificaat past niet bij host %s\n"
+
+msgid "Close notify"
+msgstr "Melding van sluiting"
+
+msgid "Unexpected message"
+msgstr "Onverwacht bericht"
+
+msgid "Bad record MAC"
+msgstr "Verkeerde MAC van record"
+
+msgid "Decryption failed"
+msgstr "Ontsleuteling mislukt"
+
+msgid "Record overflow"
+msgstr "Record te lang"
+
+msgid "Decompression failed"
+msgstr "Uitpakken mislukt"
+
+msgid "Handshake failed"
+msgstr "Handdruk mislukt"
+
+msgid "No certificate (SSL 3.0)"
+msgstr "Geen certificaat (SSL 3.0)"
+
+msgid "Certificate is bad"
+msgstr "Certificaat deugt niet"
+
+msgid "Certificate is not supported"
+msgstr "Certificaat wordt niet ondersteund"
+
+msgid "Certificate was revoked"
+msgstr "Certificaat is ingetrokken"
+
+msgid "Certificate is expired"
+msgstr "Certificaat is verlopen"
+
+msgid "Unknown certificate"
+msgstr "Onbekend certificaat"
+
+msgid "Illegal parameter"
+msgstr "Verboden parameter"
+
+msgid "CA is unknown"
+msgstr "CA is onbekend"
+
+msgid "Access was denied"
+msgstr "Toegang geweigerd"
+
+msgid "Decode error"
+msgstr "Decodeerfout"
+
+msgid "Decrypt error"
+msgstr "Fout bij het ontsleutelen"
+
+msgid "Export restriction"
+msgstr "Exportbeperking"
+
+msgid "Error in protocol version"
+msgstr "Fout in protocolversie"
+
+msgid "Insufficient security"
+msgstr "Onvoldoende beveiliging"
+
+msgid "Internal error"
+msgstr "Interne fout"
+
+msgid "Inappropriate fallback"
+msgstr "Ongepaste terugval"
+
+msgid "User canceled"
+msgstr "Geannuleerd door gebruiker"
+
+msgid "No renegotiation is allowed"
+msgstr "Opnieuw onderhandelen niet toegestaan"
+
+msgid "An extension was expected but was not seen"
+msgstr "Een verwachte uitbreiding ontbreekt"
+
+msgid "An unsupported extension was sent"
+msgstr "Er is een niet ondersteunde uitbreiding gestuurd"
+
+msgid "Could not retrieve the specified certificate"
+msgstr "Kan het genoemde certificaat niet ophalen"
+
+msgid "The server name sent was not recognized"
+msgstr "De gestuurde servernaam is onbekend"
+
+msgid "The SRP/PSK username is missing or not known"
+msgstr "De SRP/PSK-gebruikersnaam ontbreekt of is onbekend"
+
+msgid "Certificate is required"
+msgstr "Certificaat vereist"
+
+msgid "No supported application protocol could be negotiated"
+msgstr "Geen gemeenschappelijk toepassingsprotocol"
+
+msgid "(unknown)"
+msgstr "(onbekend)"
+
+msgid "Resolving %s... "
+msgstr "%s wordt opgezocht... "
+
+msgid "failed: %s.\n"
+msgstr "mislukt: %s.\n"
+
+msgid "%s: unable to resolve host address %s\n"
+msgstr "%s: kan hostadres %s niet vinden\n"
+
+msgid "No IPv4/IPv6 addresses for host"
+msgstr "Geen IPv4-/IPv6-adressen voor de host"
+
+msgid "%s: unable to resolve bind address %s\n"
+msgstr "%s: kan eigen adres %s niet vinden\n"
+
+msgid "Connecting to %s:%d... "
+msgstr "Verbinden met %s:%d... "
+
+msgid "Connecting to %s|%s|:%d... "
+msgstr "Verbinden met %s|%s|:%d... "
+
+msgid "connected.\n"
+msgstr "verbonden.\n"
+
+msgid "no answer yet.\n"
+msgstr "nog geen antwoord.\n"
+
+msgid "Error parsing proxy URL %s: %s.\n"
+msgstr "Proxy-URL %s is niet te begrijpen: %s.\n"
+
+msgid "Error in proxy URL %s: Must be HTTP.\n"
+msgstr "Fout in proxy-URL %s: Moet HTTP zijn.\n"
+
+msgid "Reusing existing connection to %s:%d.\n"
+msgstr "Bestaande verbinding met %s:%d wordt opnieuw gebruikt.\n"
+
+msgid "Proxy tunneling failed: %s"
+msgstr "Tunnel door de proxy mislukt: %s"
+
+msgid "Failed writing HTTP request: %s.\n"
+msgstr "Kan HTTP-verzoek niet schrijven: %s.\n"
+
+msgid "%s request sent, awaiting response... "
+msgstr "%s-verzoek verstuurd, wachten op antwoord... "
+
+msgid "No data received.\n"
+msgstr "Geen gegevens ontvangen.\n"
+
+msgid "Read error (%s) in headers.\n"
+msgstr "Leesfout (%s) in de kopregels.\n"
+
+msgid "Malformed header.\n"
+msgstr "Onjuiste kopregel.\n"
+
+msgid "%s ERROR %d: %s.\n"
+msgstr "%s FOUT %d: %s.\n"
+
+msgid "Malformed status line"
+msgstr "Onjuiste statusregel"
+
+msgid "%s received.\n"
+msgstr "%s ontvangen.\n"
+
+msgid "%s, so the log stays here.\n"
+msgstr "%s, dus het logboek blijft hier.\n"
+
+msgid "Redirecting output to %s.\n"
+msgstr "Uitvoer gaat nu naar %s.\n"
+
+msgid "Warning: wildcards not supported in HTTP.\n"
+msgstr "Waarschuwing: jokertekens worden niet ondersteund in HTTP.\n"
+
+msgid "The destination name is too long (%d), reducing to %d\n"
+msgstr "De doelnaam is te lang (%d), wordt ingekort tot %d\n"
+
+msgid "%s: %s:%d: unknown token \"%s\"\n"
+msgstr "%s: %s:%d: onbekend woord \"%s\"\n"
+
+msgid "Usage: %s [OPTION]... [URL]...\n"
+msgstr "Gebruik: %s [OPTIE]... [URL]...\n"
+
+msgid "Try `%s --help' for more options.\n"
+msgstr "‘%s --help’ toont meer opties.\n"
+
+msgid "%s: %s: Invalid boolean %s; use `on' or `off'.\n"
+msgstr "%s: %s: Ongeldige waarde %s; gebruik ‘on’ of ‘off’.\n"
+
+msgid "%s: %s: Negative time period %s\n"
+msgstr "%s: %s: Negatieve tijdsduur %s\n"
+
+msgid "%s: %s: Invalid time period %s\n"
+msgstr "%s: %s: Ongeldige tijdsduur %s\n"
+
+msgid "%s: %s: Invalid byte value %s\n"
+msgstr "%s: %s: Ongeldig aantal bytes %s\n"
+
+msgid "%s: %s: Invalid number %s.\n"
+msgstr "%s: %s: Ongeldig getal %s.\n"
+
+msgid "%s: %s: Invalid value %s.\n"
+msgstr "%s: %s: Ongeldige waarde %s.\n"
+
+msgid "%s: %s: Invalid encoding %s.\n"
+msgstr "%s: %s: Ongeldige codering %s.\n"
+
+msgid "%s: %s: Invalid %s; use `on', `off' or `quiet'.\n"
+msgstr "%s: %s: Ongeldige %s; gebruik ‘on’, ‘off’ of ‘quiet’.\n"
+
+msgid "%s: %s: Invalid header %s.\n"
+msgstr "%s: %s: Ongeldige kopregel %s.\n"
+
+msgid "Invalid dot style specification %s; leaving unchanged."
+msgstr "Ongeldige puntstijl %s; blijft ongewijzigd."
+
+msgid "%s: %s: Invalid progress type %s.\n"
+msgstr "%s: %s: Ongeldig soort voortgang %s.\n"
+
+msgid "%s: %s: Invalid restriction %s,\n    use [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii].\n"
+msgstr "%s: %s: Ongeldige beperking %s,\n    gebruik [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii].\n"
+
+msgid "%s: %s: Invalid WARC header %s.\n"
+msgstr "%s: %s: Ongeldige WARC-kopregel %s.\n"
+
+msgid "%s: Syntax error in %s at line %d.\n"
+msgstr "%s: Syntaxisfout in %s, regel %d.\n"
+
+msgid "%s: Unknown command %s in %s at line %d.\n"
+msgstr "%s: Onbekende opdracht %s in %s, regel %d.\n"
+
+msgid "%s: Error in %s at line %d.\n"
+msgstr "%s: Fout in %s, regel %d.\n"
+
+msgid "Exiting due to error in %s\n"
+msgstr "Gestopt vanwege een fout in %s\n"
+
+msgid "%s: WGETRC points to %s, which couldn't be accessed because of error: %s.\n"
+msgstr "%s: WGETRC wijst naar %s, dat niet bereikbaar was door de fout: %s.\n"
+
+msgid "Can't be verbose and quiet at the same time.\n"
+msgstr "Uitvoerig en stil tegelijk kan niet.\n"
+
+msgid "Cannot specify both -k or --convert-file-only and -O if multiple URLs are given, or in combination\nwith -p or -r. See the manual for details.\n\n"
+msgstr "-k of --convert-file-only gaan niet samen met -O als er meerdere URL's zijn, en ook niet\nmet -p of -r. Zie de handleiding.\n\n"
+
+msgid "You cannot specify both --post-data and --post-file.\n"
+msgstr "--post-data en --post-file gaan niet samen.\n"
+
+msgid "You cannot use --post-data or --post-file along with --method. --method expects data through --body-data and --body-file options\n"
+msgstr "--post-data en --post-file gaan niet samen met --method. --method verwacht gegevens via --body-data of --body-file\n"
+
+msgid "You must specify a method through --method=HTTPMethod to use with --body-data or --body-file.\n"
+msgstr "Voor --body-data of --body-file is een methode nodig, met --method=HTTPMethode.\n"
+
+msgid "You cannot specify both --body-data and --body-file.\n"
+msgstr "--body-data en --body-file gaan niet samen.\n"
+
+msgid "BODY data file %s missing: %s\n"
+msgstr "BODY-bestand %s ontbreekt: %s\n"
+
+msgid "%s: illegal option -- `-n%c'\n"
+msgstr "%s: verboden optie -- ‘-n%c’\n"
+
+msgid "use-askpass requires a string or either environment variable WGET_ASKPASS or SSH_ASKPASS to be set.\n"
+msgstr "use-askpass vereist een waarde, of de omgevingsvariabele WGET_ASKPASS of SSH_ASKPASS.\n"
+
+msgid "%s: missing URL\n"
+msgstr "%s: URL ontbreekt\n"
+
+msgid "Both --no-clobber and --convert-links were specified, only --convert-links will be used."
+msgstr "--no-clobber en --convert-links opgegeven, alleen --convert-links geldt."
+
+msgid "Both --no-clobber and --convert-file-only were specified, only --convert-file-only will be used."
+msgstr "--no-clobber en --convert-file-only opgegeven, alleen --convert-file-only geldt."
+
+msgid "Can't timestamp and not clobber old files at the same time.\n"
+msgstr "Tijden vergelijken en oude bestanden behouden kan niet tegelijk.\n"
+
+msgid "Cannot specify both --inet4-only and --inet6-only.\n"
+msgstr "--inet4-only en --inet6-only gaan niet samen.\n"
+
+msgid "WARC output does not work with --no-clobber, --no-clobber will be disabled."
+msgstr "WARC-uitvoer gaat niet samen met --no-clobber, --no-clobber wordt uitgeschakeld."
+
+msgid "WARC output does not work with timestamping, timestamping will be disabled."
+msgstr "WARC-uitvoer gaat niet samen met tijden vergelijken, dat wordt uitgeschakeld."
+
+msgid "WARC output does not work with --spider.\n"
+msgstr "WARC-uitvoer gaat niet samen met --spider.\n"
+
+msgid "WARC output does not work with --continue or --start-pos, they will be disabled."
+msgstr "WARC-uitvoer gaat niet samen met --continue of --start-pos, die worden uitgeschakeld."
+
+msgid "Cannot specify both --ask-password and --password.\n"
+msgstr "--ask-password en --password gaan niet samen.\n"
+
+msgid "WARNING: No username set with --ask-password. This is usually not what you want."
+msgstr "WAARSCHUWING: --ask-password zonder gebruikersnaam. Dat is meestal niet de bedoeling."
+
+msgid "%s: Invalid --execute command %s\n"
+msgstr "%s: Ongeldige --execute-opdracht %s\n"
+
+msgid "WARNING: combining -O with -r or -p will mean that all downloaded content\nwill be placed in the single file you specified.\n\n"
+msgstr "WAARSCHUWING: -O met -r of -p betekent dat alles wat wordt opgehaald\nin het ene opgegeven bestand komt.\n\n"
+
+msgid "WARNING: timestamping does nothing in combination with -O. See the manual\nfor details.\n\n"
+msgstr "WAARSCHUWING: tijden vergelijken doet niets samen met -O. Zie de handleiding\nvoor details.\n\n"
+
+msgid "Invalid regular expression %s, %s\n"
+msgstr "Ongeldige reguliere uitdrukking %s, %s\n"
+
+msgid "Specifying both --start-pos and --continue is not recommended; --continue will be disabled.\n"
+msgstr "--start-pos samen met --continue wordt afgeraden; --continue wordt uitgeschakeld.\n"
+
+msgid "Retrieve files over HTTP, HTTPS, FTP, or FTPS."
+msgstr "Bestanden ophalen via HTTP, HTTPS, FTP of FTPS."
+
+msgid "Starting and messages:"
+msgstr "Start en meldingen:"
+
+msgid "go on without the terminal"
+msgstr "doorgaan zonder de terminal"
+
+msgid "take LINE as one of a settings file"
+msgstr "REGEL nemen als een uit een instellingenbestand"
+
+msgid "read FILE in place of ~/.wgetrc"
+msgstr "BESTAND lezen in plaats van ~/.wgetrc"
+
+msgid "read no settings file"
+msgstr "geen instellingenbestand lezen"
+
+msgid "write messages to FILE"
+msgstr "meldingen naar BESTAND schrijven"
+
+msgid "add them to the end of FILE"
+msgstr "ze aan het eind van BESTAND toevoegen"
+
+msgid "also write requests, replies, and decisions"
+msgstr "ook verzoeken, antwoorden en beslissingen schrijven"
+
+msgid "silence progress and diagnostics"
+msgstr "voortgang en meldingen verzwijgen"
+
+msgid "write all messages, as without -q and -nv"
+msgstr "alle meldingen schrijven, zoals zonder -q en -nv"
+
+msgid "print one line for each file"
+msgstr "één regel per bestand tonen"
+
+msgid "show dots or a bar (dot:mega, bar:force)"
+msgstr "punten of een balk tonen (dot:mega, bar:force)"
+
+msgid "show the progress even with -q or -nv"
+msgstr "de voortgang ook met -q of -nv tonen"
+
+msgid "give speeds in bits"
+msgstr "snelheden in bits geven"
+
+msgid "read one URL per line (- for stdin)"
+msgstr "één URL per regel lezen (- is de standaardinvoer)"
+
+msgid "read the input file as HTML"
+msgstr "het invoerbestand als HTML lezen"
+
+msgid "start the links of the input file from URL"
+msgstr "koppelingen van het invoerbestand vanaf URL begrijpen"
+
+msgid "print the version, or this text"
+msgstr "de versie tonen, of deze tekst"
+
+msgid "Files:"
+msgstr "Bestanden:"
+
+msgid "combine downloads in FILE (- for stdout)"
+msgstr "alles samenvoegen in BESTAND (- is de standaarduitvoer)"
+
+msgid "save files below DIR"
+msgstr "bestanden onder MAP opslaan"
+
+msgid "resume a partial file"
+msgstr "een onvolledig bestand hervatten"
+
+msgid "leave out the first SIZE bytes"
+msgstr "de eerste GROOTTE bytes weglaten"
+
+msgid "skip files that exist"
+msgstr "bestaande bestanden overslaan"
+
+msgid "rotate N copies of a file that exists"
+msgstr "N kopieën van een bestaand bestand bewaren"
+
+msgid "remove a file before writing it again"
+msgstr "een bestand verwijderen voordat het opnieuw wordt geschreven"
+
+msgid "skip unchanged files"
+msgstr "ongewijzigde bestanden overslaan"
+
+msgid "compare times by a request of their own"
+msgstr "tijden vergelijken met een eigen verzoek"
+
+msgid "leave new files with the current time"
+msgstr "nieuwe bestanden de huidige tijd laten houden"
+
+msgid "make no directories"
+msgstr "geen mappen maken"
+
+msgid "make them without -r too"
+msgstr "ze ook zonder -r maken"
+
+msgid "make none for the host"
+msgstr "er geen voor de host maken"
+
+msgid "leave out the first N of the others"
+msgstr "de eerste N van de andere weglaten"
+
+msgid "start them with the name of the protocol"
+msgstr "ze met de naam van het protocol laten beginnen"
+
+msgid "call the page of a directory NAME"
+msgstr "de pagina van een map NAAM noemen"
+
+msgid "end names of pages in .html or .css"
+msgstr "namen van pagina's op .html of .css laten eindigen"
+
+msgid "limit names to unix, vms, windows, ascii, lowercase, uppercase, or nocontrol"
+msgstr "namen beperken tot unix, vms, windows, ascii, lowercase, uppercase of nocontrol"
+
+msgid "take the file name that the server gives"
+msgstr "de bestandsnaam nemen die de server geeft"
+
+msgid "take the file name that a redirect ends at"
+msgstr "de bestandsnaam nemen waar een omleiding eindigt"
+
+msgid "read arguments and name files in this encoding"
+msgstr "argumenten en bestandsnamen in deze codering begrijpen"
+
+msgid "read links of servers in this encoding"
+msgstr "koppelingen van servers in deze codering lezen"
+
+msgid "leave names and links outside ASCII alone"
+msgstr "namen en koppelingen buiten ASCII met rust laten"
+
+msgid "note the URL in the attributes of the file"
+msgstr "de URL in de eigenschappen van het bestand noteren"
+
+msgid "Connections:"
+msgstr "Verbindingen:"
+
+msgid "try each file N times (0 or inf for no limit)"
+msgstr "elk bestand N keer proberen (0 of inf: geen grens)"
+
+msgid "wait up to TIME before another try"
+msgstr "tot TIJD wachten voor een nieuwe poging"
+
+msgid "try again after those errors too"
+msgstr "ook na die fouten opnieuw proberen"
+
+msgid "try again after these HTTP statuses"
+msgstr "opnieuw proberen na deze HTTP-statussen"
+
+msgid "limit each connection and each read to TIME"
+msgstr "elke verbinding en elke leesactie tot TIJD beperken"
+
+msgid "limit one of them"
+msgstr "een daarvan beperken"
+
+msgid "pause between files (--random-wait varies it)"
+msgstr "wachten tussen bestanden (--random-wait varieert dat)"
+
+msgid "receive at most SIZE bytes a second"
+msgstr "hoogstens GROOTTE bytes per seconde ontvangen"
+
+msgid "stop -r and -i once SIZE bytes have arrived"
+msgstr "-r en -i stoppen zodra GROOTTE bytes binnen zijn"
+
+msgid "connect only to IPv4 addresses"
+msgstr "alleen met IPv4-adressen verbinden"
+
+msgid "connect only to IPv6 addresses"
+msgstr "alleen met IPv6-adressen verbinden"
+
+msgid "try addresses of KIND first (IPv4, IPv6, or none)"
+msgstr "adressen van SOORT eerst proberen (IPv4, IPv6 of none)"
+
+msgid "connect from this address of the machine"
+msgstr "vanaf dit adres van de machine verbinden"
+
+msgid "look a name up again for each connection"
+msgstr "een naam voor elke verbinding opnieuw opzoeken"
+
+msgid "ignore the proxies of the environment"
+msgstr "de proxy's van de omgeving negeren"
+
+msgid "log in to the proxy"
+msgstr "bij de proxy aanmelden"
+
+msgid "log in to HTTP and FTP servers as NAME"
+msgstr "als NAAM bij HTTP- en FTP-servers aanmelden"
+
+msgid "log in with WORD"
+msgstr "met WOORD aanmelden"
+
+msgid "ask for the password"
+msgstr "om het wachtwoord vragen"
+
+msgid "let PROGRAM ask for the name and the password"
+msgstr "PROGRAMMA om naam en wachtwoord laten vragen"
+
+msgid "leave ~/.netrc alone"
+msgstr "~/.netrc met rust laten"
+
+msgid "HTTP:"
+msgstr "HTTP:"
+
+msgid "use NAME instead of --user for HTTP"
+msgstr "NAAM gebruiken in plaats van --user voor HTTP"
+
+msgid "use WORD instead of --password for HTTP"
+msgstr "WOORD gebruiken in plaats van --password voor HTTP"
+
+msgid "send the login before the server asks"
+msgstr "de aanmelding sturen voordat de server erom vraagt"
+
+msgid "send TEXT as a field of each HTTP request"
+msgstr "TEKST als kopregel van elk HTTP-verzoek sturen"
+
+msgid "identify as NAME (--referer=URL names a page)"
+msgstr "zich voordoen als NAAM (--referer=URL noemt een pagina)"
+
+msgid "ask caches for a new copy"
+msgstr "caches om een nieuwe kopie vragen"
+
+msgid "accept gzip (auto, gzip, or none)"
+msgstr "gzip aanvaarden (auto, gzip of none)"
+
+msgid "follow at most N redirects"
+msgstr "hoogstens N omleidingen volgen"
+
+msgid "open a connection for each request"
+msgstr "voor elk verzoek een verbinding openen"
+
+msgid "read each file to the end of its connection"
+msgstr "elk bestand tot het eind van zijn verbinding lezen"
+
+msgid "show server replies"
+msgstr "antwoorden van de server tonen"
+
+msgid "save the header of the reply before the file"
+msgstr "de kopregels van het antwoord vóór het bestand opslaan"
+
+msgid "save what comes with an error status"
+msgstr "opslaan wat met een foutstatus komt"
+
+msgid "neither send nor take cookies"
+msgstr "cookies sturen noch aannemen"
+
+msgid "start with the cookies in FILE"
+msgstr "beginnen met de cookies in BESTAND"
+
+msgid "write the cookies to FILE at the end"
+msgstr "de cookies aan het eind naar BESTAND schrijven"
+
+msgid "write those of the session too"
+msgstr "ook die van de sessie schrijven"
+
+msgid "send DATA with POST to each HTTP URL"
+msgstr "GEGEVENS met POST naar elke HTTP-URL sturen"
+
+msgid "send the contents of FILE with POST instead"
+msgstr "in plaats daarvan de inhoud van BESTAND met POST sturen"
+
+msgid "send VERB, with --body-data or --body-file"
+msgstr "WERKWOORD sturen, met --body-data of --body-file"
+
+msgid "check availability without saving files"
+msgstr "nagaan of bestanden er zijn zonder ze op te slaan"
+
+msgid "HTTPS:"
+msgstr "HTTPS:"
+
+msgid "take only this version of TLS (TLSv1_3, or auto)"
+msgstr "alleen deze TLS-versie nemen (TLSv1_3 of auto)"
+
+msgid "follow only links with HTTPS"
+msgstr "alleen koppelingen met HTTPS volgen"
+
+msgid "disable TLS identity checks (unsafe)"
+msgstr "controle van de TLS-identiteit uitschakelen (onveilig)"
+
+msgid "trust the authorities in FILE"
+msgstr "de autoriteiten in BESTAND vertrouwen"
+
+msgid "trust the authorities in the files of DIR"
+msgstr "de autoriteiten in de bestanden van MAP vertrouwen"
+
+msgid "refuse the certificates that a list in FILE has"
+msgstr "certificaten weigeren die in een lijst in BESTAND staan"
+
+msgid "show the server the certificate in FILE"
+msgstr "de server het certificaat in BESTAND tonen"
+
+msgid "prove it with the key in FILE"
+msgstr "het bewijzen met de sleutel in BESTAND"
+
+msgid "PEM or DER"
+msgstr "PEM of DER"
+
+msgid "accept only a server with this key, a file or sha256//HASH"
+msgstr "alleen een server met deze sleutel aanvaarden, een bestand of sha256//HASH"
+
+msgid "take only the ciphers of this GnuTLS string"
+msgstr "alleen de versleutelingen van deze GnuTLS-tekst nemen"
+
+msgid "forget which hosts ask for HTTPS"
+msgstr "vergeten welke hosts om HTTPS vragen"
+
+msgid "keep them in FILE, not ~/.wget-hsts"
+msgstr "ze in BESTAND bewaren, niet in ~/.wget-hsts"
+
+msgid "FTP:"
+msgstr "FTP:"
+
+msgid "use NAME instead of --user for FTP"
+msgstr "NAAM gebruiken in plaats van --user voor FTP"
+
+msgid "use WORD instead of --password for FTP"
+msgstr "WOORD gebruiken in plaats van --password voor FTP"
+
+msgid "let the server open the data connection"
+msgstr "de server de gegevensverbinding laten openen"
+
+msgid "take * and ? in a file name as they are"
+msgstr "* en ? in een bestandsnaam letterlijk nemen"
+
+msgid "keep the listings of directories"
+msgstr "de lijsten van mappen bewaren"
+
+msgid "give files the permissions that they have there"
+msgstr "bestanden de toegangsrechten geven die ze daar hebben"
+
+msgid "get the files that links lead to"
+msgstr "de bestanden ophalen waarheen koppelingen leiden"
+
+msgid "begin with TLS for an ftps URL (port 990)"
+msgstr "met TLS beginnen bij een ftps-URL (poort 990)"
+
+msgid "start a new TLS session for each data connection"
+msgstr "voor elke gegevensverbinding een nieuwe TLS-sessie beginnen"
+
+msgid "have TLS for the commands only"
+msgstr "alleen voor de opdrachten TLS gebruiken"
+
+msgid "go on without TLS if the server has none (unsafe)"
+msgstr "zonder TLS doorgaan als de server het niet heeft (onveilig)"
+
+msgid "Archives:"
+msgstr "Archieven:"
+
+msgid "also write what came and went to NAME.warc.gz"
+msgstr "ook wat kwam en ging naar NAAM.warc.gz schrijven"
+
+msgid "add TEXT to the record that describes it"
+msgstr "TEKST toevoegen aan het record dat het beschrijft"
+
+msgid "begin another file after SIZE bytes"
+msgstr "na GROOTTE bytes een ander bestand beginnen"
+
+msgid "write an index to NAME.cdx"
+msgstr "een index naar NAAM.cdx schrijven"
+
+msgid "store nothing again that the index FILE has"
+msgstr "niets opnieuw opslaan wat index BESTAND al heeft"
+
+msgid "write NAME.warc without gzip"
+msgstr "NAAM.warc zonder gzip schrijven"
+
+msgid "leave out the digests, or the messages"
+msgstr "de controlesommen of de meldingen weglaten"
+
+msgid "keep what arrives in DIR until it is complete"
+msgstr "wat binnenkomt in MAP houden tot het volledig is"
+
+msgid "Recursive downloads:"
+msgstr "Recursief ophalen:"
+
+msgid "follow links to depth five"
+msgstr "koppelingen tot diepte vijf volgen"
+
+msgid "follow links to DEPTH (0 or inf for no limit)"
+msgstr "koppelingen tot DIEPTE volgen (0 of inf: geen grens)"
+
+msgid "fetch the images and style sheets of a page"
+msgstr "de afbeeldingen en stijlbladen van een pagina ophalen"
+
+msgid "recurse without a depth limit and timestamp files"
+msgstr "zonder dieptegrens afdalen en tijden vergelijken"
+
+msgid "remove each file once it is read"
+msgstr "elk bestand na het lezen verwijderen"
+
+msgid "make saved pages link to saved files"
+msgstr "opgeslagen pagina's naar opgeslagen bestanden laten verwijzen"
+
+msgid "change only the name in a link"
+msgstr "alleen de naam in een koppeling wijzigen"
+
+msgid "keep converted files as FILE.orig"
+msgstr "omgezette bestanden als BESTAND.orig bewaren"
+
+msgid "save only files with these suffixes or patterns"
+msgstr "alleen bestanden met deze achtervoegsels of patronen opslaan"
+
+msgid "save none with these"
+msgstr "geen bestanden met deze opslaan"
+
+msgid "take only, or never, URLs that match"
+msgstr "alleen, of nooit, URL's nemen die passen"
+
+msgid "posix or pcre"
+msgstr "posix of pcre"
+
+msgid "follow links only into these directories"
+msgstr "koppelingen alleen naar deze mappen volgen"
+
+msgid "follow none into these"
+msgstr "geen koppelingen naar deze volgen"
+
+msgid "follow links only to these domains"
+msgstr "koppelingen alleen naar deze domeinen volgen"
+
+msgid "follow none to these"
+msgstr "geen koppelingen naar deze volgen"
+
+msgid "follow links to other hosts"
+msgstr "koppelingen naar andere hosts volgen"
+
+msgid "follow relative links only"
+msgstr "alleen relatieve koppelingen volgen"
+
+msgid "stay under the starting directory"
+msgstr "onder de beginmap blijven"
+
+msgid "follow links to FTP servers"
+msgstr "koppelingen naar FTP-servers volgen"
+
+msgid "take only, or never, links of these elements"
+msgstr "alleen, of nooit, koppelingen van deze elementen nemen"
+
+msgid "compare names without their case"
+msgstr "hoofd- en kleine letters in namen gelijk behandelen"
+
+msgid "end a comment of HTML as SGML does"
+msgstr "een HTML-commentaar laten eindigen zoals in SGML"
+
+msgid "write why links were left out to FILE"
+msgstr "naar BESTAND schrijven waarom koppelingen wegbleven"
+
+msgid "[ skipping %sK ]"
+msgstr "[ %sK overgeslagen ]"
+
+msgid "    in "
+msgstr "    in "
+
+msgid "    eta %s"
+msgstr "    nog %s"
+
+msgid "not enough memory to follow more links"
+msgstr "te weinig geheugen om meer koppelingen te volgen"
+
+msgid "A symbolic link has this name, and only --unlink replaces it"
+msgstr "Een symbolische koppeling heeft deze naam, en alleen --unlink vervangt die"
+
+msgid "the file changed between two tries"
+msgstr "het bestand is tussen twee pogingen gewijzigd"
+
+msgid "Not a regular file"
+msgstr "Geen gewoon bestand"
+
+msgid "The file has other names too, and only --unlink replaces it"
+msgstr "Het bestand heeft ook andere namen, en alleen --unlink vervangt het"
+
+msgid "local file changed"
+msgstr "lokaal bestand gewijzigd"
+
+msgid "This run writes a file of its own there"
+msgstr "Deze uitvoering schrijft daar zelf een bestand"
+
+msgid "Skipping symlink %s.\n"
+msgstr "Symbolische koppeling %s overgeslagen.\n"
+
+msgid "%s: no link takes the place of a file that this run writes\n\n"
+msgstr "%s: geen koppeling vervangt een bestand dat deze uitvoering schrijft\n\n"
+
+msgid "Already have correct symlink %s -> %s\n\n"
+msgstr "De juiste symbolische koppeling %s -> %s is er al\n\n"
+
+msgid "Creating symlink %s -> %s\n"
+msgstr "Symbolische koppeling %s -> %s wordt gemaakt\n"
+
+msgid "This run writes to a file with the name of a backup"
+msgstr "Deze uitvoering schrijft naar een bestand met de naam van een reservekopie"
+
+msgid "partial file changed during transfer"
+msgstr "onvolledig bestand is tijdens de overdracht gewijzigd"
+
+msgid "Could not read CDX file %s for deduplication.\n"
+msgstr "Kan CDX-bestand %s niet lezen om dubbele te vinden.\n"
+
+msgid "CDX file does not list original urls. (Missing column 'a'.)\n"
+msgstr "CDX-bestand noemt geen oorspronkelijke URL's. (Kolom ‘a’ ontbreekt.)\n"
+
+msgid "CDX file does not list checksums. (Missing column 'k'.)\n"
+msgstr "CDX-bestand noemt geen controlesommen. (Kolom ‘k’ ontbreekt.)\n"
+
+msgid "CDX file does not list record ids. (Missing column 'u'.)\n"
+msgstr "CDX-bestand noemt geen record-ID's. (Kolom ‘u’ ontbreekt.)\n"
+
+msgid "Loaded %d record from CDX.\n\n"
+msgid_plural "Loaded %d records from CDX.\n\n"
+msgstr[0] "%d record uit CDX geladen.\n\n"
+msgstr[1] "%d records uit CDX geladen.\n\n"
+
+msgid "Digests are disabled; WARC deduplication will not find duplicate records.\n"
+msgstr "Controlesommen zijn uitgeschakeld; dubbele WARC-records worden niet gevonden.\n"
+
+msgid "Could not open temporary WARC file: %s.\n"
+msgstr "Kan tijdelijk WARC-bestand niet openen: %s.\n"
+
+msgid "Could not open WARC file.\n"
+msgstr "Kan WARC-bestand niet openen.\n"
+
+msgid "Could not open CDX file for output.\n"
+msgstr "Kan CDX-bestand niet openen om te schrijven.\n"
+
+msgid "Opening WARC file %s.\n\n"
+msgstr "WARC-bestand %s wordt geopend.\n\n"
+
+msgid "Error opening WARC file %s.\n"
+msgstr "Fout bij het openen van WARC-bestand %s.\n"
+
+msgid "Found exact match in CDX file. Saving revisit record to WARC.\n"
+msgstr "Exacte overeenkomst in CDX-bestand. Een verwijzing wordt in het WARC opgeslagen.\n"
+
+msgid "Prepended http:// to '%s'"
+msgstr "http:// voor ‘%s’ gezet"
+
+msgid "Unsupported scheme"
+msgstr "Schema niet ondersteund"
+
+msgid "Scheme missing"
+msgstr "Schema ontbreekt"
+
+msgid "Unterminated IPv6 numeric address"
+msgstr "Numeriek IPv6-adres zonder eind"
+
+msgid "Invalid IPv6 numeric address"
+msgstr "Ongeldig numeriek IPv6-adres"
+
+msgid "Invalid host name"
+msgstr "Ongeldige hostnaam"
+
+msgid "Bad port number"
+msgstr "Ongeldig poortnummer"
+
+msgid "Cookie coming from %s attempted to set domain to %s\n"
+msgstr "Cookie van %s probeerde het domein %s in te stellen\n"
+
+msgid "Authentication selected: %s\n"
+msgstr "Gekozen aanmeldwijze: %s\n"
+
+msgid "the server refused the login"
+msgstr "de server heeft de aanmelding geweigerd"
+
+msgid "Unknown authentication scheme.\n"
+msgstr "Onbekende aanmeldwijze.\n"
+
+msgid "Username/Password Authentication Failed.\n"
+msgstr "Aanmelden met gebruikersnaam en wachtwoord mislukt.\n"
+
+msgid "File %s already there; not retrieving.\n\n"
+msgstr "Bestand %s is er al; wordt niet opgehaald.\n\n"
+
+msgid "URL transformed to HTTPS due to an HSTS policy\n"
+msgstr "URL in HTTPS gewijzigd vanwege een HSTS-regel\n"
+
+msgid "Spider mode enabled. Check if remote file exists.\n"
+msgstr "Spinmodus. Er wordt nagegaan of het bestand op afstand bestaat.\n"
+
+msgid "File %s not modified on server. Omitting download.\n\n"
+msgstr "Bestand %s is op de server niet gewijzigd. Wordt niet opgehaald.\n\n"
+
+msgid "Location: %s%s\n"
+msgstr "Locatie: %s%s\n"
+
+msgid "unspecified"
+msgstr "niet opgegeven"
+
+msgid " [following]"
+msgstr " [wordt gevolgd]"
+
+msgid "ERROR: Redirection (%d) without location.\n"
+msgstr "FOUT: Omleiding (%d) zonder locatie.\n"
+
+msgid "%d redirections exceeded.\n"
+msgstr "%d omleidingen overschreden.\n"
+
+msgid "Remote file does not exist -- broken link!!!\n"
+msgstr "Bestand op afstand bestaat niet -- dode koppeling!!!\n"
+
+msgid "(no description)"
+msgstr "(geen beschrijving)"
+
+msgid "Remote file exists and could contain links to other resources -- retrieving.\n\n"
+msgstr "Bestand op afstand bestaat en kan koppelingen naar andere bronnen bevatten -- wordt opgehaald.\n\n"
+
+msgid "Remote file exists but does not contain any link -- not retrieving.\n\n"
+msgstr "Bestand op afstand bestaat maar bevat geen koppeling -- wordt niet opgehaald.\n\n"
+
+msgid "Remote file exists and could contain further links,\nbut recursion is disabled -- not retrieving.\n\n"
+msgstr "Bestand op afstand bestaat en kan meer koppelingen bevatten,\nmaar recursie is uitgeschakeld -- wordt niet opgehaald.\n\n"
+
+msgid "Remote file exists.\n\n"
+msgstr "Bestand op afstand bestaat.\n\n"
+
+msgid "Last-modified header missing -- time-stamps turned off.\n"
+msgstr "Kopregel Last-Modified ontbreekt -- tijden uitgeschakeld.\n"
+
+msgid "Remote file is newer, retrieving.\n\n"
+msgstr "Bestand op afstand is nieuwer, wordt opgehaald.\n\n"
+
+msgid "Server file no newer than local file %s -- not retrieving.\n\n"
+msgstr "Bestand op de server is niet nieuwer dan lokaal bestand %s -- wordt niet opgehaald.\n\n"
+
+msgid "\n    The file is already fully retrieved; nothing to do.\n\n"
+msgstr "\n    Het bestand is al volledig; niets te doen.\n\n"
+
+msgid "ignored"
+msgstr "genegeerd"
+
+msgid "invalid partial content length"
+msgstr "ongeldige lengte van gedeeltelijke inhoud"
+
+msgid "Server ignored If-Modified-Since header for file %s.\nYou might want to add --no-if-modified-since option.\n\n"
+msgstr "De server negeerde kopregel If-Modified-Since voor bestand %s.\nDe optie --no-if-modified-since kan helpen.\n\n"
+
+msgid "Last-modified header invalid -- time-stamp ignored.\n"
+msgstr "Kopregel Last-Modified ongeldig -- tijd genegeerd.\n"
+
+msgid "Saving to: %s\n"
+msgstr "Opslaan als: %s\n"
+
+msgid "%s (%s) - Connection closed at byte %s. "
+msgstr "%s (%s) - Verbinding gesloten bij byte %s. "
+
+msgid "%s (%s) - Read error at byte %s/%s (%s). "
+msgstr "%s (%s) - Leesfout bij byte %s/%s (%s). "
+
+msgid "%s (%s) - Read error at byte %s (%s)."
+msgstr "%s (%s) - Leesfout bij byte %s (%s)."
+
+msgid "%s (%s) - The server sent only a part, up to byte %d/%s. "
+msgstr "%s (%s) - De server stuurde maar een deel, tot byte %d/%s. "
+
+msgid "%s (%s) - written to stdout %s[%s/%s]\n\n"
+msgstr "%s (%s) - naar standaarduitvoer geschreven %s[%s/%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s/%s]\n\n"
+msgstr "%s (%s) - %s opgeslagen [%s/%s]\n\n"
+
+msgid "cannot read links back from a combined output file"
+msgstr "kan koppelingen niet teruglezen uit een gezamenlijk uitvoerbestand"
+
+msgid "the part is longer than the server said"
+msgstr "het deel is langer dan de server zei"
+
+msgid "LINE"
+msgstr "REGEL"
+
+msgid "SIZE"
+msgstr "GROOTTE"
+
+msgid "TIME"
+msgstr "TIJD"
+
+msgid "KIND"
+msgstr "SOORT"
+
+msgid "ADDRESS"
+msgstr "ADRES"
+
+msgid "WORD"
+msgstr "WOORD"
+
+msgid "DATA"
+msgstr "GEGEVENS"
+
+msgid "VERB"
+msgstr "WERKWOORD"
+
+msgid "KEY"
+msgstr "SLEUTEL"
+
+msgid "STRING"
+msgstr "TEKST"
+
+msgid "DEPTH"
+msgstr "DIEPTE"

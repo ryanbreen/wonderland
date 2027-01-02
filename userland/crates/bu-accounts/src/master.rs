@@ -15,6 +15,8 @@
 //! login, also one with a key, where `!` in shadow(5) stops only the password. An
 //! edit sees it as `!`, and a login as an account that has expired.
 use crate::{parse, Result};
+use crate::shown_path;
+use bu_messages::{raw, reason, text, Message};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::os::fd::AsFd;
@@ -158,9 +160,13 @@ pub(crate) fn login_view(master: &[u8], now: u64, warning: &dyn Fn(&[u8]) -> Opt
 fn number(field: &[u8]) -> Option<u32> {
     parse::id(field)
 }
-fn no_place(what: &str, name: &[u8]) -> String {
-    let name = String::from_utf8_lossy(name);
-    format!("{NAME} has no place for {what}, and '{name}' stays as it was")
+fn no_place(what: &'static str, name: &[u8]) -> Message {
+    text!("%s has no place for %s, and '%s' stays as it was", NAME, what, login(name))
+}
+/// The name of an account in the file.
+fn login(name: &[u8]) -> Message {
+    // As the originals write one. The databases take none with a control character.
+    raw(&*String::from_utf8_lossy(name))
 }
 
 /// The old name of an account, and its new one.
@@ -198,8 +204,8 @@ fn merge(
             continue;
         };
         let row = secrets.get_mut(name).and_then(Vec::pop);
-        let shown = String::from_utf8_lossy(name);
-        let mut row = row.filter(|row| row.len() == 9).ok_or_else(|| format!("'{shown}' has no password entry"))?;
+        let row = row.filter(|row| row.len() == 9);
+        let mut row = row.ok_or_else(|| text!("'%s' has no password entry", login(name)))?;
         if field != b"x" {
             // As in passwd(5), a password there counts before the other.
             row[1] = field;
@@ -309,7 +315,7 @@ fn public_group(new: &[u8], old: &[u8]) -> Vec<u8> {
 
 /// passwd(5) or shadow(5) of a tree whose accounts are in master.passwd.
 pub(crate) fn part(root: &Path, name: &str) -> Result<Option<Vec<u8>>> {
-    let master = crate::journal::read(root, NAME, MODE)?.ok_or_else(|| format!("missing {NAME}"))?;
+    let master = crate::journal::read(root, NAME, MODE)?.ok_or_else(|| text!("missing %s", NAME))?;
     let [public, secret] = view(&master, edited());
     Ok(match name {
         "passwd" => Some(public),
@@ -332,7 +338,7 @@ pub fn changes(root: &Path, writes: &[Change], renames: &[Rename]) -> Result<Vec
     let mut all: Vec<_> = writes.iter().filter(|write| write.0 == NAME).cloned().collect();
     let new = |name: &str| writes.iter().find(|write| write.0 == name);
     if new("passwd").is_some() || new("shadow").is_some() {
-        let master = crate::journal::read(root, NAME, MODE)?.ok_or_else(|| format!("missing {NAME}"))?;
+        let master = crate::journal::read(root, NAME, MODE)?.ok_or_else(|| text!("missing %s", NAME))?;
         let now = view(&master, edited());
         let [public, secret] = ["passwd", "shadow"].map(new);
         let parts = [(public, &now[0]), (secret, &now[1])];
@@ -366,7 +372,7 @@ pub(crate) const BUILD: &str = ".account-build";
 pub(crate) fn install(root: &Path, staged: &Path) -> Result<()> {
     let build = root.join("etc").join(BUILD);
     clear(&build)?;
-    DirBuilder::new().mode(0o700).create(&build).map_err(|e| bu_sys::errno::reason(&e))?;
+    DirBuilder::new().mode(0o700).create(&build).map_err(|e| reason(&e))?;
     let put = make(&build, staged).and_then(|()| {
         for name in ["spwd.db", "pwd.db", "passwd"] {
             crate::store::io(crate::store::flush(&crate::store::io(File::open(build.join(name)))?))?;
@@ -379,7 +385,7 @@ pub(crate) fn install(root: &Path, staged: &Path) -> Result<()> {
 /// Remove that folder, if a writer that was lost left it.
 pub(crate) fn clear(build: &Path) -> Result<()> {
     match fs::remove_dir_all(build) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(bu_sys::errno::reason(&e)),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(reason(&e)),
         _ => Ok(()),
     }
 }
@@ -401,13 +407,14 @@ fn make(build: &Path, staged: &Path) -> Result<()> {
     // A key that ends this program must not end that one halfway.
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let done = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).output();
-    let done = done.map_err(|e| format!("/usr/sbin/pwd_mkdb: {}", bu_sys::errno::reason(&e)))?;
+    let done = done.map_err(|e| text!("/usr/sbin/pwd_mkdb: %s", e))?;
     if done.status.success() {
         return Ok(());
     }
     // A message can name a line by its number, and has none of its text.
-    let why = String::from_utf8_lossy(&done.stderr);
-    Err(format!("the accounts were not installed: {}", why.trim_end().replace('\n', "; ")))
+    let why = String::from_utf8_lossy(&done.stderr).trim_end().replace('\n', "; ");
+    // What the system's own program wrote.
+    Err(text!("the accounts were not installed: %s", raw(why)))
 }
 
 /// The locks of the system's own programs, flock(2) of master.passwd and group. They are
@@ -446,7 +453,7 @@ pub(crate) fn unlock() {
     }
 }
 fn lock_file(path: &Path) -> Result<File> {
-    let failed = |e: std::io::Error| format!("{}: {}", path.display(), bu_sys::errno::reason(&e));
+    let failed = |e: std::io::Error| text!("%s: %s", shown_path(path), e);
     let mut waited = Duration::ZERO;
     loop {
         let file = OpenOptions::new().read(true).open(path).map_err(failed)?;
@@ -458,7 +465,7 @@ fn lock_file(path: &Path) -> Result<File> {
             Err(e) => return Err(failed(e)),
         }
         if waited >= PATIENCE {
-            return Err(format!("another program is changing {}, try again later", path.display()));
+            return Err(text!("another program is changing %s, try again later", shown_path(path)));
         }
         let pause = Duration::from_millis(100);
         std::thread::sleep(pause);
@@ -554,7 +561,8 @@ cid:$6$salt$cid:1003:1003:dialer:1728100000:1:Cid:/home/cid:/bin/sh\n";
             let fields = row.split(':').count();
             let row = if fields < 9 { row + ":" } else { row };
             let row: Vec<_> = row.split(':').take(9).collect();
-            assert!(with("ann", &row.join(":")).unwrap_err().contains("has no place for"), "{refused}");
+            let why = with("ann", &row.join(":")).unwrap_err();
+            assert!(why.text().unwrap().contains("has no place for"), "{refused}");
         }
     }
     #[test]

@@ -409,7 +409,7 @@ fn before_last(
     }
     Ok(start)
 }
-fn label(file: &OsStr) -> String {
+fn label(file: &OsStr) -> bu_quote::Quoted {
     if file == "-" {
         "'standard input'".into()
     } else {

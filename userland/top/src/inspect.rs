@@ -4,7 +4,7 @@ use super::{
     window::{HEAD, SUMMARY},
     Options,
 };
-use bu_diag::Reason;
+use bu_diag::file_error;
 use bu_proc::Proc;
 use bu_screen::Key;
 use std::{
@@ -152,7 +152,7 @@ impl Inspect {
     fn open(&mut self, root: &Proc, o: &Options) {
         let entry = entries(o)[self.index];
         let bytes = read(root, self.pid, entry, o)
-            .unwrap_or_else(|e| format!("Selection failed with: {}", e.text()).into());
+            .unwrap_or_else(|e| format!("Selection failed with: {}", file_error(&e)).into());
         let mut lines: Vec<_> = bytes.split(|&b| b == b'\n').map(visible).collect();
         if lines.len() > 1 && lines.last().is_some_and(Vec::is_empty) {
             lines.pop();

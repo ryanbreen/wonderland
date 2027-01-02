@@ -24,3 +24,9 @@ pub use carry::mounted_in;
 pub use home::*;
 pub use store::*;
 pub use way::{below, find_home, home_in_use, home_path, is_root, names, own_home, reach_home, Found};
+
+/// A path in a message.
+pub fn shown_path(path: &std::path::Path) -> bu_messages::Message {
+    // The originals write a path as it is, and only root runs these commands.
+    bu_messages::raw(path.display().to_string())
+}

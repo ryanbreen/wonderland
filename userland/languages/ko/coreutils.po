@@ -1,0 +1,599 @@
+# Korean messages of Wonderland: ls, cp, mv, and install.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: ko\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "cannot access %s"
+msgstr "%s에 접근할 수 없음"
+
+msgid "cannot read symbolic link %s"
+msgstr "심볼릭 링크 %s 파일을 읽을 수 없음"
+
+msgid "cannot open directory %s"
+msgstr "디렉터리 %s 열 수 없음"
+
+msgid "reading directory %s"
+msgstr "디렉터리 %s 읽기"
+
+msgid "%s: not listing already-listed directory"
+msgstr "%s: 이미 표시한 디렉터리라서 표시하지 않음"
+
+msgid "invalid time style format %s"
+msgstr "시간 스타일의 형식 %s 값이 잘못됨"
+
+msgid "unrecognized prefix: %s"
+msgstr "알 수 없는 접두어: %s"
+
+msgid "unparsable value for LS_COLORS environment variable"
+msgstr "환경 변수 LS_COLORS의 값을 해석할 수 없음"
+
+msgid "time out of range"
+msgstr "시간이 범위를 벗어남"
+
+msgid "invalid line width"
+msgstr "줄 너비가 잘못됨"
+
+msgid "invalid tab size"
+msgstr "탭 너비가 잘못됨"
+
+msgid "ignoring invalid width in environment variable COLUMNS: %s"
+msgstr "환경 변수 COLUMNS의 잘못된 너비를 무시함: %s"
+
+msgid "ignoring invalid tab size in environment variable TABSIZE: %s"
+msgstr "환경 변수 TABSIZE의 잘못된 탭 너비를 무시함: %s"
+
+msgid "ignoring invalid value of environment variable QUOTING_STYLE: %s"
+msgstr "환경 변수 QUOTING_STYLE의 잘못된 값을 무시함: %s"
+
+msgid "--dired and --zero are incompatible"
+msgstr "--dired와 --zero는 함께 쓸 수 없음"
+
+msgid "  - +FORMAT (e.g., +%H:%M) for a 'date'-style format"
+msgstr "  - ‘date’와 같은 형식은 +형식 (예: +%H:%M)"
+
+msgid "Usage:"
+msgstr "사용법:"
+
+msgid "List files or the contents of directories. The default operand is ."
+msgstr "파일이나 디렉터리의 내용을 나열합니다. 인수가 없으면 . 입니다."
+
+msgid "Include hidden entries, with or without . and .."
+msgstr "숨은 항목을 . 및 .. 와 함께 또는 그것 없이 표시"
+
+msgid "Show directory names only, or recurse into directories"
+msgstr "디렉터리 이름만 표시하거나 안으로 들어감"
+
+msgid "Omit backup names or names matching GLOB"
+msgstr "백업 이름이나 GLOB에 맞는 이름을 뺌"
+
+msgid "Follow operand links or all links"
+msgstr "인수의 링크나 모든 링크를 따라감"
+
+msgid "Choose lines, columns, rows or a comma list"
+msgstr "한 줄씩, 열, 행, 쉼표 목록 중에서 고름"
+
+msgid "Show details, numeric IDs, omit owner or omit group"
+msgstr "자세한 내용이나 숫자 ID를 표시하고, 소유자나 그룹을 뺌"
+
+msgid "Show blocks, inode numbers, binary units or KiB blocks"
+msgstr "블록, inode 번호, 이진 단위, KiB 블록을 표시"
+
+msgid "Select display units"
+msgstr "표시 단위를 고름"
+
+msgid "Order by time, size, version, extension or disk order"
+msgstr "시간, 크기, 버전, 확장자, 디스크 순서로 정렬"
+
+msgid "Reverse order or put directories first"
+msgstr "순서를 뒤집거나 디렉터리를 먼저 표시"
+
+msgid "Select access or change time and date format"
+msgstr "접근 시간이나 변경 시간, 날짜 형식을 고름"
+
+msgid "Mark types, directories or use LS_COLORS"
+msgstr "종류나 디렉터리에 표시를 붙이거나 LS_COLORS를 씀"
+
+msgid "Escape, print literally, quote, or mask control characters"
+msgstr "제어 문자를 부호로, 그대로, 따옴표로 표시하거나 숨김"
+
+msgid "Emit editor offsets or terminal file links"
+msgstr "편집기용 위치나 터미널용 파일 링크를 출력"
+
+msgid "Set line width or tab spacing"
+msgstr "줄 너비나 탭 너비를 설정"
+
+msgid "Show usage or release information"
+msgstr "사용법이나 버전을 표시"
+
+msgid "total"
+msgstr "합계"
+
+msgid "%s%s argument '%s' too large"
+msgstr "%s%s 인수 ‘%s’ 값이 너무 큼"
+
+msgid "invalid %s%s argument '%s'"
+msgstr "%s%s 인수 ‘%s’ 값이 잘못됨"
+
+msgid "invalid suffix in %s%s argument '%s'"
+msgstr "%s%s 인수 ‘%s’의 접미어가 잘못됨"
+
+msgid " (backup: %s)"
+msgstr " (백업: %s)"
+
+msgid "renamed %s -> %s"
+msgstr "이름 바꿈: %s -> %s"
+
+msgid "exchanged %s <-> %s"
+msgstr "맞바꿈: %s <-> %s"
+
+msgid "copied %s -> %s"
+msgstr "복사함: %s -> %s"
+
+msgid "created directory %s"
+msgstr "디렉터리 %s 만듦"
+
+msgid "removed %s"
+msgstr "%s 지움"
+
+msgid "removed directory %s"
+msgstr "디렉터리 %s 지움"
+
+msgid "skipped %s"
+msgstr "%s 건너뜀"
+
+msgid "creating directory %s"
+msgstr "디렉터리 %s 만드는 중"
+
+msgid "cp files at DEST or use -t DIRECTORY before sources."
+msgstr "파일을 ‘대상’으로 복사합니다. 원본 앞에 -t 디렉터리 를 줄 수도 있습니다."
+
+msgid "install files at DEST or use -t DIRECTORY before sources."
+msgstr "파일을 ‘대상’으로 복사하고 속성을 설정합니다. 원본 앞에 -t 디렉터리 를 줄 수도 있습니다."
+
+msgid "mv files at DEST or use -t DIRECTORY before sources."
+msgstr "파일의 이름을 바꾸거나 ‘대상’으로 옮깁니다. 원본 앞에 -t 디렉터리 를 줄 수도 있습니다."
+
+msgid "WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled"
+msgstr "경고: --preserve-context를 무시함. 이 커널에는 SELinux가 없음"
+
+msgid "cannot make both hard and symbolic links"
+msgstr "하드 링크와 심볼릭 링크를 함께 만들 수 없음"
+
+msgid "multiple target directories specified"
+msgstr "대상 디렉터리가 여러 개 지정됨"
+
+msgid "invalid mode %s"
+msgstr "모드 %s 값이 잘못됨"
+
+msgid "invalid user %s"
+msgstr "사용자 %s 잘못됨"
+
+msgid "invalid group %s"
+msgstr "그룹 %s 잘못됨"
+
+msgid "warning: ignoring --context; it requires an SELinux-enabled kernel"
+msgstr "경고: --context를 무시함. SELinux가 있는 커널이 필요함"
+
+msgid "--reflink can be used only with --sparse=auto"
+msgstr "--reflink는 --sparse=auto와만 쓸 수 있음"
+
+msgid "cannot preserve security context without an SELinux-enabled kernel"
+msgstr "SELinux가 있는 커널이 없으면 보안 문맥을 유지할 수 없음"
+
+msgid "missing file operand"
+msgstr "파일 인수가 없음"
+
+msgid "the strip option may not be used when installing a directory"
+msgstr "디렉터리를 설치할 때는 --strip을 쓸 수 없음"
+
+msgid "target directory not allowed when installing a directory"
+msgstr "디렉터리를 설치할 때는 대상 디렉터리를 줄 수 없음"
+
+msgid "extra operand %s"
+msgstr "남는 인수 %s"
+
+msgid "options --compare (-C) and --preserve-timestamps are mutually exclusive"
+msgstr "--compare (-C)와 --preserve-timestamps는 함께 쓸 수 없음"
+
+msgid "options --compare (-C) and --strip are mutually exclusive"
+msgstr "--compare (-C)와 --strip은 함께 쓸 수 없음"
+
+msgid "WARNING: ignoring --strip-program option as -s option was not specified"
+msgstr "경고: -s가 없으므로 --strip-program을 무시함"
+
+msgid "cannot combine --backup with --exchange, -n, or --update=none-fail"
+msgstr "--backup은 --exchange, -n, --update=none-fail과 함께 쓸 수 없음"
+
+msgid "--backup is mutually exclusive with -n or --update=none-fail"
+msgstr "--backup은 -n이나 --update=none-fail과 함께 쓸 수 없음"
+
+msgid "the --compare (-C) option is ignored when you specify a mode with non-permission bits"
+msgstr "모드에 접근 권한이 아닌 비트가 있으면 --compare (-C)를 무시함"
+
+msgid "cannot change owner and permissions of %s"
+msgstr "%s의 소유자와 접근 권한을 바꿀 수 없음"
+
+msgid "cannot create directory %s"
+msgstr "디렉터리 %s 만들 수 없음"
+
+msgid "cannot combine --target-directory (-t) and --no-target-directory (-T)"
+msgstr "--target-directory (-t)와 --no-target-directory (-T)는 함께 쓸 수 없음"
+
+msgid "missing destination file operand after %s"
+msgstr "%s 뒤에 대상 파일이 없음"
+
+msgid "failed to access %s"
+msgstr "%s에 접근하지 못함"
+
+msgid "target directory %s"
+msgstr "대상 디렉터리 %s"
+
+msgid "target %s"
+msgstr "대상 %s"
+
+msgid "with --parents, the destination must be a directory"
+msgstr "--parents를 쓰면 대상은 디렉터리여야 함"
+
+msgid "%s: replace %s, overriding mode %04lo (%s)? "
+msgstr "%s: %s 파일의 모드가 %04lo (%s)인데도 바꿀까요? "
+
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s: %s 파일에 쓸 수 없습니다(모드 %04lo, %s). 그래도 시도할까요? "
+
+msgid "%s: overwrite %s? "
+msgstr "%s: %s 파일을 덮어쓸까요? "
+
+msgid "warning: source directory %s specified more than once"
+msgstr "경고: 원본 디렉터리 %s 여러 번 지정됨"
+
+msgid "warning: source file %s specified more than once"
+msgstr "경고: 원본 파일 %s 여러 번 지정됨"
+
+msgid "cannot change ownership of %s"
+msgstr "%s의 소유자를 바꿀 수 없음"
+
+msgid "omitting directory %s"
+msgstr "디렉터리 %s 건너뜀"
+
+msgid "-r not specified; omitting directory %s"
+msgstr "-r이 없어 디렉터리 %s 건너뜀"
+
+msgid "cannot move %s to %s"
+msgstr "%s 파일을 %s(으)로 옮길 수 없음"
+
+msgid "cannot copy %s to %s"
+msgstr "%s 파일을 %s(으)로 복사할 수 없음"
+
+msgid "Save replaced files"
+msgstr "바뀌는 파일을 남겨 둠"
+
+msgid "Select the simple backup suffix"
+msgstr "단순 백업의 접미어를 고름"
+
+msgid "Put all outputs in DIR"
+msgstr "출력을 모두 ‘DIR’에 둠"
+
+msgid "Use DEST literally"
+msgstr "‘대상’을 이름 그대로 다룸"
+
+msgid "Report completed operations"
+msgstr "한 작업을 알림"
+
+msgid "Also report how files are copied"
+msgstr "파일을 복사한 방법도 알림"
+
+msgid "Request security labeling (unavailable)"
+msgstr "보안 문맥을 요청 (쓸 수 없음)"
+
+msgid "Show usage"
+msgstr "사용법을 표시"
+
+msgid "Show release"
+msgstr "버전을 표시"
+
+msgid "Copy trees with links and attributes intact"
+msgstr "링크와 속성을 유지하며 트리를 복사"
+
+msgid "Descend into directories"
+msgstr "디렉터리 안으로 들어감"
+
+msgid "Create hard links"
+msgstr "하드 링크를 만듦"
+
+msgid "Create symbolic links"
+msgstr "심볼릭 링크를 만듦"
+
+msgid "Leave existing file contents intact"
+msgstr "있는 파일의 내용을 바꾸지 않음"
+
+msgid "Read special files when copying trees"
+msgstr "트리를 복사할 때 특수 파일을 읽음"
+
+msgid "Follow argument links, all links or no links"
+msgstr "인수의 링크나 모든 링크를 따라가거나 아무것도 따라가지 않음"
+
+msgid "Keep symbolic and hard links"
+msgstr "심볼릭 링크와 하드 링크를 유지"
+
+msgid "Exclude named attributes"
+msgstr "이름을 준 속성을 뺌"
+
+msgid "Append source paths to the target directory"
+msgstr "원본 경로를 대상 디렉터리 아래에 붙임"
+
+msgid "Seek over zeros (always, auto, never)"
+msgstr "0을 건너뜀 (always, auto, never)"
+
+msgid "Let the two share their data where the system does so (auto) or not at all (never)"
+msgstr "시스템이 할 수 있으면 둘이 데이터를 공유 (auto), 또는 공유하지 않음 (never)"
+
+msgid "Unlink the old output before creating a file"
+msgstr "파일을 만들기 전에 이전 출력을 지움"
+
+msgid "Stay on the source filesystem"
+msgstr "원본의 파일 시스템 안에 머묾"
+
+msgid "Create directories instead of copying"
+msgstr "복사하지 않고 디렉터리를 만듦"
+
+msgid "Create missing leading directories"
+msgstr "없는 상위 디렉터리를 만듦"
+
+msgid "Use the default copy behavior"
+msgstr "보통 방법으로 복사"
+
+msgid "Request source labels (unavailable)"
+msgstr "원본의 문맥을 요청 (쓸 수 없음)"
+
+msgid "Set permissions (default 755)"
+msgstr "접근 권한을 설정 (기본값 755)"
+
+msgid "Set owner"
+msgstr "소유자를 설정"
+
+msgid "Set group"
+msgstr "그룹을 설정"
+
+msgid "Take the symbols out of installed programs"
+msgstr "설치한 프로그램에서 심볼을 뺌"
+
+msgid "Use PROGRAM for that instead of strip"
+msgstr "그 일에 strip 대신 ‘프로그램’을 씀"
+
+msgid "Leave equivalent files alone"
+msgstr "같은 파일은 건드리지 않음"
+
+msgid "Keep source times"
+msgstr "원본의 시간을 유지"
+
+msgid "Require a rename"
+msgstr "이름 바꾸기만으로 하도록 요구"
+
+msgid "Give the two files each other's names"
+msgstr "두 파일의 이름을 맞바꿈"
+
+msgid "Ask before replacement"
+msgstr "바꾸기 전에 물음"
+
+msgid "Force replacement"
+msgstr "강제로 바꿈"
+
+msgid "Keep existing files"
+msgstr "있는 파일을 남겨 둠"
+
+msgid "Replace only older files by default"
+msgstr "‘조건’이 없으면 더 오래된 파일만 바꿈"
+
+msgid "Trim source names"
+msgstr "원본 이름 끝의 빗금을 뗌"
+
+msgid "preserving times for %s"
+msgstr "%s의 시간 유지"
+
+msgid "failed to preserve ownership for %s"
+msgstr "%s의 소유자를 유지하지 못함"
+
+msgid "listing attributes of %s"
+msgstr "%s의 속성 나열"
+
+msgid "getting attribute %s of %s"
+msgstr "속성 %s 읽기: %s"
+
+msgid "setting attribute %s for %s"
+msgstr "속성 %s 설정: %s"
+
+msgid "the extended attributes of %s are lost"
+msgstr "%s의 확장 속성을 잃음"
+
+msgid "setting attributes for %s"
+msgstr "%s의 속성 설정"
+
+msgid "cannot change permissions of %s"
+msgstr "%s의 접근 권한을 바꿀 수 없음"
+
+msgid "preserving permissions for %s"
+msgstr "%s의 접근 권한 유지"
+
+msgid "backup type"
+msgstr "백업 종류"
+
+msgid "interrupted"
+msgstr "중단됨"
+
+msgid "will not overwrite just-created %s with %s"
+msgstr "방금 만든 %s 파일을 %s(으)로 덮어쓰지 않음"
+
+msgid "cannot stat %s"
+msgstr "%s의 상태를 읽을 수 없음"
+
+msgid "cannot remove %s"
+msgstr "%s 지울 수 없음"
+
+msgid "cannot backup %s"
+msgstr "%s 백업할 수 없음"
+
+msgid "cannot open %s for reading"
+msgstr "%s 읽기용으로 열 수 없음"
+
+msgid "cannot overwrite non-directory %s with directory %s"
+msgstr "디렉터리가 아닌 %s 파일을 디렉터리 %s(으)로 덮어쓸 수 없음"
+
+msgid "cannot overwrite directory %s with non-directory %s"
+msgstr "디렉터리 %s 위에 디렉터리가 아닌 %s 파일을 덮어쓸 수 없음"
+
+msgid "%s and %s are the same file"
+msgstr "%s 및 %s: 같은 파일임"
+
+msgid "cannot create hard link %s to %s"
+msgstr "하드 링크 %s -> %s 만들 수 없음"
+
+msgid "cannot create symbolic link %s to %s"
+msgstr "심볼릭 링크 %s -> %s 만들 수 없음"
+
+msgid "cannot create symbolic link %s"
+msgstr "심볼릭 링크 %s 만들 수 없음"
+
+msgid "cannot create fifo %s"
+msgstr "FIFO %s 만들 수 없음"
+
+msgid "cannot create special file %s"
+msgstr "특수 파일 %s 만들 수 없음"
+
+msgid "cannot create regular file %s"
+msgstr "일반 파일 %s 만들 수 없음"
+
+msgid "failed to get attributes of %s"
+msgstr "%s의 속성을 읽지 못함"
+
+msgid "cannot make directory %s"
+msgstr "디렉터리 %s 만들 수 없음"
+
+msgid "will not create hard link %s to directory %s"
+msgstr "하드 링크 %s 만들지 않음: %s 디렉터리임"
+
+msgid "failed to clone %s from %s"
+msgstr "%s 파일을 %s에서 복제하지 못함"
+
+msgid "backing up %s might destroy source;  %s not moved"
+msgstr "%s 파일을 백업하면 원본이 사라질 수 있음;  %s 옮기지 않음"
+
+msgid "backing up %s might destroy source;  %s not copied"
+msgstr "%s 파일을 백업하면 원본이 사라질 수 있음;  %s 복사하지 않음"
+
+msgid "%s: can make relative symbolic links only in current directory"
+msgstr "%s: 상대 심볼릭 링크는 현재 디렉터리에만 만들 수 있음"
+
+msgid "not writing through dangling symlink %s"
+msgstr "가리키는 곳이 없는 심볼릭 링크 %s 너머로 쓰지 않음"
+
+msgid "not replacing %s"
+msgstr "%s 바꾸지 않음"
+
+msgid "cannot exchange %s and %s"
+msgstr "%s 및 %s 맞바꿀 수 없음"
+
+msgid "%s was replaced before it was copied"
+msgstr "%s 복사하기 전에 다른 것으로 바뀜"
+
+msgid "error reading %s"
+msgstr "%s 읽기 오류"
+
+msgid "error writing %s"
+msgstr "%s 쓰기 오류"
+
+msgid "invalid destination"
+msgstr "대상이 잘못됨"
+
+msgid "strip process terminated abnormally"
+msgstr "strip이 비정상으로 끝남"
+
+msgid "cannot run %s"
+msgstr "%s 실행할 수 없음"
+
+msgid "another file has taken its name"
+msgstr "다른 파일이 그 이름을 차지함"
+
+msgid "Another file has taken its name during the copy"
+msgstr "복사하는 동안 다른 파일이 그 이름을 차지함"
+
+msgid "cannot move %s to a subdirectory of itself, %s"
+msgstr "%s 디렉터리를 그 아래의 %s(으)로 옮길 수 없음"
+
+msgid "cannot copy a directory, %s, into itself, %s"
+msgstr "디렉터리 %s 자신의 안 %s(으)로 복사할 수 없음"
+
+msgid "will not copy %s through just-created symlink %s"
+msgstr "%s 파일을 방금 만든 심볼릭 링크 %s 너머로 복사하지 않음"
+
+msgid "cannot overwrite %s"
+msgstr "%s 덮어쓸 수 없음"
+
+msgid "inter-device move failed: %s to %s; unable to remove target"
+msgstr "장치 사이로 옮기지 못함: %s -> %s. 대상을 지울 수 없음"
+
+msgid "another program made %s during the move, so the copy reported here is removed"
+msgstr "옮기는 동안 다른 프로그램이 %s 파일을 만들어, 위에 표시한 복사본은 지움"
+
+msgid "Keep mode, ownership, and timestamps by default; LIST can also name links, xattr, or all"
+msgstr "‘목록’이 없으면 모드, 소유자, 시간을 유지. ‘목록’에는 links, xattr, all도 쓸 수 있음"
+
+msgid "Copy a directory into the one that a link of its name leads to"
+msgstr "디렉터리를 같은 이름의 링크가 가리키는 디렉터리로 복사"
+
+msgid "NAME"
+msgstr "이름"
+
+msgid "OPTION"
+msgstr "옵션"
+
+msgid "FILE"
+msgstr "파일"
+
+msgid "UNIT"
+msgstr "단위"
+
+msgid "STYLE"
+msgstr "스타일"
+
+msgid "WHEN"
+msgstr "조건"
+
+msgid "COLS"
+msgstr "열"
+
+msgid "SOURCE"
+msgstr "원본"
+
+msgid "DEST"
+msgstr "대상"
+
+msgid "CONTROL"
+msgstr "방법"
+
+msgid "TEXT"
+msgstr "문자열"
+
+msgid "DIR"
+msgstr "DIR"
+
+msgid "LABEL"
+msgstr "문맥"
+
+msgid "LIST"
+msgstr "목록"
+
+msgid "MODE"
+msgstr "모드"
+
+msgid "USER"
+msgstr "사용자"
+
+msgid "GROUP"
+msgstr "그룹"
+
+msgid "PROGRAM"
+msgstr "프로그램"

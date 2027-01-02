@@ -42,7 +42,7 @@ impl<'a> Replacing<'a> {
         self.last = Overwrite::NoClobber
     }
     /// Err has the message for a word that is none of the choices.
-    pub fn update(&mut self, when: Option<&str>) -> Result<(), String> {
+    pub fn update(&mut self, when: Option<&str>) -> Result<(), bu_messages::Message> {
         self.update = match bu_choice::choose("--update", when.unwrap_or("older"), UPDATE)? {
             "all" => Update::All,
             "none" => Update::None,

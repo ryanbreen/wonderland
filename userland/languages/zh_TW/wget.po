@@ -1,0 +1,1381 @@
+# Traditional Chinese messages of Wonderland: wget.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: zh_TW\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Password for user %s: "
+msgstr "使用者 %s 的密碼: "
+
+msgid "Password: "
+msgstr "密碼: "
+
+msgid "Username for '%s%s': "
+msgstr "「%s%s」的使用者名稱: "
+
+msgid "Password for '%s%s@%s': "
+msgstr "「%s%s@%s」的密碼: "
+
+msgid "Error spawning %s: %d"
+msgstr "啟動 %s 時發生錯誤: %d"
+
+msgid "Error reading response from command \"%s %s\": %s"
+msgstr "讀取命令 \"%s %s\" 的回應時發生錯誤: %s"
+
+msgid "Converting links in %s... "
+msgstr "正在轉換 %s 中的連結... "
+
+msgid "nothing to do.\n"
+msgstr "沒有事要做。\n"
+
+msgid "Error in server response. Closing.\n"
+msgstr "伺服器回應有錯誤。正在關閉。\n"
+
+msgid "Server does not like implicit FTPS connections.\n"
+msgstr "伺服器不接受隱含的 FTPS 連線。\n"
+
+msgid "Logging in as %s ... "
+msgstr "正在以 %s 登入 ... "
+
+msgid "The server refuses login.\n"
+msgstr "伺服器拒絕登入。\n"
+
+msgid "Login incorrect.\n"
+msgstr "登入資訊不正確。\n"
+
+msgid "Logged in!\n"
+msgstr "已登入!\n"
+
+msgid "done.    "
+msgstr "完成。    "
+
+msgid "done.\n"
+msgstr "完成。\n"
+
+msgid "Unknown type `%c', closing control connection.\n"
+msgstr "不明的類型「%c」，關閉控制連線。\n"
+
+msgid "done.  "
+msgstr "完成。  "
+
+msgid "Resuming SSL session in data connection.\n"
+msgstr "在資料連線上繼續 SSL 工作階段。\n"
+
+msgid "Server does not support AUTH TLS. Falling back to FTP.\n"
+msgstr "伺服器不支援 AUTH TLS。退回到 FTP。\n"
+
+msgid "Server does not support AUTH TLS.\n"
+msgstr "伺服器不支援 AUTH TLS。\n"
+
+msgid " done.\n"
+msgstr " 完成。\n"
+
+msgid "Server did not accept the 'PBSZ 0' command.\n"
+msgstr "伺服器不接受命令「PBSZ 0」。\n"
+
+msgid "Server did not accept the 'PROT %c' command.\n"
+msgstr "伺服器不接受命令「PROT %c」。\n"
+
+msgid "Error in server response, closing control connection.\n"
+msgstr "伺服器回應有錯誤，關閉控制連線。\n"
+
+msgid "Control connection closed.\n"
+msgstr "控制連線已關閉。\n"
+
+msgid "%s: invalid FTP operand\n"
+msgstr "%s: FTP 引數無效\n"
+
+msgid "Write failed, closing control connection.\n"
+msgstr "寫入失敗，關閉控制連線。\n"
+
+msgid "==> CWD not required.\n"
+msgstr "==> 不需要 CWD。\n"
+
+msgid "==> CWD not needed.\n"
+msgstr "==> CWD 是多餘的。\n"
+
+msgid "No such directory %s.\n\n"
+msgstr "沒有目錄 %s。\n\n"
+
+msgid "Invalid PORT.\n"
+msgstr "PORT 無效。\n"
+
+msgid "Cannot initiate %s transfer.\n"
+msgstr "無法開始傳輸 %s。\n"
+
+msgid "Cannot parse %s response.\n"
+msgstr "無法解析對 %s 的回應。\n"
+
+msgid "couldn't connect to %s port %d: %s\n"
+msgstr "無法連線到 %s 連接埠 %d: %s\n"
+
+msgid "(try:%2d)"
+msgstr "(嘗試:%2d)"
+
+msgid "The TLS connection was non-properly terminated."
+msgstr "TLS 連線沒有正常結束。"
+
+msgid "%s (%s) - Data connection: %s; "
+msgstr "%s (%s) - 資料連線: %s; "
+
+msgid "Data transfer aborted.\n"
+msgstr "資料傳輸中斷。\n"
+
+msgid "Removed %s.\n"
+msgstr "已刪除 %s。\n"
+
+msgid "%s: the listing is too long\n"
+msgstr "%s: 清單過長\n"
+
+msgid "Unsupported listing type, trying Unix listing parser.\n"
+msgstr "清單類型不明，嘗試當作 Unix 清單解析。\n"
+
+msgid "No such file or directory %s.\n\n"
+msgstr "沒有檔案或目錄 %s。\n\n"
+
+msgid "%s (%s) - written to stdout [%s]\n\n"
+msgstr "%s (%s) - 已寫入標準輸出 [%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s]\n\n"
+msgstr "%s (%s) - 已儲存 %s [%s]\n\n"
+
+msgid "Wrote HTML-ized index to %s [%s].\n"
+msgstr "已把 HTML 索引寫入 %s [%s]。\n"
+
+msgid "%s: the server lists files in an unknown form\n"
+msgstr "%s: 伺服器以不明的格式列出檔案\n"
+
+msgid "No matches on pattern %s.\n"
+msgstr "沒有符合樣式 %s 的項目。\n"
+
+msgid "Skipping directory %s.\n"
+msgstr "跳過目錄 %s。\n"
+
+msgid "%s: unknown/unsupported file type.\n"
+msgstr "%s: 檔案類型不明或不受支援。\n"
+
+msgid "Not descending to %s as it is excluded/not-included.\n"
+msgstr "不進入 %s，因為它被排除或未被包含。\n"
+
+msgid "Rejecting %s (Invalid Entry).\n"
+msgstr "捨棄 %s (無效項目)。\n"
+
+msgid "Rejecting %s.\n"
+msgstr "捨棄 %s。\n"
+
+msgid "%s is excluded/not-included through regex.\n"
+msgstr "%s 被正規表示式排除或未被包含。\n"
+
+msgid "File %s already there; not retrieving.\n"
+msgstr "檔案 %s 已存在；不下載。\n"
+
+msgid "Remote file no newer than local file %s -- not retrieving.\n"
+msgstr "遠端檔案不比本機檔案 %s 新 -- 不下載。\n"
+
+msgid "Remote file is newer than local file %s -- retrieving.\n\n"
+msgstr "遠端檔案比本機檔案 %s 新 -- 下載。\n\n"
+
+msgid "The sizes do not match (local %s) -- retrieving.\n\n"
+msgstr "大小不一致 (本機 %s) -- 下載。\n\n"
+
+msgid "Failed to set permissions for %s.\n"
+msgstr "設定 %s 的存取權限失敗。\n"
+
+msgid "Removing %s.\n"
+msgstr "正在刪除 %s。\n"
+
+msgid "No such file %s.\n\n"
+msgstr "沒有檔案 %s。\n\n"
+
+msgid "done.\n\n"
+msgstr "完成。\n\n"
+
+msgid "No such file %s.\n"
+msgstr "沒有檔案 %s。\n"
+
+msgid "File %s exists.\n"
+msgstr "檔案 %s 存在。\n"
+
+msgid "File has already been retrieved.\n"
+msgstr "檔案已經下載過。\n"
+
+msgid "done.    \n"
+msgstr "完成。    \n"
+
+msgid "\nREST failed, starting from scratch.\n\n"
+msgstr "\nREST 失敗，從頭開始。\n\n"
+
+msgid ", %s remaining"
+msgstr "，剩餘 %s"
+
+msgid " (unauthoritative)\n"
+msgstr " (不確定)\n"
+
+msgid "Length: "
+msgstr "長度: "
+
+msgid "Will not apply HSTS. The HSTS database must be a regular and non-world-writable file.\nERROR: could not open HSTS store at '%s'. HSTS will be disabled.\n"
+msgstr "不會套用 HSTS。HSTS 資料庫必須是一般檔案，且不能讓所有人寫入。\n錯誤: 無法開啟 HSTS 儲存檔「%s」。HSTS 將停用。\n"
+
+msgid "Cannot write to %s (%s).\n"
+msgstr "無法寫入 %s (%s)。\n"
+
+msgid "Giving up.\n\n"
+msgstr "放棄。\n\n"
+
+msgid "Retrying.\n\n"
+msgstr "重試。\n\n"
+
+msgid "nofollow attribute found in %s. Will not follow any links on this page\n"
+msgstr "在 %s 中找到 nofollow 屬性。不跟隨此頁面的任何連結\n"
+
+msgid "Loading robots.txt; please ignore errors.\n"
+msgstr "正在載入 robots.txt；請忽略錯誤。\n"
+
+msgid "Removing %s since it should be rejected.\n"
+msgstr "刪除 %s，因為它應被捨棄。\n"
+
+msgid "%s: Cannot resolve incomplete link %s.\n"
+msgstr "%s: 無法補全不完整的連結 %s。\n"
+
+msgid "%s: Invalid URL %s: %s\n"
+msgstr "%s: URL %s 無效: %s\n"
+
+msgid "No URLs found in %s.\n"
+msgstr "在 %s 中沒有找到 URL。\n"
+
+msgid "-k or -r can be used together with -O only if outputting to a regular file."
+msgstr "只有輸出到一般檔案時，-k 或 -r 才能與 -O 一起使用。"
+
+msgid "Cannot open cookies file %s: %s\n"
+msgstr "無法開啟 Cookie 檔案 %s: %s\n"
+
+msgid "Error closing %s: %s\n"
+msgstr "關閉 %s 時發生錯誤: %s\n"
+
+msgid "Converted links in %d files in %s seconds.\n"
+msgstr "已轉換 %d 個檔案中的連結，花費 %s 秒。\n"
+
+msgid "Found no broken links.\n\n"
+msgstr "沒有找到失效的連結。\n\n"
+
+msgid "Found %d broken link.\n\n"
+msgid_plural "Found %d broken links.\n\n"
+msgstr[0] "找到 %d 個失效的連結。\n\n"
+
+msgid "FINISHED --%s--\nTotal wall clock time: %s\nDownloaded: %d files, %s in %s (%s)\n"
+msgstr "結束 --%s--\n總共花費: %s\n已下載: %d 個檔案，%s，花費 %s (%s)\n"
+
+msgid "Download quota of %s EXCEEDED!\n"
+msgstr "超出下載配額 %s!\n"
+
+msgid "Continuing in background, pid %d.\n"
+msgstr "在背景繼續，PID %d。\n"
+
+msgid "Output will be written to %s.\n"
+msgstr "輸出將寫入 %s。\n"
+
+msgid "Skipping key with wrong size (%d/32): %s\n"
+msgstr "跳過長度錯誤的金鑰 (%d/32): %s\n"
+
+msgid "ERROR: Cannot open directory %s.\n"
+msgstr "錯誤: 無法開啟目錄 %s。\n"
+
+msgid "Loaded CA certificate '%s'\n"
+msgstr "已載入 CA 憑證「%s」\n"
+
+msgid "ERROR: Failed to open cert %s: (%d).\n"
+msgstr "錯誤: 開啟憑證 %s 失敗: (%d)。\n"
+
+msgid "cannot use the certificate in %s"
+msgstr "%s 中的憑證無法使用"
+
+msgid "cannot use the private key in %s"
+msgstr "%s 中的私密金鑰無法使用"
+
+msgid "the private key in %s has a password"
+msgstr "%s 中的私密金鑰有密碼"
+
+msgid "the private key belongs to another certificate"
+msgstr "私密金鑰屬於另一張憑證"
+
+msgid "ERROR: Failed to load CRL file '%s': (%d)\nDisabling SSL due to encountered errors.\n"
+msgstr "錯誤: 載入 CRL 檔案「%s」失敗: (%d)\n由於發生錯誤，停用 SSL。\n"
+
+msgid "Loaded CRL file '%s'\n"
+msgstr "已載入 CRL 檔案「%s」\n"
+
+msgid "Unable to establish SSL connection.\n"
+msgstr "無法建立 SSL 連線。\n"
+
+msgid "No or insufficient priorities were set."
+msgstr "沒有給優先順序，或優先順序不足。"
+
+msgid "GnuTLS: %s"
+msgstr "GnuTLS: %s"
+
+msgid "--ciphers wants a check that is not supported"
+msgstr "--ciphers 要求一項不支援的檢查"
+
+msgid "The request is invalid."
+msgstr "請求無效。"
+
+msgid "An algorithm that is not enabled was negotiated."
+msgstr "協商出未啟用的演算法。"
+
+msgid "One of the involved algorithms has insufficient security level."
+msgstr "其中一種演算法不夠安全。"
+
+msgid "GnuTLS: A TLS fatal alert has been received.\n"
+msgstr "GnuTLS: 收到嚴重的 TLS 警示。\n"
+
+msgid "received alert [%d]: %s"
+msgstr "收到警示 [%d]: %s"
+
+msgid "A packet with illegal or unsupported version was received."
+msgstr "收到不允許或不支援的版本的封包。"
+
+msgid "An unexpected TLS packet was received."
+msgstr "收到未預期的 TLS 封包。"
+
+msgid "The public key does not match pinned public key!\n"
+msgstr "公開金鑰與固定的金鑰不符!\n"
+
+msgid "WARNING"
+msgstr "警告"
+
+msgid "ERROR"
+msgstr "錯誤"
+
+msgid "%s: The certificate of %s is not trusted.\n"
+msgstr "%s: %s 的憑證不可信任。\n"
+
+msgid "%s: The certificate of %s has been revoked.\n"
+msgstr "%s: %s 的憑證已被撤銷。\n"
+
+msgid "%s: The certificate of %s doesn't have a known issuer.\n"
+msgstr "%s: %s 的憑證簽發者不明。\n"
+
+msgid "%s: The certificate of %s is not yet activated.\n"
+msgstr "%s: %s 的憑證尚未生效。\n"
+
+msgid "The certificate has not yet been activated\n"
+msgstr "憑證尚未生效\n"
+
+msgid "%s: The certificate of %s has expired.\n"
+msgstr "%s: %s 的憑證已過期。\n"
+
+msgid "The certificate has expired\n"
+msgstr "憑證已過期\n"
+
+msgid "The certificate's owner does not match hostname %s\n"
+msgstr "憑證的擁有者與主機名稱 %s 不符\n"
+
+msgid "Close notify"
+msgstr "關閉通知"
+
+msgid "Unexpected message"
+msgstr "未預期的訊息"
+
+msgid "Bad record MAC"
+msgstr "記錄的 MAC 錯誤"
+
+msgid "Decryption failed"
+msgstr "解密失敗"
+
+msgid "Record overflow"
+msgstr "記錄過長"
+
+msgid "Decompression failed"
+msgstr "解壓縮失敗"
+
+msgid "Handshake failed"
+msgstr "交握失敗"
+
+msgid "No certificate (SSL 3.0)"
+msgstr "沒有憑證 (SSL 3.0)"
+
+msgid "Certificate is bad"
+msgstr "憑證有問題"
+
+msgid "Certificate is not supported"
+msgstr "不支援的憑證"
+
+msgid "Certificate was revoked"
+msgstr "憑證已被撤銷"
+
+msgid "Certificate is expired"
+msgstr "憑證已過期"
+
+msgid "Unknown certificate"
+msgstr "不明的憑證"
+
+msgid "Illegal parameter"
+msgstr "不允許的參數"
+
+msgid "CA is unknown"
+msgstr "不明的 CA"
+
+msgid "Access was denied"
+msgstr "存取被拒"
+
+msgid "Decode error"
+msgstr "解碼錯誤"
+
+msgid "Decrypt error"
+msgstr "解密錯誤"
+
+msgid "Export restriction"
+msgstr "出口限制"
+
+msgid "Error in protocol version"
+msgstr "協定版本錯誤"
+
+msgid "Insufficient security"
+msgstr "安全性不足"
+
+msgid "Internal error"
+msgstr "內部錯誤"
+
+msgid "Inappropriate fallback"
+msgstr "不當的版本降級"
+
+msgid "User canceled"
+msgstr "使用者已取消"
+
+msgid "No renegotiation is allowed"
+msgstr "不允許重新協商"
+
+msgid "An extension was expected but was not seen"
+msgstr "缺少應有的擴充"
+
+msgid "An unsupported extension was sent"
+msgstr "送出了不支援的擴充"
+
+msgid "Could not retrieve the specified certificate"
+msgstr "無法取得指定的憑證"
+
+msgid "The server name sent was not recognized"
+msgstr "所送出的伺服器名稱不明"
+
+msgid "The SRP/PSK username is missing or not known"
+msgstr "SRP/PSK 使用者名稱缺少或不明"
+
+msgid "Certificate is required"
+msgstr "需要憑證"
+
+msgid "No supported application protocol could be negotiated"
+msgstr "沒有共同的應用程式協定"
+
+msgid "(unknown)"
+msgstr "(不明)"
+
+msgid "Resolving %s... "
+msgstr "正在解析 %s... "
+
+msgid "failed: %s.\n"
+msgstr "失敗: %s。\n"
+
+msgid "%s: unable to resolve host address %s\n"
+msgstr "%s: 無法解析主機位址 %s\n"
+
+msgid "No IPv4/IPv6 addresses for host"
+msgstr "主機沒有 IPv4/IPv6 位址"
+
+msgid "%s: unable to resolve bind address %s\n"
+msgstr "%s: 無法解析本機位址 %s\n"
+
+msgid "Connecting to %s:%d... "
+msgstr "正在連線到 %s:%d... "
+
+msgid "Connecting to %s|%s|:%d... "
+msgstr "正在連線到 %s|%s|:%d... "
+
+msgid "connected.\n"
+msgstr "已連線。\n"
+
+msgid "no answer yet.\n"
+msgstr "還沒有回應。\n"
+
+msgid "Error parsing proxy URL %s: %s.\n"
+msgstr "無法解析代理 URL %s: %s。\n"
+
+msgid "Error in proxy URL %s: Must be HTTP.\n"
+msgstr "代理 URL %s 有誤: 必須是 HTTP。\n"
+
+msgid "Reusing existing connection to %s:%d.\n"
+msgstr "重複使用到 %s:%d 的連線。\n"
+
+msgid "Proxy tunneling failed: %s"
+msgstr "代理通道失敗: %s"
+
+msgid "Failed writing HTTP request: %s.\n"
+msgstr "寫入 HTTP 請求失敗: %s。\n"
+
+msgid "%s request sent, awaiting response... "
+msgstr "已送出 %s 請求，正在等待回應... "
+
+msgid "No data received.\n"
+msgstr "沒有收到資料。\n"
+
+msgid "Read error (%s) in headers.\n"
+msgstr "讀取標頭時發生錯誤 (%s)。\n"
+
+msgid "Malformed header.\n"
+msgstr "標頭格式錯誤。\n"
+
+msgid "%s ERROR %d: %s.\n"
+msgstr "%s 錯誤 %d: %s。\n"
+
+msgid "Malformed status line"
+msgstr "狀態行格式錯誤"
+
+msgid "%s received.\n"
+msgstr "已收到 %s。\n"
+
+msgid "%s, so the log stays here.\n"
+msgstr "%s，因此記錄留在這裡。\n"
+
+msgid "Redirecting output to %s.\n"
+msgstr "現在輸出寫入 %s。\n"
+
+msgid "Warning: wildcards not supported in HTTP.\n"
+msgstr "警告: HTTP 不支援萬用字元。\n"
+
+msgid "The destination name is too long (%d), reducing to %d\n"
+msgstr "目的地名稱過長 (%d)，縮短為 %d\n"
+
+msgid "%s: %s:%d: unknown token \"%s\"\n"
+msgstr "%s: %s:%d: 不明的單字 \"%s\"\n"
+
+msgid "Usage: %s [OPTION]... [URL]...\n"
+msgstr "用法: %s [選項]... [URL]...\n"
+
+msgid "Try `%s --help' for more options.\n"
+msgstr "其他選項請見「%s --help」。\n"
+
+msgid "%s: %s: Invalid boolean %s; use `on' or `off'.\n"
+msgstr "%s: %s: 值 %s 無效；請用「on」或「off」。\n"
+
+msgid "%s: %s: Negative time period %s\n"
+msgstr "%s: %s: 時間 %s 為負數\n"
+
+msgid "%s: %s: Invalid time period %s\n"
+msgstr "%s: %s: 時間 %s 無效\n"
+
+msgid "%s: %s: Invalid byte value %s\n"
+msgstr "%s: %s: 位元組數 %s 無效\n"
+
+msgid "%s: %s: Invalid number %s.\n"
+msgstr "%s: %s: 數字 %s 無效。\n"
+
+msgid "%s: %s: Invalid value %s.\n"
+msgstr "%s: %s: 值 %s 無效。\n"
+
+msgid "%s: %s: Invalid encoding %s.\n"
+msgstr "%s: %s: 編碼 %s 無效。\n"
+
+msgid "%s: %s: Invalid %s; use `on', `off' or `quiet'.\n"
+msgstr "%s: %s: %s 無效；請用「on」、「off」或「quiet」。\n"
+
+msgid "%s: %s: Invalid header %s.\n"
+msgstr "%s: %s: 標頭 %s 無效。\n"
+
+msgid "Invalid dot style specification %s; leaving unchanged."
+msgstr "點樣式 %s 無效；保持不變。"
+
+msgid "%s: %s: Invalid progress type %s.\n"
+msgstr "%s: %s: 進度類型 %s 無效。\n"
+
+msgid "%s: %s: Invalid restriction %s,\n    use [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii].\n"
+msgstr "%s: %s: 限制 %s 無效，\n    請用 [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii]。\n"
+
+msgid "%s: %s: Invalid WARC header %s.\n"
+msgstr "%s: %s: WARC 標頭 %s 無效。\n"
+
+msgid "%s: Syntax error in %s at line %d.\n"
+msgstr "%s: %s 第 %d 行語法錯誤。\n"
+
+msgid "%s: Unknown command %s in %s at line %d.\n"
+msgstr "%s: 不明的命令 %s，檔案 %s，第 %d 行。\n"
+
+msgid "%s: Error in %s at line %d.\n"
+msgstr "%s: %s 第 %d 行有錯誤。\n"
+
+msgid "Exiting due to error in %s\n"
+msgstr "由於 %s 中的錯誤而離開\n"
+
+msgid "%s: WGETRC points to %s, which couldn't be accessed because of error: %s.\n"
+msgstr "%s: WGETRC 指向 %s，因為以下錯誤而無法存取: %s。\n"
+
+msgid "Can't be verbose and quiet at the same time.\n"
+msgstr "不能同時詳細顯示和不顯示。\n"
+
+msgid "Cannot specify both -k or --convert-file-only and -O if multiple URLs are given, or in combination\nwith -p or -r. See the manual for details.\n\n"
+msgstr "給了多個 URL 時，-k 或 --convert-file-only 不能與 -O 一起使用，\n也不能與 -p 或 -r 一起使用。詳情見手冊。\n\n"
+
+msgid "You cannot specify both --post-data and --post-file.\n"
+msgstr "不能同時使用 --post-data 和 --post-file。\n"
+
+msgid "You cannot use --post-data or --post-file along with --method. --method expects data through --body-data and --body-file options\n"
+msgstr "--post-data 和 --post-file 不能與 --method 一起使用。--method 的資料由 --body-data 或 --body-file 給定\n"
+
+msgid "You must specify a method through --method=HTTPMethod to use with --body-data or --body-file.\n"
+msgstr "使用 --body-data 或 --body-file 時必須用 --method=HTTP方法 給定方法。\n"
+
+msgid "You cannot specify both --body-data and --body-file.\n"
+msgstr "不能同時使用 --body-data 和 --body-file。\n"
+
+msgid "BODY data file %s missing: %s\n"
+msgstr "缺少 BODY 檔案 %s: %s\n"
+
+msgid "%s: illegal option -- `-n%c'\n"
+msgstr "%s: 不允許的選項 --「-n%c」\n"
+
+msgid "use-askpass requires a string or either environment variable WGET_ASKPASS or SSH_ASKPASS to be set.\n"
+msgstr "use-askpass 需要一個值，或環境變數 WGET_ASKPASS 或 SSH_ASKPASS。\n"
+
+msgid "%s: missing URL\n"
+msgstr "%s: 缺少 URL\n"
+
+msgid "Both --no-clobber and --convert-links were specified, only --convert-links will be used."
+msgstr "同時給了 --no-clobber 和 --convert-links，只有 --convert-links 生效。"
+
+msgid "Both --no-clobber and --convert-file-only were specified, only --convert-file-only will be used."
+msgstr "同時給了 --no-clobber 和 --convert-file-only，只有 --convert-file-only 生效。"
+
+msgid "Can't timestamp and not clobber old files at the same time.\n"
+msgstr "不能同時比較時間和保留舊檔案。\n"
+
+msgid "Cannot specify both --inet4-only and --inet6-only.\n"
+msgstr "不能同時使用 --inet4-only 和 --inet6-only。\n"
+
+msgid "WARC output does not work with --no-clobber, --no-clobber will be disabled."
+msgstr "WARC 輸出不能與 --no-clobber 一起使用，停用 --no-clobber。"
+
+msgid "WARC output does not work with timestamping, timestamping will be disabled."
+msgstr "WARC 輸出不能與時間比較一起使用，停用時間比較。"
+
+msgid "WARC output does not work with --spider.\n"
+msgstr "WARC 輸出不能與 --spider 一起使用。\n"
+
+msgid "WARC output does not work with --continue or --start-pos, they will be disabled."
+msgstr "WARC 輸出不能與 --continue 或 --start-pos 一起使用，停用它們。"
+
+msgid "Cannot specify both --ask-password and --password.\n"
+msgstr "不能同時使用 --ask-password 和 --password。\n"
+
+msgid "WARNING: No username set with --ask-password. This is usually not what you want."
+msgstr "警告: 使用了 --ask-password 而沒有使用者名稱。通常不是想要的。"
+
+msgid "%s: Invalid --execute command %s\n"
+msgstr "%s: --execute 命令 %s 無效\n"
+
+msgid "WARNING: combining -O with -r or -p will mean that all downloaded content\nwill be placed in the single file you specified.\n\n"
+msgstr "警告: -O 與 -r 或 -p 一起使用時，下載的所有內容\n都會放進給定的那一個檔案。\n\n"
+
+msgid "WARNING: timestamping does nothing in combination with -O. See the manual\nfor details.\n\n"
+msgstr "警告: 時間比較與 -O 一起使用時不起作用。詳情\n見手冊。\n\n"
+
+msgid "Invalid regular expression %s, %s\n"
+msgstr "正規表示式 %s 無效，%s\n"
+
+msgid "Specifying both --start-pos and --continue is not recommended; --continue will be disabled.\n"
+msgstr "不建議把 --start-pos 與 --continue 一起使用；停用 --continue。\n"
+
+msgid "Retrieve files over HTTP, HTTPS, FTP, or FTPS."
+msgstr "透過 HTTP、HTTPS、FTP 或 FTPS 下載檔案。"
+
+msgid "Starting and messages:"
+msgstr "啟動和訊息:"
+
+msgid "go on without the terminal"
+msgstr "不用終端機繼續執行"
+
+msgid "take LINE as one of a settings file"
+msgstr "把「行」當作設定檔中的一行"
+
+msgid "read FILE in place of ~/.wgetrc"
+msgstr "讀取「檔案」而不是 ~/.wgetrc"
+
+msgid "read no settings file"
+msgstr "不讀取設定檔"
+
+msgid "write messages to FILE"
+msgstr "把訊息寫入「檔案」"
+
+msgid "add them to the end of FILE"
+msgstr "把訊息加到「檔案」末尾"
+
+msgid "also write requests, replies, and decisions"
+msgstr "還寫出請求、回應和判斷"
+
+msgid "silence progress and diagnostics"
+msgstr "不顯示進度和訊息"
+
+msgid "write all messages, as without -q and -nv"
+msgstr "像沒有 -q 和 -nv 時那樣寫出所有訊息"
+
+msgid "print one line for each file"
+msgstr "每個檔案顯示一行"
+
+msgid "show dots or a bar (dot:mega, bar:force)"
+msgstr "顯示點或進度列 (dot:mega, bar:force)"
+
+msgid "show the progress even with -q or -nv"
+msgstr "使用 -q 或 -nv 時也顯示進度"
+
+msgid "give speeds in bits"
+msgstr "以位元表示速度"
+
+msgid "read one URL per line (- for stdin)"
+msgstr "每行讀取一個 URL (- 是標準輸入)"
+
+msgid "read the input file as HTML"
+msgstr "把輸入檔當作 HTML 讀取"
+
+msgid "start the links of the input file from URL"
+msgstr "輸入檔中的連結以 URL 為起點"
+
+msgid "print the version, or this text"
+msgstr "顯示版本或本文"
+
+msgid "Files:"
+msgstr "檔案:"
+
+msgid "combine downloads in FILE (- for stdout)"
+msgstr "把下載的內容合併到「檔案」(- 是標準輸出)"
+
+msgid "save files below DIR"
+msgstr "把檔案儲存在「DIR」下"
+
+msgid "resume a partial file"
+msgstr "繼續下載不完整的檔案"
+
+msgid "leave out the first SIZE bytes"
+msgstr "略去開頭的「大小」個位元組"
+
+msgid "skip files that exist"
+msgstr "跳過既有的檔案"
+
+msgid "rotate N copies of a file that exists"
+msgstr "為既有的檔案保留 N 個副本"
+
+msgid "remove a file before writing it again"
+msgstr "重新寫入之前先刪除檔案"
+
+msgid "skip unchanged files"
+msgstr "跳過沒有變更的檔案"
+
+msgid "compare times by a request of their own"
+msgstr "用另外的請求比較時間"
+
+msgid "leave new files with the current time"
+msgstr "讓新檔案保持目前時間"
+
+msgid "make no directories"
+msgstr "不建立目錄"
+
+msgid "make them without -r too"
+msgstr "沒有 -r 時也建立"
+
+msgid "make none for the host"
+msgstr "不為主機建立目錄"
+
+msgid "leave out the first N of the others"
+msgstr "略去其餘部分的前 N 個"
+
+msgid "start them with the name of the protocol"
+msgstr "以協定名稱開頭"
+
+msgid "call the page of a directory NAME"
+msgstr "把目錄頁面命名為「名稱」"
+
+msgid "end names of pages in .html or .css"
+msgstr "頁面名稱以 .html 或 .css 結尾"
+
+msgid "limit names to unix, vms, windows, ascii, lowercase, uppercase, or nocontrol"
+msgstr "限制名稱: unix、vms、windows、ascii、lowercase、uppercase 或 nocontrol"
+
+msgid "take the file name that the server gives"
+msgstr "採用伺服器給的檔名"
+
+msgid "take the file name that a redirect ends at"
+msgstr "採用重新導向最後到達的檔名"
+
+msgid "read arguments and name files in this encoding"
+msgstr "用此編碼讀取引數和命名檔案"
+
+msgid "read links of servers in this encoding"
+msgstr "用此編碼讀取伺服器的連結"
+
+msgid "leave names and links outside ASCII alone"
+msgstr "不改動 ASCII 以外的名稱和連結"
+
+msgid "note the URL in the attributes of the file"
+msgstr "把 URL 寫入檔案的屬性"
+
+msgid "Connections:"
+msgstr "連線:"
+
+msgid "try each file N times (0 or inf for no limit)"
+msgstr "每個檔案嘗試 N 次 (0 或 inf: 無限制)"
+
+msgid "wait up to TIME before another try"
+msgstr "重試之前最多等待「時間」"
+
+msgid "try again after those errors too"
+msgstr "發生這些錯誤之後也重試"
+
+msgid "try again after these HTTP statuses"
+msgstr "出現這些 HTTP 狀態之後重試"
+
+msgid "limit each connection and each read to TIME"
+msgstr "每次連線和讀取都以「時間」為限"
+
+msgid "limit one of them"
+msgstr "限制其中一項"
+
+msgid "pause between files (--random-wait varies it)"
+msgstr "在檔案之間等待 (--random-wait 會改變它)"
+
+msgid "receive at most SIZE bytes a second"
+msgstr "每秒最多接收「大小」個位元組"
+
+msgid "stop -r and -i once SIZE bytes have arrived"
+msgstr "收到「大小」個位元組後停止 -r 和 -i"
+
+msgid "connect only to IPv4 addresses"
+msgstr "只連線到 IPv4 位址"
+
+msgid "connect only to IPv6 addresses"
+msgstr "只連線到 IPv6 位址"
+
+msgid "try addresses of KIND first (IPv4, IPv6, or none)"
+msgstr "先嘗試的位址「類型」(IPv4、IPv6 或 none)"
+
+msgid "connect from this address of the machine"
+msgstr "從本機的這個位址連線"
+
+msgid "look a name up again for each connection"
+msgstr "每次連線都重新查詢名稱"
+
+msgid "ignore the proxies of the environment"
+msgstr "不用環境變數中的代理"
+
+msgid "log in to the proxy"
+msgstr "登入代理"
+
+msgid "log in to HTTP and FTP servers as NAME"
+msgstr "以「名稱」登入 HTTP 和 FTP 伺服器"
+
+msgid "log in with WORD"
+msgstr "用「密碼」登入"
+
+msgid "ask for the password"
+msgstr "詢問密碼"
+
+msgid "let PROGRAM ask for the name and the password"
+msgstr "讓「程式」詢問使用者名稱和密碼"
+
+msgid "leave ~/.netrc alone"
+msgstr "不用 ~/.netrc"
+
+msgid "HTTP:"
+msgstr "HTTP:"
+
+msgid "use NAME instead of --user for HTTP"
+msgstr "HTTP 使用「名稱」而不是 --user"
+
+msgid "use WORD instead of --password for HTTP"
+msgstr "HTTP 使用「密碼」而不是 --password"
+
+msgid "send the login before the server asks"
+msgstr "在伺服器要求之前送出登入資訊"
+
+msgid "send TEXT as a field of each HTTP request"
+msgstr "把「文字」當作每個 HTTP 請求的標頭送出"
+
+msgid "identify as NAME (--referer=URL names a page)"
+msgstr "自稱為「名稱」(--referer=URL 指明頁面)"
+
+msgid "ask caches for a new copy"
+msgstr "要求快取提供新的副本"
+
+msgid "accept gzip (auto, gzip, or none)"
+msgstr "接受 gzip (auto、gzip 或 none)"
+
+msgid "follow at most N redirects"
+msgstr "最多跟隨 N 次重新導向"
+
+msgid "open a connection for each request"
+msgstr "為每個請求開啟一個連線"
+
+msgid "read each file to the end of its connection"
+msgstr "把每個檔案讀到連線結束"
+
+msgid "show server replies"
+msgstr "顯示伺服器的回應"
+
+msgid "save the header of the reply before the file"
+msgstr "把回應的標頭儲存在檔案之前"
+
+msgid "save what comes with an error status"
+msgstr "也儲存帶有錯誤狀態的內容"
+
+msgid "neither send nor take cookies"
+msgstr "不送出也不接受 Cookie"
+
+msgid "start with the cookies in FILE"
+msgstr "以「檔案」中的 Cookie 開始"
+
+msgid "write the cookies to FILE at the end"
+msgstr "結束時把 Cookie 寫入「檔案」"
+
+msgid "write those of the session too"
+msgstr "也寫入工作階段 Cookie"
+
+msgid "send DATA with POST to each HTTP URL"
+msgstr "用 POST 把「資料」送到每個 HTTP URL"
+
+msgid "send the contents of FILE with POST instead"
+msgstr "改用 POST 送出「檔案」的內容"
+
+msgid "send VERB, with --body-data or --body-file"
+msgstr "送出「方法」，配合 --body-data 或 --body-file"
+
+msgid "check availability without saving files"
+msgstr "檢查是否可用而不儲存檔案"
+
+msgid "HTTPS:"
+msgstr "HTTPS:"
+
+msgid "take only this version of TLS (TLSv1_3, or auto)"
+msgstr "只用這個 TLS 版本 (TLSv1_3 或 auto)"
+
+msgid "follow only links with HTTPS"
+msgstr "只跟隨 HTTPS 連結"
+
+msgid "disable TLS identity checks (unsafe)"
+msgstr "停用 TLS 身分驗證 (不安全)"
+
+msgid "trust the authorities in FILE"
+msgstr "信任「檔案」中的憑證授權單位"
+
+msgid "trust the authorities in the files of DIR"
+msgstr "信任「DIR」內檔案中的憑證授權單位"
+
+msgid "refuse the certificates that a list in FILE has"
+msgstr "拒絕「檔案」清單中的憑證"
+
+msgid "show the server the certificate in FILE"
+msgstr "向伺服器出示「檔案」中的憑證"
+
+msgid "prove it with the key in FILE"
+msgstr "用「檔案」中的金鑰證明它"
+
+msgid "PEM or DER"
+msgstr "PEM 或 DER"
+
+msgid "accept only a server with this key, a file or sha256//HASH"
+msgstr "只接受有此金鑰的伺服器，檔案或 sha256//雜湊"
+
+msgid "take only the ciphers of this GnuTLS string"
+msgstr "只用此 GnuTLS 字串中的加密方式"
+
+msgid "forget which hosts ask for HTTPS"
+msgstr "忘記哪些主機要求 HTTPS"
+
+msgid "keep them in FILE, not ~/.wget-hsts"
+msgstr "把它們存在「檔案」而不是 ~/.wget-hsts"
+
+msgid "FTP:"
+msgstr "FTP:"
+
+msgid "use NAME instead of --user for FTP"
+msgstr "FTP 使用「名稱」而不是 --user"
+
+msgid "use WORD instead of --password for FTP"
+msgstr "FTP 使用「密碼」而不是 --password"
+
+msgid "let the server open the data connection"
+msgstr "讓伺服器開啟資料連線"
+
+msgid "take * and ? in a file name as they are"
+msgstr "把檔名中的 * 和 ? 當作一般字元"
+
+msgid "keep the listings of directories"
+msgstr "保留目錄清單"
+
+msgid "give files the permissions that they have there"
+msgstr "為檔案設定伺服器上的存取權限"
+
+msgid "get the files that links lead to"
+msgstr "下載連結所指向的檔案"
+
+msgid "begin with TLS for an ftps URL (port 990)"
+msgstr "對 ftps URL 以 TLS 開始 (連接埠 990)"
+
+msgid "start a new TLS session for each data connection"
+msgstr "為每個資料連線開始新的 TLS 工作階段"
+
+msgid "have TLS for the commands only"
+msgstr "只對命令使用 TLS"
+
+msgid "go on without TLS if the server has none (unsafe)"
+msgstr "伺服器沒有 TLS 時不用它繼續 (不安全)"
+
+msgid "Archives:"
+msgstr "封存檔:"
+
+msgid "also write what came and went to NAME.warc.gz"
+msgstr "把收送的全部內容也寫入 名稱.warc.gz"
+
+msgid "add TEXT to the record that describes it"
+msgstr "把「文字」加入說明記錄"
+
+msgid "begin another file after SIZE bytes"
+msgstr "在「大小」個位元組後開始新檔案"
+
+msgid "write an index to NAME.cdx"
+msgstr "把索引寫入 名稱.cdx"
+
+msgid "store nothing again that the index FILE has"
+msgstr "不再儲存「檔案」索引中已有的內容"
+
+msgid "write NAME.warc without gzip"
+msgstr "不用 gzip 寫入 名稱.warc"
+
+msgid "leave out the digests, or the messages"
+msgstr "略去雜湊或訊息"
+
+msgid "keep what arrives in DIR until it is complete"
+msgstr "把收到的內容放在「DIR」中直到完整"
+
+msgid "Recursive downloads:"
+msgstr "遞迴下載:"
+
+msgid "follow links to depth five"
+msgstr "跟隨連結最多五層"
+
+msgid "follow links to DEPTH (0 or inf for no limit)"
+msgstr "跟隨連結到「深度」(0 或 inf: 無限制)"
+
+msgid "fetch the images and style sheets of a page"
+msgstr "下載頁面的圖片和樣式表"
+
+msgid "recurse without a depth limit and timestamp files"
+msgstr "不限深度，並比較時間"
+
+msgid "remove each file once it is read"
+msgstr "讀取後刪除每個檔案"
+
+msgid "make saved pages link to saved files"
+msgstr "讓儲存的頁面指向儲存的檔案"
+
+msgid "change only the name in a link"
+msgstr "只變更連結中的名稱"
+
+msgid "keep converted files as FILE.orig"
+msgstr "把轉換過的檔案保留為 檔案.orig"
+
+msgid "save only files with these suffixes or patterns"
+msgstr "只儲存有這些字尾或樣式的檔案"
+
+msgid "save none with these"
+msgstr "不儲存符合這些的檔案"
+
+msgid "take only, or never, URLs that match"
+msgstr "只取或不取相符的 URL"
+
+msgid "posix or pcre"
+msgstr "posix 或 pcre"
+
+msgid "follow links only into these directories"
+msgstr "只跟隨到這些目錄的連結"
+
+msgid "follow none into these"
+msgstr "不跟隨到這些目錄的連結"
+
+msgid "follow links only to these domains"
+msgstr "只跟隨到這些網域的連結"
+
+msgid "follow none to these"
+msgstr "不跟隨到這些網域的連結"
+
+msgid "follow links to other hosts"
+msgstr "跟隨到其他主機的連結"
+
+msgid "follow relative links only"
+msgstr "只跟隨相對連結"
+
+msgid "stay under the starting directory"
+msgstr "留在起始目錄之下"
+
+msgid "follow links to FTP servers"
+msgstr "跟隨到 FTP 伺服器的連結"
+
+msgid "take only, or never, links of these elements"
+msgstr "只取或不取這些元素的連結"
+
+msgid "compare names without their case"
+msgstr "名稱不分大小寫"
+
+msgid "end a comment of HTML as SGML does"
+msgstr "像 SGML 那樣結束 HTML 註解"
+
+msgid "write why links were left out to FILE"
+msgstr "把跳過連結的原因寫入「檔案」"
+
+msgid "[ skipping %sK ]"
+msgstr "[ 跳過 %sK ]"
+
+msgid "    in "
+msgstr "    花費 "
+
+msgid "    eta %s"
+msgstr "    剩餘 %s"
+
+msgid "not enough memory to follow more links"
+msgstr "記憶體不足，無法跟隨更多連結"
+
+msgid "A symbolic link has this name, and only --unlink replaces it"
+msgstr "此名稱是符號連結，只有 --unlink 會取代它"
+
+msgid "the file changed between two tries"
+msgstr "檔案在兩次嘗試之間變更了"
+
+msgid "Not a regular file"
+msgstr "不是一般檔案"
+
+msgid "The file has other names too, and only --unlink replaces it"
+msgstr "檔案還有其他名稱，只有 --unlink 會取代它"
+
+msgid "local file changed"
+msgstr "本機檔案已變更"
+
+msgid "This run writes a file of its own there"
+msgstr "本次執行正在把自己的檔案寫到那裡"
+
+msgid "Skipping symlink %s.\n"
+msgstr "跳過符號連結 %s。\n"
+
+msgid "%s: no link takes the place of a file that this run writes\n\n"
+msgstr "%s: 連結不會取代本次執行正在寫入的檔案\n\n"
+
+msgid "Already have correct symlink %s -> %s\n\n"
+msgstr "正確的符號連結 %s -> %s 已存在\n\n"
+
+msgid "Creating symlink %s -> %s\n"
+msgstr "建立符號連結 %s -> %s\n"
+
+msgid "This run writes to a file with the name of a backup"
+msgstr "本次執行正在寫入一個名稱為備份名稱的檔案"
+
+msgid "partial file changed during transfer"
+msgstr "不完整的檔案在傳輸期間變更了"
+
+msgid "Could not read CDX file %s for deduplication.\n"
+msgstr "無法讀取用於尋找重複項目的 CDX 檔案 %s。\n"
+
+msgid "CDX file does not list original urls. (Missing column 'a'.)\n"
+msgstr "CDX 檔案沒有列出原始 URL。(缺少「a」欄。)\n"
+
+msgid "CDX file does not list checksums. (Missing column 'k'.)\n"
+msgstr "CDX 檔案沒有列出總和檢查碼。(缺少「k」欄。)\n"
+
+msgid "CDX file does not list record ids. (Missing column 'u'.)\n"
+msgstr "CDX 檔案沒有列出記錄 ID。(缺少「u」欄。)\n"
+
+msgid "Loaded %d record from CDX.\n\n"
+msgid_plural "Loaded %d records from CDX.\n\n"
+msgstr[0] "從 CDX 讀取了 %d 筆記錄。\n\n"
+
+msgid "Digests are disabled; WARC deduplication will not find duplicate records.\n"
+msgstr "雜湊已停用；不會找出重複的 WARC 記錄。\n"
+
+msgid "Could not open temporary WARC file: %s.\n"
+msgstr "開啟暫存 WARC 檔案失敗: %s。\n"
+
+msgid "Could not open WARC file.\n"
+msgstr "開啟 WARC 檔案失敗。\n"
+
+msgid "Could not open CDX file for output.\n"
+msgstr "開啟 CDX 檔案寫入失敗。\n"
+
+msgid "Opening WARC file %s.\n\n"
+msgstr "正在開啟 WARC 檔案 %s。\n\n"
+
+msgid "Error opening WARC file %s.\n"
+msgstr "開啟 WARC 檔案 %s 時發生錯誤。\n"
+
+msgid "Found exact match in CDX file. Saving revisit record to WARC.\n"
+msgstr "在 CDX 檔案中找到完全相符的項目。在 WARC 中儲存參照。\n"
+
+msgid "Prepended http:// to '%s'"
+msgstr "已在「%s」前加上 http://"
+
+msgid "Unsupported scheme"
+msgstr "不支援的協定類型"
+
+msgid "Scheme missing"
+msgstr "缺少協定類型"
+
+msgid "Unterminated IPv6 numeric address"
+msgstr "IPv6 數字位址未結束"
+
+msgid "Invalid IPv6 numeric address"
+msgstr "IPv6 數字位址無效"
+
+msgid "Invalid host name"
+msgstr "主機名稱無效"
+
+msgid "Bad port number"
+msgstr "連接埠號碼錯誤"
+
+msgid "Cookie coming from %s attempted to set domain to %s\n"
+msgstr "來自 %s 的 Cookie 試圖把網域設為 %s\n"
+
+msgid "Authentication selected: %s\n"
+msgstr "所選的身分驗證: %s\n"
+
+msgid "the server refused the login"
+msgstr "伺服器拒絕登入"
+
+msgid "Unknown authentication scheme.\n"
+msgstr "不明的身分驗證方式。\n"
+
+msgid "Username/Password Authentication Failed.\n"
+msgstr "使用者名稱和密碼驗證失敗。\n"
+
+msgid "File %s already there; not retrieving.\n\n"
+msgstr "檔案 %s 已存在；不下載。\n\n"
+
+msgid "URL transformed to HTTPS due to an HSTS policy\n"
+msgstr "依 HSTS 規則把 URL 改為 HTTPS\n"
+
+msgid "Spider mode enabled. Check if remote file exists.\n"
+msgstr "蜘蛛模式。檢查遠端檔案是否存在。\n"
+
+msgid "File %s not modified on server. Omitting download.\n\n"
+msgstr "伺服器上的檔案 %s 沒有變更。不下載。\n\n"
+
+msgid "Location: %s%s\n"
+msgstr "位置: %s%s\n"
+
+msgid "unspecified"
+msgstr "未指定"
+
+msgid " [following]"
+msgstr " [跟隨]"
+
+msgid "ERROR: Redirection (%d) without location.\n"
+msgstr "錯誤: 重新導向 (%d) 沒有位置。\n"
+
+msgid "%d redirections exceeded.\n"
+msgstr "超出 %d 次重新導向。\n"
+
+msgid "Remote file does not exist -- broken link!!!\n"
+msgstr "遠端檔案不存在 -- 連結失效!!!\n"
+
+msgid "(no description)"
+msgstr "(沒有說明)"
+
+msgid "Remote file exists and could contain links to other resources -- retrieving.\n\n"
+msgstr "遠端檔案存在，可能含有指向其他資源的連結 -- 下載。\n\n"
+
+msgid "Remote file exists but does not contain any link -- not retrieving.\n\n"
+msgstr "遠端檔案存在，但不含連結 -- 不下載。\n\n"
+
+msgid "Remote file exists and could contain further links,\nbut recursion is disabled -- not retrieving.\n\n"
+msgstr "遠端檔案存在，可能含有更多連結，\n但遞迴已停用 -- 不下載。\n\n"
+
+msgid "Remote file exists.\n\n"
+msgstr "遠端檔案存在。\n\n"
+
+msgid "Last-modified header missing -- time-stamps turned off.\n"
+msgstr "缺少 Last-Modified 標頭 -- 停用時間記錄。\n"
+
+msgid "Remote file is newer, retrieving.\n\n"
+msgstr "遠端檔案較新，下載。\n\n"
+
+msgid "Server file no newer than local file %s -- not retrieving.\n\n"
+msgstr "伺服器上的檔案不比本機檔案 %s 新 -- 不下載。\n\n"
+
+msgid "\n    The file is already fully retrieved; nothing to do.\n\n"
+msgstr "\n    檔案已經完整；沒有事要做。\n\n"
+
+msgid "ignored"
+msgstr "已忽略"
+
+msgid "invalid partial content length"
+msgstr "部分內容的長度無效"
+
+msgid "Server ignored If-Modified-Since header for file %s.\nYou might want to add --no-if-modified-since option.\n\n"
+msgstr "伺服器忽略了檔案 %s 的 If-Modified-Since 標頭。\n選項 --no-if-modified-since 也許有用。\n\n"
+
+msgid "Last-modified header invalid -- time-stamp ignored.\n"
+msgstr "Last-Modified 標頭無效 -- 忽略時間記錄。\n"
+
+msgid "Saving to: %s\n"
+msgstr "儲存到: %s\n"
+
+msgid "%s (%s) - Connection closed at byte %s. "
+msgstr "%s (%s) - 在第 %s 位元組處連線關閉。 "
+
+msgid "%s (%s) - Read error at byte %s/%s (%s). "
+msgstr "%s (%s) - 在第 %s/%s 位元組處讀取錯誤 (%s)。 "
+
+msgid "%s (%s) - Read error at byte %s (%s)."
+msgstr "%s (%s) - 在第 %s 位元組處讀取錯誤 (%s)。"
+
+msgid "%s (%s) - The server sent only a part, up to byte %d/%s. "
+msgstr "%s (%s) - 伺服器只送出一部分，到第 %d/%s 位元組。 "
+
+msgid "%s (%s) - written to stdout %s[%s/%s]\n\n"
+msgstr "%s (%s) - 已寫入標準輸出 %s[%s/%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s/%s]\n\n"
+msgstr "%s (%s) - 已儲存 %s [%s/%s]\n\n"
+
+msgid "cannot read links back from a combined output file"
+msgstr "無法從合併的輸出檔中重新讀取連結"
+
+msgid "the part is longer than the server said"
+msgstr "該部分比伺服器所說的長"
+
+msgid "LINE"
+msgstr "行"
+
+msgid "SIZE"
+msgstr "大小"
+
+msgid "TIME"
+msgstr "時間"
+
+msgid "KIND"
+msgstr "類型"
+
+msgid "ADDRESS"
+msgstr "位址"
+
+msgid "WORD"
+msgstr "密碼"
+
+msgid "DATA"
+msgstr "資料"
+
+msgid "VERB"
+msgstr "方法"
+
+msgid "KEY"
+msgstr "金鑰"
+
+msgid "STRING"
+msgstr "字串"
+
+msgid "DEPTH"
+msgstr "深度"

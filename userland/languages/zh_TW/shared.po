@@ -1,0 +1,320 @@
+# Traditional Chinese messages of Wonderland: what all commands have in common, and the C library.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: zh_TW\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "write error"
+msgstr "寫入錯誤"
+
+msgid "Try '%s --help' for more information."
+msgstr "詳情請見「%s --help」。"
+
+msgid "invalid argument %s for %s"
+msgstr "引數 %s 對 %s 無效"
+
+msgid "ambiguous argument %s for %s"
+msgstr "引數 %s 對 %s 有歧義"
+
+msgid "Valid arguments are:"
+msgstr "可用的引數:"
+
+msgid "`"
+msgstr "「"
+
+msgid "'"
+msgstr "」"
+
+msgid "Operation not permitted"
+msgstr "不允許的操作"
+
+msgid "No such file or directory"
+msgstr "沒有該檔案或目錄"
+
+msgid "No such process"
+msgstr "沒有該行程"
+
+msgid "Interrupted system call"
+msgstr "系統呼叫被中斷"
+
+msgid "Input/output error"
+msgstr "輸入/輸出錯誤"
+
+msgid "No such device or address"
+msgstr "沒有該裝置或位址"
+
+msgid "Argument list too long"
+msgstr "引數列過長"
+
+msgid "Exec format error"
+msgstr "可執行檔格式錯誤"
+
+msgid "Bad file descriptor"
+msgstr "檔案描述子不正確"
+
+msgid "No child processes"
+msgstr "沒有子行程"
+
+msgid "Resource temporarily unavailable"
+msgstr "資源暫時無法使用"
+
+msgid "Cannot allocate memory"
+msgstr "無法配置記憶體"
+
+msgid "Permission denied"
+msgstr "權限不足"
+
+msgid "Bad address"
+msgstr "位址不正確"
+
+msgid "Block device required"
+msgstr "需要區塊裝置"
+
+msgid "Device or resource busy"
+msgstr "裝置或資源使用中"
+
+msgid "File exists"
+msgstr "檔案已存在"
+
+msgid "Invalid cross-device link"
+msgstr "跨裝置的連結無效"
+
+msgid "No such device"
+msgstr "沒有該裝置"
+
+msgid "Not a directory"
+msgstr "不是目錄"
+
+msgid "Is a directory"
+msgstr "是目錄"
+
+msgid "Invalid argument"
+msgstr "引數無效"
+
+msgid "Too many open files in system"
+msgstr "系統開啟的檔案過多"
+
+msgid "Too many open files"
+msgstr "開啟的檔案過多"
+
+msgid "Inappropriate ioctl for device"
+msgstr "ioctl 不適用於該裝置"
+
+msgid "Text file busy"
+msgstr "程式檔使用中"
+
+msgid "File too large"
+msgstr "檔案過大"
+
+msgid "No space left on device"
+msgstr "裝置上沒有空間"
+
+msgid "Illegal seek"
+msgstr "無法在檔案中移動位置"
+
+msgid "Read-only file system"
+msgstr "檔案系統唯讀"
+
+msgid "Too many links"
+msgstr "連結過多"
+
+msgid "Broken pipe"
+msgstr "管線沒有讀取端"
+
+msgid "Numerical argument out of domain"
+msgstr "數值引數超出定義域"
+
+msgid "Numerical result out of range"
+msgstr "數值結果超出範圍"
+
+msgid "Resource deadlock avoided"
+msgstr "已避免資源死結"
+
+msgid "File name too long"
+msgstr "檔名過長"
+
+msgid "No locks available"
+msgstr "沒有可用的鎖"
+
+msgid "Function not implemented"
+msgstr "沒有該功能"
+
+msgid "Directory not empty"
+msgstr "目錄不是空的"
+
+msgid "Too many levels of symbolic links"
+msgstr "符號連結層數過多"
+
+msgid "Device not a stream"
+msgstr "裝置不是串流"
+
+msgid "Protocol error"
+msgstr "協定錯誤"
+
+msgid "Value too large for defined data type"
+msgstr "值對該資料型態過大"
+
+msgid "Invalid or incomplete multibyte or wide character"
+msgstr "多位元組字元無效或不完整"
+
+msgid "Too many users"
+msgstr "使用者過多"
+
+msgid "Socket operation on non-socket"
+msgstr "對非通訊端進行通訊端操作"
+
+msgid "Message too long"
+msgstr "訊息過長"
+
+msgid "Protocol not available"
+msgstr "協定無法使用"
+
+msgid "Protocol not supported"
+msgstr "不支援的協定"
+
+msgid "Socket type not supported"
+msgstr "不支援的通訊端類型"
+
+msgid "Operation not supported"
+msgstr "不支援的操作"
+
+msgid "Protocol family not supported"
+msgstr "不支援的協定家族"
+
+msgid "Address family not supported by protocol"
+msgstr "協定不支援該位址家族"
+
+msgid "Address already in use"
+msgstr "位址已使用中"
+
+msgid "Cannot assign requested address"
+msgstr "無法指派所要求的位址"
+
+msgid "Network is down"
+msgstr "網路已關閉"
+
+msgid "Network is unreachable"
+msgstr "無法連到網路"
+
+msgid "Network dropped connection on reset"
+msgstr "網路重設時中斷了連線"
+
+msgid "Connection reset by peer"
+msgstr "連線被對方重設"
+
+msgid "No buffer space available"
+msgstr "沒有可用的緩衝區"
+
+msgid "Transport endpoint is already connected"
+msgstr "通訊端已連線"
+
+msgid "Transport endpoint is not connected"
+msgstr "通訊端未連線"
+
+msgid "Connection timed out"
+msgstr "連線逾時"
+
+msgid "Connection refused"
+msgstr "連線被拒"
+
+msgid "Host is down"
+msgstr "主機已關閉"
+
+msgid "No route to host"
+msgstr "沒有到主機的路由"
+
+msgid "Operation already in progress"
+msgstr "操作已在進行"
+
+msgid "Operation now in progress"
+msgstr "操作進行中"
+
+msgid "Stale file handle"
+msgstr "檔案代號已過時"
+
+msgid "Disk quota exceeded"
+msgstr "超出磁碟配額"
+
+msgid "No medium found"
+msgstr "找不到媒體"
+
+msgid "Wrong medium type"
+msgstr "媒體類型錯誤"
+
+msgid "Operation canceled"
+msgstr "操作已取消"
+
+msgid "Hangup"
+msgstr "線路掛斷"
+
+msgid "Interrupt"
+msgstr "中斷"
+
+msgid "Quit"
+msgstr "離開"
+
+msgid "Illegal instruction"
+msgstr "不合法的指令"
+
+msgid "Trace/breakpoint trap"
+msgstr "中斷點"
+
+msgid "Aborted"
+msgstr "已中止"
+
+msgid "Bus error"
+msgstr "匯流排錯誤"
+
+msgid "Floating point exception"
+msgstr "浮點數錯誤"
+
+msgid "Killed"
+msgstr "已強制結束"
+
+msgid "Segmentation fault"
+msgstr "記憶體區段錯誤"
+
+msgid "Alarm clock"
+msgstr "鬧鐘"
+
+msgid "Terminated"
+msgstr "已終止"
+
+msgid "User defined signal 1"
+msgstr "使用者信號 1"
+
+msgid "User defined signal 2"
+msgstr "使用者信號 2"
+
+msgid "Stack fault"
+msgstr "堆疊錯誤"
+
+msgid "CPU time limit exceeded"
+msgstr "超出 CPU 時間"
+
+msgid "File size limit exceeded"
+msgstr "超出檔案大小"
+
+msgid "Virtual timer expired"
+msgstr "虛擬計時器到期"
+
+msgid "Profiling timer expired"
+msgstr "分析計時器到期"
+
+msgid "I/O possible"
+msgstr "可以輸入/輸出"
+
+msgid "Power failure"
+msgstr "電源故障"
+
+msgid "Bad system call"
+msgstr "錯誤的系統呼叫"
+
+msgid "Unknown signal"
+msgstr "不明信號"
+
+msgid "POLL"
+msgstr "POLL"

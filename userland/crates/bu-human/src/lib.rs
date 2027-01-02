@@ -1,6 +1,7 @@
 //! Display units for file utilities. Callers supply the environment and apply
 //! explicit options last.
 #![forbid(unsafe_code)]
+use bu_messages::{raw, tr, Message};
 use bu_nls::{numbers, Numbers};
 use std::ffi::OsStr;
 
@@ -113,9 +114,10 @@ pub fn parse(spec: &str) -> Option<BlockSize> {
 
 /// Parse the size that `option` was given. The error is the whole message.
 /// GNU has no blocks of 512 bytes (b), R, or Q here, and no size of 2^64 or more.
-pub fn size(option: &str, value: &OsStr) -> Result<Units, String> {
+pub fn size(option: &'static str, value: &OsStr) -> Result<Units, Message> {
     let text = value.to_str().unwrap_or("?");
-    let shown = value.to_string_lossy();
+    // The originals write the value of this option as it is.
+    let shown = raw(&*value.to_string_lossy());
     let count = text.trim_start_matches(['\'', ' ', '+']);
     let hexadecimal = count.strip_prefix("0x").or(count.strip_prefix("0X"));
     // A number that starts with 0 is octal or, after 0x, hexadecimal.
@@ -132,7 +134,7 @@ pub fn size(option: &str, value: &OsStr) -> Result<Units, String> {
         |units: &Units| matches!(units.size, BlockSize::Fixed(n, _) if n.get() > u64::MAX.into());
     match parsed {
         Some(size) if !large(&size) => return Ok(size),
-        Some(_) => return Err(format!("{option} argument '{shown}' too large")),
+        Some(_) => return Err(tr!("%s%s argument '%s' too large", "", option, shown)),
         None => {}
     }
     let nothing = match digits {
@@ -142,11 +144,11 @@ pub fn size(option: &str, value: &OsStr) -> Result<Units, String> {
         _ => !digits.contains(|c| c != '0'),
     };
     Err(if nothing {
-        format!("invalid {option} argument '{shown}'")
+        tr!("invalid %s%s argument '%s'", "", option, shown)
     } else if unit.is_empty() {
-        format!("{option} argument '{shown}' too large")
+        tr!("%s%s argument '%s' too large", "", option, shown)
     } else {
-        format!("invalid suffix in {option} argument '{shown}'")
+        tr!("invalid suffix in %s%s argument '%s'", "", option, shown)
     })
 }
 

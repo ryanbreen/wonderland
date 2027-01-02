@@ -17,6 +17,8 @@ mod tree;
 mod update;
 mod vars;
 
+use bu_messages::{text, tr, Message};
+use crate::text::seen;
 use files::{Added, FileId, Files, Rule, Stamp, State, Status};
 use job::Environment;
 use options::{Options, Source, Sync, Words};
@@ -58,6 +60,8 @@ pub type Res<T> = Result<T, Stop>;
 
 pub struct Make {
     /// `make: `, or `make[1]: ` where another make runs this one.
+    name: String,
+    /// What a message begins with: the name, and how many makes are above.
     prefix: String,
     out: Out,
     options: Options,
@@ -166,6 +170,7 @@ pub struct Make {
 
 pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::restore_sigpipe();
+    bu_messages::begin(&["make"]);
     let args: Vec<Vec<u8>> = args.map(OsStringExt::into_vec).collect();
     let mut make = Make::new(args.first().map_or(b"make", Vec::as_slice));
     let done = make.run(&args);
@@ -198,6 +203,7 @@ impl Make {
         let name = String::from_utf8_lossy(text::split_directory(program).1).into_owned();
         Self {
             prefix: if level > 0 { format!("{name}[{level}]: ") } else { format!("{name}: ") },
+            name,
             out: Out::default(),
             options: Options::default(),
             vars: Map::default(),
@@ -270,13 +276,9 @@ impl Make {
     }
 
     /// Say what is wrong and where, for an error that ends make.
-    pub fn fail_bytes(&self, text: Vec<u8>) -> Stop {
-        self.say_at(self.value_place.as_ref().or(self.place.as_ref()), &[b"*** ", &text[..], b".  Stop."].concat());
+    pub fn fail(&self, text: impl AsRef<[u8]>) -> Stop {
+        self.say_at(self.value_place.as_ref().or(self.place.as_ref()), &functions::fatal(text.as_ref()));
         Stop(2)
-    }
-
-    pub fn fail(&self, text: &str) -> Stop {
-        self.fail_bytes(text.as_bytes().to_vec())
     }
 
     pub fn say_directory(&self, entering: bool) {
@@ -288,9 +290,15 @@ impl Make {
         self.options.question && !self.options.touch
     }
 
-    fn directory_line(&self, entering: bool) -> Vec<u8> {
-        let word: &[u8] = if entering { b"Entering" } else { b"Leaving" };
-        [self.prefix.as_bytes(), word, b" directory '", &self.directory, b"'\n"].concat()
+    fn directory_line(&self, entering: bool) -> Message {
+        let (name, directory, level) = (seen(self.name.as_bytes()), seen(&self.directory), self.level);
+        let line = match (entering, self.level) {
+            (true, 0) => tr!("%s: Entering directory '%s'", name, directory),
+            (false, 0) => tr!("%s: Leaving directory '%s'", name, directory),
+            (true, _) => tr!("%s[%u]: Entering directory '%s'", name, level, directory),
+            (false, _) => tr!("%s[%u]: Leaving directory '%s'", name, level, directory),
+        };
+        line + "\n"
     }
 
     /// Decide whether to name the directory in front of the first output. The options can still
@@ -323,13 +331,12 @@ impl Make {
     fn run(&mut self, args: &[Vec<u8>]) -> Res<Status> {
         let mut goals = Words::default();
         // This comes ahead of all else, and does not say how many makes there are above.
-        let name = self.prefix.split(['[', ':']).next().unwrap_or_default().to_owned();
         for text in out::choose_directory() {
-            self.out.error(&[name.as_bytes(), b": ", &text, b"\n"].concat());
+            self.out.error(&[self.name.as_bytes(), b": ", &text, b"\n"].concat());
         }
         self.read_all_options(args, &mut goals)?;
         if self.options.help {
-            self.out.write(options::HELP.as_bytes());
+            self.out.write(bu_messages::help(options::HELP).as_bytes());
             return Ok(Status::Good);
         }
         if self.options.version {
@@ -352,7 +359,7 @@ impl Make {
             self.set_default("GNUMAKEFLAGS", b"", false, Origin::Override);
         }
         if self.catch_signals().is_err() {
-            return Err(self.fail("cannot catch signals"));
+            return Err(self.fail(tr!("cannot catch signals")));
         }
         self.running = true;
         if self.restarts == 0 {
@@ -403,7 +410,7 @@ impl Make {
             self.print_database();
         }
         if self.work.skewed && !self.work.stopping {
-            self.say(b"warning:  Clock skew detected.  Your build may be incomplete.");
+            self.say(&tr!("warning:  Clock skew detected.  Your build may be incomplete."));
         }
         if self.out.entered.get() {
             self.say_directory(false);
@@ -413,7 +420,7 @@ impl Make {
         self.server = None;
         if let Some(error) = self.out.take_trouble() {
             let _ = error;
-            self.say(b"write error: stdout");
+            self.say(&tr!("write error: stdout"));
             status = 1;
         }
         status
@@ -451,8 +458,7 @@ impl Make {
             let directory = with_home(&directory);
             if let Err(error) = std::env::set_current_dir(path(&directory)) {
                 self.plan_directory();
-                let reason = functions::reason_of(&error);
-                return Err(self.fail_bytes([&directory[..], b": ", reason.as_bytes()].concat()));
+                return Err(self.fail(text!("%s: %s", seen(&directory), functions::reason_of(&error))));
             }
             self.directory = std::env::current_dir().map(|name| name.into_os_string().into_vec()).unwrap_or_default();
         }
@@ -590,7 +596,7 @@ impl Make {
                 self.input_file = Some(name.clone());
                 Ok(name)
             }
-            Err(error) => Err(self.fail(&format!("cannot keep the makefile from standard input: {}", functions::reason_of(&error)))),
+            Err(error) => Err(self.fail(tr!("cannot keep the makefile from standard input: %s", functions::reason_of(&error)))),
         }
     }
 
@@ -607,7 +613,7 @@ impl Make {
         self.no_goal = false;
         let given = self.options.makefiles.clone();
         if given.iter().filter(|name| text::without_dot(name) == b"-").count() > 1 {
-            return Err(self.fail("Makefile from standard input specified twice"));
+            return Err(self.fail(tr!("Makefile from standard input specified twice")));
         }
         for name in &given {
             let name = if text::without_dot(name) == b"-" { self.stored_input()? } else { with_home(name) };
@@ -631,7 +637,7 @@ impl Make {
 
     fn read_one(&mut self, name: &[u8], optional: bool, told: bool) -> Res<()> {
         let name = text::without_dot(name);
-        self.debug(0, 'v', || [b"Reading makefile '", name, b"'...".as_slice()].concat());
+        self.debug(0, 'v', || [&tr!("Reading makefile '%s'", seen(name))[..], b"..."].concat());
         let turn = self.makefiles.len();
         let trouble = match self.read_makefile(name) {
             Ok(done) => {
@@ -639,15 +645,15 @@ impl Make {
                 None
             }
             Err(error) => {
-                let reason = functions::reason_of(&error);
+                let text = text!("%s: %s", seen(name), functions::reason_of(&error));
                 if !reader::is_missing(&error) {
-                    return Err(self.fail_bytes([name, b": ", reason.as_bytes()].concat()));
+                    return Err(self.fail(text));
                 }
                 if told {
-                    self.say(&[name, b": ", reason.as_bytes()].concat());
+                    self.say(&text);
                 }
                 // It is told already.
-                Some(String::new())
+                Some(Message::default())
             }
         };
         let file = self.file(text::without_dot(name));
@@ -711,11 +717,11 @@ impl Make {
             for other in [".INTERMEDIATE", ".SECONDARY"] {
                 let files = self.listed(other.as_bytes());
                 if other == ".SECONDARY" && self.none_intermediate && files.as_ref().is_some_and(Vec::is_empty) {
-                    return Err(self.fail(".NOTINTERMEDIATE and .SECONDARY are mutually exclusive"));
+                    return Err(self.fail(tr!(".NOTINTERMEDIATE and .SECONDARY are mutually exclusive")));
                 }
                 if let Some(&file) = files.iter().flatten().find(|&&file| self.files[file].flags.not_intermediate) {
-                    let text = [&self.files[file].name[..], b" cannot be both .NOTINTERMEDIATE and ", other.as_bytes()].concat();
-                    return Err(self.fail_bytes(text));
+                    let text = tr!("%s cannot be both .NOTINTERMEDIATE and %s", seen(&self.files[file].name), seen(other.as_bytes()));
+                    return Err(self.fail(text));
                 }
             }
         }
@@ -760,7 +766,7 @@ impl Make {
     /// Join the jobserver of the make above, or make one.
     fn share_jobs(&mut self) -> Res<()> {
         if let (true, Some(jobs)) = (self.forced, self.options.jobs) {
-            self.say(format!("warning: -j{jobs} forced in submake: resetting jobserver mode.").as_bytes());
+            self.say(&tr!("warning: -j%d forced in submake: resetting jobserver mode.", jobs));
         }
         if let Some(auth) = self.options.jobserver.clone() {
             match Server::join(&auth) {
@@ -769,7 +775,7 @@ impl Make {
                     if let Some(why) = why {
                         self.say(why.as_bytes());
                     }
-                    self.say(b"warning: jobserver unavailable: using -j1.  Add '+' to parent make rule.");
+                    self.say(&tr!("warning: jobserver unavailable: using -j1.  Add '+' to parent make rule."));
                     self.options.jobserver = None;
                     self.options.jobs = Some(1);
                     self.said_one = true;
@@ -781,20 +787,19 @@ impl Make {
                 Ok(server) => {
                     if let Some((path, error)) = &server.refused {
                         let reason = functions::reason_of(error);
-                        self.say(&[b"jobserver mkfifo: ", path.as_os_str().as_bytes(), b": ", reason.as_bytes()].concat());
+                        self.say(&text!("jobserver mkfifo: %s: %s", seen(path.as_os_str().as_bytes()), reason));
                     }
                     self.options.jobserver = Some(server.auth.clone());
                     self.server = Some(server);
                 }
                 Err(error) => {
-                    let reason = functions::reason_of(&error);
-                    return Err(self.fail(&format!("creating jobs pipe: {reason}")));
+                    return Err(self.fail(text!("%s: %s", tr!("creating jobs pipe"), functions::reason_of(&error))));
                 }
             }
         }
         if self.options.jobs.is_some_and(|jobs| jobs != 1) {
             if let Some(server) = &self.server {
-                let server = [b"Using jobserver controller ", &server.auth[..]].concat();
+                let server = tr!("Using jobserver controller %s", seen(&server.auth));
                 self.debug(0, 'v', || server);
             }
             self.input = bu_sys::shell::duplicate_number(0).ok();
@@ -813,12 +818,12 @@ impl Make {
             if let Some(name) = given.strip_prefix(b"fnm:") {
                 if let Err(error) = File::options().write(true).open(path(name)) {
                     let reason = functions::reason_of(&error);
-                    return Err(self.fail_bytes([b"cannot open output sync mutex ", name, b": ", reason.as_bytes()].concat()));
+                    return Err(self.fail(tr!("cannot open output sync mutex %s: %s", seen(name), reason)));
                 }
                 self.options.sync_mutex = Some(given);
                 return Ok(());
             }
-            self.say(&[b"invalid --sync-mutex string '", &given[..], b"'"].concat());
+            self.say(&tr!("invalid --sync-mutex string '%s'", seen(&given)));
         }
         self.mutex = out::new_mutex();
         self.options.sync_mutex = self.mutex.as_ref().map(|name| [b"fnm:", &name[..]].concat());
@@ -827,7 +832,7 @@ impl Make {
 
     /// Run make again, since a makefile changed.
     fn begin_again(&mut self, args: &[Vec<u8>]) -> Res<Status> {
-        self.debug(0, 'b', || [format!("Re-executing[{}]: ", self.restarts + 1).as_bytes(), &args.join(&b' ')].concat());
+        self.debug(0, 'b', || [&tr!("Re-executing[%u]:", self.restarts + 1)[..], b" ", &args.join(&b' ')].concat());
         self.remove_intermediates();
         if let Some(mutex) = self.mutex.take() {
             let _ = remove(&mutex, Maker::Make);
@@ -859,13 +864,13 @@ impl Make {
                 goals.push(goal);
             } else if let Some(name) = names.next() {
                 if names.next().is_some() {
-                    return Err(self.fail(".DEFAULT_GOAL contains more than one target"));
+                    return Err(self.fail(tr!(".DEFAULT_GOAL contains more than one target")));
                 }
                 goals.push(self.file(text::without_dot(name)));
             } else if self.makefiles.iter().any(|makefile| makefile.trouble.is_none() && !makefile.optional) || !self.options.makefiles.is_empty() {
-                return Err(self.fail("No targets"));
+                return Err(self.fail(tr!("No targets")));
             } else {
-                return Err(self.fail("No targets specified and no makefile found"));
+                return Err(self.fail(tr!("No targets specified and no makefile found")));
             }
         }
         for &goal in &goals {
