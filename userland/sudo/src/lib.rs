@@ -9,6 +9,8 @@
 //! after it. The answers go to the auth log, or to syslogd when the file cannot be
 //! written, and a command that is on record nowhere does not run.
 #![forbid(unsafe_code)]
+use std::os::unix::fs::OpenOptionsExt as _;
+
 mod askpass;
 mod edit;
 mod env;
@@ -1777,7 +1779,7 @@ impl Call<'_> {
                 let made = session::take_identity(&caller.account).is_ok() && {
                     bu_sys::replace_umask(self.mask);
                     let mut new = File::options();
-                    new.write(true).create_new(true).open(&place).is_ok()
+                    new.write(true).create_new(true).mode(0o644).open(&place).is_ok()
                 };
                 std::process::exit((!made).into())
             }
