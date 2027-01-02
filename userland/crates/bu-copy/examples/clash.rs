@@ -454,9 +454,14 @@ fn judge(
             at.is_ok_and(|at| at == keys(path))
                 && before[1].values().filter(|other| *other == what).count() > 1
         });
+        // The link to a second source of the very same name takes the place of one to a folder.
+        let top = path.components().next().map(|c| Path::new(c.as_os_str()));
+        let relinked = order.program == "ln"
+            && places.iter().filter(|(other, _)| Some(other.as_path()) == top).count() > 1;
         if found != *text
             && !saved
             && !linked
+            && !relinked
             && !same
                 .any(|(at, other)| at != path || other.as_ref().is_none_or(|text| *text == found))
         {
