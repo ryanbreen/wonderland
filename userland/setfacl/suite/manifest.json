@@ -80,6 +80,8 @@
     {"id":"set-minimal","argv":["--set","u::r,g::-,o::-","g"],"source":"gnu","fixture":"files"},
     {"id":"modify-minimal","argv":["-m","u::rwx,g::rwx,o::rwx","f"],"source":"gnu","fixture":"files"},
     {"id":"default-of-file","argv":["-d","-m","u:4321:r","g"],"source":"gnu","fixture":"files"},
-    {"id":"write-missing","argv":["-m","u:4321:r","missing"],"source":"gnu","fixture":"files"}
+    {"id":"write-missing","argv":["-m","u:4321:r","missing"],"source":"gnu","fixture":"files"},
+    {"id": "remove-all-keeps-the-mask", "argv": ["--test", "-m", "u:4321:rwx,g::rwx,m::r", "-b", "g"], "source": "gnu", "fixture": "backslash"},
+    {"id": "restore-a-backslash", "argv": ["--test", "--restore=names"], "source": "gnu", "fixture": "backslash"}
   ]
 }

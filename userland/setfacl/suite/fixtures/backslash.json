@@ -1,0 +1,5 @@
+{"entries": [
+  {"kind": "file", "path": "a\\b", "text": "", "mode": "0640"},
+  {"kind": "file", "path": "names", "text": "# file: a\\\\b\nuser::r--\nuser:4321:r--\ngroup::---\nmask::r--\nother::---\n", "mode": "0644"},
+  {"kind": "file", "path": "g", "text": "", "mode": "0755"}
+]}

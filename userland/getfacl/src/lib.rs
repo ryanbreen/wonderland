@@ -343,13 +343,16 @@ impl Run<'_> {
 }
 
 /// A name as the header writes it, so `setfacl --restore` reads back the
-/// same bytes: a backslash, a space, and every other control or blank
-/// byte become `\` and three octal digits, which setfacl decodes. Unescaped,
+/// same bytes: a backslash becomes two, and a blank at either end and every
+/// control byte become `\` and three octal digits, which setfacl decodes. Unescaped,
 /// a trailing space would be trimmed and a newline would end the line.
 fn escape(name: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(name.len());
-    for &b in name {
-        if b == b'\\' || b <= b' ' || b == 0x7f {
+    for (i, &b) in name.iter().enumerate() {
+        let inner = matches!(b, b' ' | b'\t') && i > 0 && i + 1 < name.len();
+        if b == b'\\' {
+            out.extend_from_slice(br"\\");
+        } else if !inner && (b <= b' ' || b == 0x7f) {
             out.extend_from_slice(format!("\\{b:03o}").as_bytes());
         } else {
             out.push(b);

@@ -45,7 +45,7 @@ default:other::---
 
 The flags line shows the set-user-ID, set-group-ID, and sticky bits, and appears only when one is set. An entry that the mask limits to fewer permissions than it names is followed by its effective permissions, after a tab, or on a terminal after the tabs that bring them near column 40. A blank line follows each file.
 
-A file whose filesystem keeps no ACL, or on a host without ACLs, shows the three entries its permission bits give. A *file* of `-` reads the names of the files from the standard input, one a line. Leading slashes are removed from the names shown, with a warning, unless `-p` is given, and a leading `./` is dropped. In a name shown, a backslash, a space, and each other blank or control character is written as a backslash and three octal digits (`report\040` for “`report` ”), so `setfacl --restore` reads back the same name.
+A file whose filesystem keeps no ACL, or on a host without ACLs, shows the three entries its permission bits give. A *file* of `-` reads the names of the files from the standard input, one a line. Leading slashes are removed from the names shown, with a warning, unless `-p` is given, and a leading `./` is dropped. In a name shown, a backslash is written as two. A blank at either end and each other control character is written as a backslash and three octal digits (`report\040` for “`report` ”), so `setfacl --restore` reads back the same name.
 
 ## Options
 

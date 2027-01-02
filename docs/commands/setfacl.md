@@ -4,7 +4,7 @@
 
 Change the access control lists of files.
 
-Compared with **acl 2.3.2**, the version in Debian 13, in all of its [77 test cases](../../userland/setfacl/suite).
+Compared with **acl 2.3.2**, the version in Debian 13, in 77 of its [79 test cases](../../userland/setfacl/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [ACL entries](#acl-entries) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 
@@ -68,7 +68,7 @@ An access ACL of only the three base entries is written with chmod(2), keeping t
   The same, from *file*.
 
 - **`-b`**, **`--remove-all`**\
-  Remove every entry but the three base entries, and the default ACL.
+  Remove every entry but the three base entries, and the default ACL. The group keeps only those rights that the mask let it use.
 
 - **`-k`**, **`--remove-default`**\
   Remove the default ACL.

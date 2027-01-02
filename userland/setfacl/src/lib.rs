@@ -757,6 +757,11 @@ fn edit(access: &Acl, default: &Acl, directory: bool, commands: &[Command], flag
                 }
             }
             Command::RemoveAll => {
+                // The group keeps only what the mask let it do, as with the original.
+                let mask = new_access.mask();
+                for group in new_access.0.iter_mut().filter(|e| e.tag == GROUP_OBJ) {
+                    group.perm &= mask.unwrap_or(group.perm);
+                }
                 new_access.0.retain(|e| matches!(e.tag, USER_OBJ | GROUP_OBJ | OTHER));
                 new_default = Acl::default();
             }
@@ -815,7 +820,8 @@ fn unescape_path(text: &[u8]) -> Vec<u8> {
             }
             _ => {
                 out.push(text[i]);
-                i += 1;
+                // The original writes a backslash as two.
+                i += if text[i..].starts_with(b"\\\\") { 2 } else { 1 };
             }
         }
     }

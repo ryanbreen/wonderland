@@ -119,7 +119,8 @@ fn the_header_shows_the_special_bits() {
 fn the_header_escapes_names_setfacl_could_misread() {
     // Unescaped, setfacl --restore trims `report ` to its sibling `report`.
     assert_eq!(escape(b"report "), b"report\\040");
-    assert_eq!(escape(b"a\\b\tc\nd\x7f"), b"a\\134b\\011c\\012d\\177");
+    assert_eq!(escape(b" the report"), b"\\040the report");
+    assert_eq!(escape(b"a\\b\tc\nd\x7f"), b"a\\\\b\tc\\012d\\177");
     assert_eq!(escape("dir/caf\u{e9}".as_bytes()), "dir/caf\u{e9}".as_bytes());
     let dir = std::env::temp_dir().join(format!("getfacl-escape-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
