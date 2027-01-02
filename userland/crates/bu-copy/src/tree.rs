@@ -378,9 +378,6 @@ impl Engine {
                                     return Err(self.cannot_create(path, &out, &m, e));
                                 }
                             };
-                            if let Some(saved) = backup {
-                                self.note(&saved, Kind::Backup, true)?;
-                            }
                             created.insert(made.id);
                             (Some(made.mode), made.id, Some(made.dir), Some(made.new))
                         }

@@ -183,6 +183,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         let mut in_the_way = false;
         let mut just_made = false;
         let mut before = false;
+        // Without these options, nothing gives way.
+        let gives_way = replace || !matches!(backups, Backup::None);
+        let mut place = None;
         let result = (|| -> io::Result<bool> {
             if relative {
                 source = realpath::relative(&realpath::missing(parent)?, &realpath::missing(src)?)
@@ -201,10 +204,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     fs::hard_link(&source, to)
                 }
             };
+            // Ask before anything changes, so that no error can come between a link and its record.
+            if gives_way && dst.file_name().is_some() {
+                place = Some(entry(&dst)?)
+            }
             match create(&dst) {
-                Err(e)
-                    if e.kind() == io::ErrorKind::AlreadyExists
-                        && (replace || !matches!(backups, Backup::None)) => {}
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && gives_way => {}
                 other => return other.map(|_| true),
             }
             let old = dst.symlink_metadata()?;
@@ -267,8 +272,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 if lost || same_entry(&path, at)? {
                     return Err(io::Error::from_raw_os_error(17));
                 }
+                let backup = entry(&path)?;
                 if there.is_ok_and(|m| (m.dev(), m.ino()) == (old.dev(), old.ino())) {
                     // The backup is there already, as another name of the file.
+                    made.add(&backup, true);
                     saved = Some(shown(&path));
                     return fs::rename(temp, at);
                 }
@@ -278,7 +285,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     Err(e) if taken(&e) => continue,
                     // Another program has moved the file away.
                     Err(e) if e.kind() == io::ErrorKind::NotFound => false,
-                    done => done.map(|()| true)?,
+                    done => {
+                        done?;
+                        made.add(&backup, true);
+                        true
+                    }
                 };
                 // What another program puts at the destination meanwhile stays, and so does
                 // the backup then. With numbers, it gets one too.
@@ -294,7 +305,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         }
                     }
                     Ok(()) => {
-                        made.add(&path, true);
                         saved = kept.then(|| shown(&path));
                         return Ok(());
                     }
@@ -314,9 +324,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let name = bu_diag::input_name(dst.as_os_str());
             status = diag.error(format!("{name}: cannot overwrite directory"), 1)
         }
-        // Without these options, nothing gives way.
-        if result.as_ref().is_ok_and(|done| *done) && (replace || !matches!(backups, Backup::None)) {
-            made.add(&dst, before)
+        if let Some(place) = place.filter(|_| result.as_ref().is_ok_and(|done| *done)) {
+            made.add(&place, before)
         }
         match result {
             Ok(true) if verbose => {
@@ -368,7 +377,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     reports.finish(&diag, status)
 }
-use bu_copy::{is_on_the_way, same_entry, Backup, Entries, Overwrite, Replacing};
+use bu_copy::{entry, is_on_the_way, same_entry, Backup, Entries, Overwrite, Replacing};
 use replace::parent_dir;
 use std::{
     ffi::{OsStr, OsString},

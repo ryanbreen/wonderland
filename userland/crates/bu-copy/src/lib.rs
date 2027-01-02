@@ -22,8 +22,8 @@ use bu_sys::{acl::Held, Entry as Place, Status};
 pub use bu_walk::Follow;
 pub use failure::message;
 use failure::{cannot, failed, just_created, said};
-use names::{entry, is_entry, Entry, Folder, Kind};
-pub use names::{can_meet, respelled, same_entry, Entries};
+use names::{is_entry, Entry, Folder, Kind};
+pub use names::{can_meet, entry, respelled, same_entry, Entries};
 pub use replacing::Replacing;
 
 use beside::Beside;
@@ -514,6 +514,9 @@ impl Engine {
         let to = self.entry(saved)?;
         self.options.backup.set_aside_in(self.directory(), dst, saved)?;
         self.moved(dst, &to, taken);
+        // From now on it is the only copy of what was there, whatever fails next.
+        let mut names = self.names.borrow_mut();
+        names.folder(to.0).made(&to.1, Kind::Backup, true);
         Ok(())
     }
     fn moved(&self, from: &Path, to: &Entry, before: bool) {
@@ -1215,9 +1218,6 @@ impl Engine {
             if alone && moved.as_ref().is_err_and(came) {
                 // That file is the destination now, found anew, and the backup of the first
                 // one stays.
-                if let Some(path) = &backup {
-                    self.note(path, Kind::Backup, true)?;
-                }
                 drop(caught);
                 return self.replace(src, dst, m, confirm, cross, operand);
             }
@@ -1241,8 +1241,27 @@ impl Engine {
             (result, _) => result?,
         };
         drop(caught);
-        if let Some(path) = &backup {
-            self.note(path, Kind::Backup, true)?;
+        // Publication can succeed even if something later fails.
+        let out = match self.options.exchange {
+            // A path that ends with a slash does not lead to a file that took the place
+            // of a directory.
+            true => Ok(m.clone()),
+            false => fs::symlink_metadata(dst),
+        };
+        if let Some((dir, name)) = &operand {
+            let is_stream = out.as_ref().is_ok_and(|out| {
+                let through =
+                    out.is_symlink() && !m.is_symlink() && self.options.operation == Operation::Copy;
+                match through {
+                    true => fs::metadata(dst).is_ok_and(|out| stream(&out)),
+                    false => stream(out),
+                }
+            });
+            if !is_stream || moving || self.options.recursive {
+                let before = old.is_some() && backup.is_none();
+                let mut names = self.names.borrow_mut();
+                names.folder(*dir).made(name, Kind::Operand, before);
+            }
         }
         let linked = m.is_symlink()
             || matches!(
@@ -1259,27 +1278,7 @@ impl Engine {
         if operand.is_none() && !links && self.options.report.is_none() {
             return Ok(Outcome::Done { backup });
         }
-        // Publication can succeed even if removing the source later fails.
-        let out = match self.options.exchange {
-            // A path that ends with a slash does not lead to a file that took the place
-            // of a directory.
-            true => m.clone(),
-            false => fs::symlink_metadata(dst)?,
-        };
-        if let Some((dir, name)) = operand {
-            let is_stream =
-                if out.is_symlink() && !m.is_symlink() && self.options.operation == Operation::Copy
-                {
-                    stream(&fs::metadata(dst)?)
-                } else {
-                    stream(&out)
-                };
-            if !is_stream || moving || self.options.recursive {
-                let before = old.is_some() && backup.is_none();
-                let mut names = self.names.borrow_mut();
-                names.folder(dir).made(&name, Kind::Operand, before);
-            }
-        }
+        let out = out?;
         if remove_source {
             if m.is_dir() {
                 // This and the copy have told of each name in it.

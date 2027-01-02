@@ -8,10 +8,10 @@
 use super::*;
 use std::sync::OnceLock;
 
-pub(crate) type Entry = (Id, OsString);
+pub type Entry = (Id, OsString);
 
 /// The folder of a path and the name in it, as the path has it.
-pub(crate) fn entry(path: &Path) -> io::Result<Entry> {
+pub fn entry(path: &Path) -> io::Result<Entry> {
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     Ok((id(&fs::metadata(tree::parent(path))?), name.to_owned()))
 }
@@ -312,11 +312,9 @@ impl Entries {
             }
         }
     }
-    /// The command has made `path`. `before` is whether the name led to something already.
-    pub fn add(&mut self, path: &Path, before: bool) {
-        if let Ok((dir, name)) = entry(path) {
-            self.folder(dir).made(&name, Kind::Operand, before)
-        }
+    /// The command has made this. `before` is whether the name led to something already.
+    pub fn add(&mut self, (dir, name): &Entry, before: bool) {
+        self.folder(*dir).made(name, Kind::Operand, before)
     }
     /// Whether `path`, which leads to something, is one of them, and if so, whether the command
     /// wrote the name so.
