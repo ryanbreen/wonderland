@@ -143,7 +143,7 @@ openssl passwd -apr1
 openssl command [options] [argument]...
 ```
 
-Each task has a command of its own, such as `openssl req` for a certificate. The name of a digest or of a cipher is a command too: `openssl sha256` is `openssl dgst -sha256`, and `openssl aes-256-cbc` is `openssl enc -aes-256-cbc`. `openssl help` lists all of them, and `-help` after the name of a command its options.
+Each task has a command of its own, such as `openssl req` for a certificate. The name of a digest or of a cipher is a command too: `openssl sha256` is `openssl dgst -sha256`, and `openssl aes-256-cbc` is `openssl enc -aes-256-cbc`. `openssl help` lists all of them, and `-help` after the name of a command its options, both on standard error.
 
 Keys are RSA of 1024 to 8192 bits, for every use or for RSASSA-PSS alone, on the curves P-256, P-384, P-521, brainpool (256, 384, and 512 bits, r1), and that of SM2, Ed25519, Ed448, X25519, and X448, for DSA and Diffie-Hellman, and against quantum computers ML-KEM (FIPS 203), ML-DSA (FIPS 204), and SLH-DSA (FIPS 205).
 

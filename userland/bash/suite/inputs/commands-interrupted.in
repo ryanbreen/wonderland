@@ -1,0 +1,25 @@
+# A script whose command ends by itself after Ctrl-C goes on.
+set -m
+mkfifo go
+echo 'trap "exit 4" INT; echo > go; sleep 5' > ends
+echo 'trap "trap - INT; kill -INT \$\$" INT; echo > go; sleep 5' > dies
+echo 'trap "" INT; echo > go; sleep .3; echo whole' > stays
+t() {
+    echo "== ${1//\$BASH/bash}"
+    echo "$1; echo after \$? \${PIPESTATUS[*]}" > script
+    $BASH script &
+    read -r < go; sleep .2
+    kill -INT -- -$!
+    wait $!
+    echo "= $?"
+}
+{
+t '$BASH ends'
+t '$BASH dies'
+t '$BASH stays'
+t '$BASH dies | cat'
+t '( $BASH ends; echo in $? )'
+t 'if $BASH ends; then :; else echo no; fi'
+t 'x=$($BASH ends)'
+t 'echo > go; sleep 5'
+} 2>&1

@@ -15,10 +15,13 @@ const SHOWS_ITSELF: &[&str] = &[
     "history-events",
     "history-joined",
     "history-lines",
+    "history-of-empty-lines",
     "history-options",
+    "lines-of-messages",
     "options-of-patterns",
     "script-log",
     "script-strict",
+    "substitutions-normalized",
     "trace",
     "trace-commands",
     "trap-debug",
@@ -239,4 +242,43 @@ fn a_descriptor_is_no_file() {
         let wanted = format!("syntax error near unexpected token `{token}'");
         assert!(text.contains(&wanted), "{line}: {text}");
     }
+}
+
+/// What `declare -f` prints of a function is read again, and does the same. In a substitution, bash 5.2 takes the
+/// parenthesis away that keeps a pattern from being a reserved word, and the space before a dash.
+#[test]
+fn printed_functions_do_the_same() {
+    let script = br#"
+f() {
+    for x in $(case esac in (esac) echo first;; (b) echo second;; esac) $(case if in if) echo if;; do|done) echo loop;; esac); do
+        echo "$x" "$(case $x in (esac | if) echo one ;; (*) echo other ;; esac)"
+    done
+    x=$(cat << -END
+in $1 the first
+-END
+)
+    echo "$x" "$(cat <<- '-E F'
+	four $x
+	-E F
+)"
+    cat << --
+	two
+--
+}
+text=$(declare -f f)
+before=$(f a 2>&1)
+unset -f f
+eval "$text"
+[ "$text" = "$(declare -f f)" ] && [ "$before" = "$(f a 2>&1)" ] && echo "$before"
+"#;
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("printed-functions");
+    let output = bash(&dir, script, &[]);
+    fs::remove_dir_all(dir).unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        text,
+        "first other\nif one\nin a the first four $x\n\ttwo\n",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

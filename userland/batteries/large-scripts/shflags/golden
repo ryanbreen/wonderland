@@ -1,0 +1,122 @@
+== status
+0
+== stdout
+== .case/1.sh
+== sh shflags_defines_test.sh
+testFlagsDefine
+testBoolean
+testFloat
+testInteger
+testString
+testShortNameLength
+testFlagNameIsReserved
+
+Ran 7 tests.
+
+OK
+= 0
+== bash shflags_defines_test.sh
+testFlagsDefine
+testBoolean
+testFloat
+testInteger
+testString
+testShortNameLength
+testFlagNameIsReserved
+
+Ran 7 tests.
+
+OK
+= 0
+testGetoptStandard
+testGetoptEnhanced
+testValidBoolsShort
+testValidBoolsLong
+testFloats
+testIntegers
+testStrings
+testMultipleFlags
+testSingleNonFlagArg
+testMultipleNonFlagArgs
+testMultipleNonFlagStringArgsWithSpaces
+testFlagsWithEquals
+testComplicatedCommandLineStandard
+testComplicatedCommandLineEnhanced
+
+Ran 14 tests.
+
+OK
+== exit: 0
+== .case/2.sh
+== sh debug_output.sh
+= 2
+== bash debug_output.sh
+= 2
+== sh hello_world.sh
+= 2
+== bash hello_world.sh
+= 2
+== sh write_date.sh
+= 2
+== bash write_date.sh
+= 2
+== exit: 0
+
+== stderr
+test:WARN Enhanced version of getopt found. Standard tests will be skipped.
+commands:
+  speak:  say something
+  sing:   sing something
+flags:
+  -d,--[no]debug:  enable debug mode (default: false)
+  -h,--help:  show this help (default: false)
+flags:WARN getopt: unrecognized option '--name=Kate'
+getopt: invalid option -- 'n'
+getopt: unrecognized option '--force'
+ -- 'Bo' 'file'
+flags:FATAL unable to parse provided options with getopt.
+commands:
+  speak:  say something
+  sing:   sing something
+flags:
+  -d,--[no]debug:  enable debug mode (default: false)
+  -h,--help:  show this help (default: false)
+flags:WARN getopt: unrecognized option '--name=Kate'
+getopt: invalid option -- 'n'
+getopt: unrecognized option '--force'
+ -- 'Bo' 'file'
+flags:FATAL unable to parse provided options with getopt.
+USAGE: ./hello_world.sh [flags] args
+flags:
+  -n,--name:  name to say hello to (default: 'world')
+  -h,--help:  show this help (default: false)
+flags:WARN getopt: unrecognized option '--force'
+ --name 'Kate' -n 'Bo' -- 'file'
+flags:FATAL unable to parse provided options with getopt.
+USAGE: ./hello_world.sh [flags] args
+flags:
+  -n,--name:  name to say hello to (default: 'world')
+  -h,--help:  show this help (default: false)
+flags:WARN getopt: unrecognized option '--force'
+ --name 'Kate' -n 'Bo' -- 'file'
+flags:FATAL unable to parse provided options with getopt.
+USAGE: ./write_date.sh [flags] filename
+flags:
+  -f,--[no]force:  force overwriting (default: false)
+  -h,--help:  show this help (default: false)
+flags:WARN getopt: unrecognized option '--name=Kate'
+getopt: invalid option -- 'n'
+ --force -- 'Bo' 'file'
+flags:FATAL unable to parse provided options with getopt.
+USAGE: ./write_date.sh [flags] filename
+flags:
+  -f,--[no]force:  force overwriting (default: false)
+  -h,--help:  show this help (default: false)
+flags:WARN getopt: unrecognized option '--name=Kate'
+getopt: invalid option -- 'n'
+ --force -- 'Bo' 'file'
+flags:FATAL unable to parse provided options with getopt.
+
+== /work/.case 0755 directory now
+== /work/examples 0755 directory now
+== /work/lib 0755 directory now

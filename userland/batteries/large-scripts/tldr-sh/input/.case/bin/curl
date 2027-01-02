@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "[curl $*]" >&2; cat $HOME/.tldrc/tldr/pages/common/tar.md 2>/dev/null

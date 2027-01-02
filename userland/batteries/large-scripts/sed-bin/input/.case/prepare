@@ -1,0 +1,5 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+# Only their names matter.
+mkdir -p .
+for f in LICENSE Makefile README.md address.c address.h compile operations.c operations.h read.c read.h sed sed-bin.c status.h test; do [ -e $f ] || : > $f; done
+chmod 755 par.sed samples/generate-table-of-contents.sed samples/binary-add.sed samples/tic-tac-toe.sed test compile sed

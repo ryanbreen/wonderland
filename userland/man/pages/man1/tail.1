@@ -25,7 +25,8 @@ when --retry has no effect.
 .TP
 .B \-s SECONDS, \-\-max\-unchanged\-stats=N
 Set the polling interval and the number of quiet polls before rechecking a
-name, which is also how long a replaced file goes unnoticed.
+name. Where the system tells nothing, that is also how long a replaced file
+goes unnoticed.
 .TP
 .B \-\-pid=PID
 End following when the writer exits. A warning says when nothing is followed.
@@ -33,8 +34,10 @@ End following when the writer exits. A warning says when nothing is followed.
 .B \-q, \-\-silent, \-v
 Suppress headings or print one for every file.
 .PP
-\-\-\-disable\-inotify and \-\-\-presume\-input\-pipe are accepted. tail always asks at
-intervals whether a file has grown, and knows a pipe by itself.
+On Linux and Breenix, the system tells tail of new data, and of a name that
+comes, goes, or moves, so that it writes at once. It still looks at each
+interval, and with \-\-\-disable\-inotify, or elsewhere, only then.
+\-\-\-presume\-input\-pipe is accepted: tail knows a pipe by itself.
 .SH ENVIRONMENT
 .TP
 .BR LC_ALL ", " LC_NUMERIC ", " LANG

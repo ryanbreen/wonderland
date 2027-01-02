@@ -1,0 +1,260 @@
+== status
+0
+== stdout
+== .case/1.sh
+
+  usage: bpkg [-hV] <command> [args]
+
+
+Here are some commands available in your path:
+
+    getdeps
+    init
+    install
+    json
+    list
+    package
+    realpath
+    run
+    show
+    source
+    suggest
+    term
+    update
+    utils
+1.1.4
+
+     $ bpkg getdeps
+     $ bpkg init
+     $ bpkg install
+     $ bpkg json
+     $ bpkg list
+     $ bpkg package
+     $ bpkg realpath
+     $ bpkg run
+     $ bpkg show
+     $ bpkg source
+     $ bpkg suggest
+     $ bpkg term
+     $ bpkg update
+     $ bpkg utils
+
+     $ bpkg getdeps
+     $ bpkg init
+     $ bpkg install
+     $ bpkg json
+     $ bpkg list
+     $ bpkg package
+     $ bpkg realpath
+     $ bpkg run
+     $ bpkg show
+     $ bpkg source
+     $ bpkg suggest
+     $ bpkg term
+     $ bpkg update
+     $ bpkg utils
+== exit: 1
+== .case/2.sh
+["name"]	"term"
+["version"]	"0.0.2"
+["description"]	"Terminal"
+["global"]	true
+["install"]	"echo installed"
+["scripts",0]	"term.sh"
+["dependencies","a/b"]	"1.0"
+["commands","hi"]	"echo hi"
+== exit: 0
+== .case/3.sh
+  [36mhi  [0m[1mRuns the hi command as defined in BPKG configuration
+[0mhi
+["name"]	"term"
+["version"]	"0.0.2"
+["description"]	"Terminal"
+["global"]	true
+["install"]	"echo installed"
+["scripts",0]	"term.sh"
+["dependencies","a/b"]	"1.0"
+["commands","hi"]	"echo hi"
+term
+BPKG_BIN="/work/bpkg"
+BPKG_CWD="/work/pkg"
+BPKG_DATE="{now}"
+BPKG_HOME="/home/user"
+BPKG_OS="Linux"
+BPKG_PACKAGE_DEFAULT_USER="bpkg"
+BPKG_PACKAGE_DEPS="/work/pkg/deps"
+BPKG_PACKAGE_DESCRIPTION="Terminal"
+BPKG_PACKAGE_NAME="term"
+BPKG_PACKAGE_PATH="/work/pkg/bpkg.json"
+BPKG_PACKAGE_ROOT="/work/pkg"
+BPKG_PACKAGE_SOURCES="/work/pkg/term.sh"
+BPKG_PACKAGE_VERSION="0.0.2"
+BPKG_USER="user"
+
+[36m    info[0m: [0m[1mInstall /a/b/1.0 from remote https://raw.githubusercontent.com [https://github.com]
+[0m
+[36m    info[0m: [0m[1mInstall /a/b/1.0 from remote https://raw.githubusercontent.com [https://github.com]
+[0m== exit: 0
+== .case/4.sh
+
+This will walk you through initializing the 'bpkg.json' file.
+It will prompt you for the bare minimum that is needed and provide
+defaults.
+
+See github.com/bpkg/bpkg for more information on defining the bpkg
+'bpkg.json' file.
+
+You can press ^C anytime to quit this prompt. The 'bpkg.json' file
+will only be written upon completion.
+
+usage: term [-hV] <command> [args]
+0000000 033   [   3   1   m
+0000005
+0000000   u   s   a   g   e   :       t   e   r   m       [   -   h   V
+0000020   ]       <   c   o   m   m   a   n   d   >       [   a   r   g
+0000040   s   ]  \n
+0000043
+/work/bpkg-term
+== exit: 0
+
+== stderr
+error: `nosuch' is not a bpkg command.
+Did you mean one of these?
+error: `help' is not a bpkg command.
+Did you mean one of these?
+[31m    error[0m: [0m[1mRemote unreachable: https://raw.githubusercontent.com
+[0m[31m    error[0m: [0m[1mfatal error occurred during install
+[0m[33m    warn[0m: [0m[1mno index file found for remote: https://raw.githubusercontent.com
+[0m[33m    warn[0m: [0m[1mYou should run `bpkg update' before running this command.
+[0m[31m    error[0m: [0m[1mRemote unreachable: https://raw.githubusercontent.com
+[0m[31m    error[0m: [0m[1mfatal error occurred during install
+[0m/work/bpkg-init: line 331: git: command not found
+error: Unknown argument: `bold'
+
+[32m      suggest[0m: [0m[1m1 result found
+[0m
+== /work/.case 0755 directory now
+== /work/.case/bin 0755 directory now
+== /work/.shellcheckrc 0644 file now
+== /work/.travis.yml 0644 file now
+== /work/LICENSE 0644 file now
+== /work/Makefile 0644 file now
+== /work/README.md 0644 file now
+== /work/bpkg 0777 link now
+bpkg.sh
+== /work/bpkg-env 0777 link now
+lib/env/env.sh
+== /work/bpkg-getdeps 0777 link now
+lib/getdeps/getdeps.sh
+== /work/bpkg-init 0777 link now
+lib/init/init.sh
+== /work/bpkg-install 0777 link now
+lib/install/install.sh
+== /work/bpkg-json 0777 link now
+lib/json/JSON.sh
+== /work/bpkg-list 0777 link now
+lib/list/list.sh
+== /work/bpkg-package 0777 link now
+lib/package/package.sh
+== /work/bpkg-realpath 0777 link now
+lib/realpath/realpath.sh
+== /work/bpkg-run 0777 link now
+lib/run/run.sh
+== /work/bpkg-show 0777 link now
+lib/show/show.sh
+== /work/bpkg-source 0777 link now
+lib/source/source.sh
+== /work/bpkg-suggest 0777 link now
+lib/suggest/suggest.sh
+== /work/bpkg-term 0777 link now
+lib/term/term.sh
+== /work/bpkg-update 0777 link now
+lib/update/update.sh
+== /work/bpkg-utils 0777 link now
+lib/utils/utils.sh
+== /work/bpkg.json 0644 file now
+{
+  "name": "work",
+  "version": "0.1.0",
+  "install": "install -b work.sh ${PREFIX:-/usr/local}/bin/work",
+  "scripts": [ "work.sh" ]
+}
+
+
+== /work/lib 0755 directory now
+== /work/lib/env 0755 directory now
+== /work/lib/getdeps 0755 directory now
+== /work/lib/init 0755 directory now
+== /work/lib/init/LICENSE.md 0644 file now
+== /work/lib/init/Makefile 0644 file now
+== /work/lib/init/README.md 0644 file now
+== /work/lib/init/bpkg.json 0644 file now
+== /work/lib/install 0755 directory now
+== /work/lib/json 0755 directory now
+== /work/lib/json/LICENSE.APACHE2 0644 file now
+== /work/lib/json/README.md 0644 file now
+== /work/lib/list 0755 directory now
+== /work/lib/package 0755 directory now
+== /work/lib/realpath 0755 directory now
+== /work/lib/run 0755 directory now
+== /work/lib/show 0755 directory now
+== /work/lib/show/show.sh 0755 file now
+== /work/lib/source 0755 directory now
+== /work/lib/source/source.sh 0755 file now
+== /work/lib/suggest 0755 directory now
+== /work/lib/suggest/LICENSE 0644 file now
+== /work/lib/suggest/Makefile 0644 file now
+== /work/lib/suggest/README.md 0644 file now
+== /work/lib/suggest/bpkg.json 0644 file now
+== /work/lib/term 0755 directory now
+== /work/lib/term/LICENSE 0644 file now
+== /work/lib/term/Makefile 0644 file now
+== /work/lib/term/README.md 0644 file now
+== /work/lib/term/bpkg.json 0644 file now
+== /work/lib/update 0755 directory now
+== /work/lib/update/update.sh 0755 file now
+== /work/lib/utils 0755 directory now
+== /work/pkg 0755 directory now
+== /work/pkg/term.sh 0644 file now
+== /work/scripts 0755 directory now
+== /work/scripts/fix-tag-history 0755 file now
+== /work/scripts/update-versions.sh 0755 file now
+== /work/setup.sh 0755 file now
+== /work/work.sh 0755 file now
+#!/bin/bash
+
+VERSION=0.1.0
+
+usage () {
+  echo "work [-hV]"
+  echo
+  echo "Options:"
+  echo "  -h|--help      Print this help dialogue and exit"
+  echo "  -V|--version   Print the current version and exit"
+}
+
+work () {
+  for opt in "${@}"; do
+    case "${opt}" in
+      -h|--help)
+        usage
+        return 0
+        ;;
+      -V|--version)
+        echo "${VERSION}"
+        return 0
+        ;;
+    esac
+  done
+
+  ## your code here
+}
+
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
+  export -f work
+else
+  work "${@}"
+  exit 0
+fi
+
+

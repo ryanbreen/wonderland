@@ -1,0 +1,175 @@
+# Ran on January 2, 2027, and are not kept here. The first result is from before anything was repaired for them.
+name	project	url	license	first	now
+abuild	alpinelinux/abuild	https://github.com/alpinelinux/abuild/blob/599058a2b0f5106b13f7e998250e1b44b16bb810/abuild.in	GPL-2.0	same	same
+access-summary	bobbyiliev/quick_access_logs_summary	https://github.com/bobbyiliev/quick_access_logs_summary/blob/939a73031b6e33e6a28eef3c1c62ce919a220b93/spike_check	Apache-2.0	same	same
+alpine-conf	alpinelinux/alpine-conf	https://github.com/alpinelinux/alpine-conf/blob/88e9859f3db4feb0cc8a694152bfc1ded02a6f03/setup-interfaces.in	MIT	differed	different: adduser reads an option that Alpine's adduser has and Debian's has not
+arch-install-scripts	archlinux/arch-install-scripts	https://github.com/archlinux/arch-install-scripts/blob/9ceab1792f3301826c719be428e40810985bd897/genfstab.in	GPL-2.0	same	same
+argbash	matejak/argbash	https://github.com/matejak/argbash/blob/eeb6aff74486b84bb05fe1c15f3d3d815122fa6e/bin/argbash	BSD-3-Clause	same	same
+armbian	armbian/build	https://github.com/armbian/build/blob/e00894873399f318331a18023cade88916dbda03/lib/library-functions.sh	GPL-2.0	differed	order: the keys of an array by name come in another order
+asdf	asdf-vm/asdf	https://github.com/asdf-vm/asdf/blob/31e8c93004abd76253d186b8896785895069749b/lib/utils.bash	MIT	same	same
+assert-sh	torokmark/assert.sh	https://github.com/torokmark/assert.sh/blob/b78a0755f3f2251f65d8bc458f17c587f34e7fda/assert.sh	MIT	same	same
+automongobackup	micahwedemeyer/automongobackup	https://github.com/micahwedemeyer/automongobackup/blob/e8ff782c9663e27cde081b1baa01945eb59d6fd1/src/automongobackup.sh	GPL-2.0	same	same
+awesome-ci	cytopia/awesome-ci	https://github.com/cytopia/awesome-ci/blob/f84b19d496b6d8e316d05b4c25f0a0b86d907d81/bin/file-trailing-space	MIT	slow	same
+awk-libs	e36freak/awk-libs	https://github.com/e36freak/awk-libs/blob/1cafe643cbee33a4f7881323aba2966ed50633e5/strings.awk	none stated	same	same
+awk-raycaster	TheMozg/awk-raycaster	https://github.com/TheMozg/awk-raycaster/blob/ac7f1b03554ca1c662ea2951cdd9f0b586075890/awkaster.awk	MIT	same	same
+awklisp	darius/awklisp	https://github.com/darius/awklisp/blob/90e38228b1f98174b62a2f76a6a21520382acdf9/awklisp	none stated	same	same
+bash-boilerplate	xwmx/bash-boilerplate	https://github.com/xwmx/bash-boilerplate/blob/d14e016b830b1308174ba9acc461935bb45a20ed/bash-subcommands	MIT	same	same
+bash-commons	gruntwork-io/bash-commons	https://github.com/gruntwork-io/bash-commons/blob/8fd7df247bb35856c6f8552c4688863327a19b68/modules/bash-commons/src/aws.sh	Apache-2.0	same	same
+bash-it	Bash-it/bash-it	https://github.com/Bash-it/bash-it/blob/de438bd69b8cbf2aaaf54479a3f35d6524957b27/bash_it.sh	MIT	differed	different: a job's process group at a terminal that is not its own
+bash-modules	vlisivka/bash-modules	https://github.com/vlisivka/bash-modules/blob/74322c48b917d27c0d7db7940333ceed79b090fb/bash-modules/src/bash-modules/arguments.sh	LGPL-2.1	same	same
+bash-oo	niieani/bash-oo-framework	https://github.com/niieani/bash-oo-framework/blob/0a9ea03e74256f3e4eec252623126b801d3491e2/lib/util/type.sh	MIT	differed	different: the usage of tput
+bash-preexec	rcaloras/bash-preexec	https://github.com/rcaloras/bash-preexec/blob/5ae4758c36e8391fb3932e6ae68c283489fc813d/bash-preexec.sh	MIT	same	same
+bash-raytracer	bewuethr/bash-raytracer	https://github.com/bewuethr/bash-raytracer/blob/cc6f8f16d4a734fcd81ba7ebbf0f80b40be7fa6b/raytracer	MIT	same	same
+bash-snippets	alexanderepstein/Bash-Snippets	https://github.com/alexanderepstein/Bash-Snippets/blob/581a6b4ea681005e3f8add37dbed74aaec65479f/bak2dvd/bak2dvd	MIT	same	same
+bash-tpl	TekWizely/bash-tpl	https://github.com/TekWizely/bash-tpl/blob/ee91e1dd61cdee55ff2587b94bdb0a285cc471e3/bash-tpl	MIT	same	same
+bash2048	JosefZIla/bash2048	https://github.com/JosefZIla/bash2048/blob/e5b490b51c8d4cb59e1b4306f65a99451a2a08e2/bash2048.sh	Unlicense	same	same
+bash3boilerplate	kvz/bash3boilerplate	https://github.com/kvz/bash3boilerplate/blob/7012aa811d38de778ef8d637cbcf065baf683de6/main.sh	MIT	same	same
+bashblog	cfenollosa/bashblog	https://github.com/cfenollosa/bashblog/blob/6a20e3708df22f77eb69cbecebb94ebef77e5d2d/bb.sh	GPL-3.0	same	same
+basher	basherpm/basher	https://github.com/basherpm/basher/blob/7c3d238ce263856edbb99fee000613c01ba5712d/libexec/basher-help	MIT	same	same
+bashful	jmcantrell/bashful	https://github.com/jmcantrell/bashful/blob/178e3707a3a1d44e5c9714a2f8e8ec808f8db4ac/bin/bashful-utils	WTFPL	same	same
+bashtop	aristocratos/bashtop	https://github.com/aristocratos/bashtop/blob/60f95a1a74c8e7e589c02aa03d60141152df8337/bashtop	Apache-2.0	same	same
+bashunit	TypedDevs/bashunit	https://github.com/TypedDevs/bashunit/blob/2fc3ea8ecc3181f65b7597b12c553dc1aca20351/src/assert/core.sh	MIT	differed	same
+bashup-events	bashup/events	https://github.com/bashup/events/blob/c11ca0f424f76707fd0d6c74ad3f34a2584fc229/bashup.events	CC0-1.0	same	same
+bats	bats-core/bats-core	https://github.com/bats-core/bats-core/blob/76427d91811320feb57b36edb6107ef6791af692/libexec/bats-core/bats-exec-file	MIT	differed	same
+brew-install	Homebrew/install	https://github.com/Homebrew/install/blob/505b0489423fa7403b36f1e9e2f491586e2a54e5/install.sh	BSD-2-Clause	same	same
+cheat-sh	chubin/cheat.sh	https://github.com/chubin/cheat.sh/blob/daaf777ab6d56b9ab94bd5ad3111dcb0255cc46d/share/cht.sh.txt	MIT	same	same
+checksec	slimm609/checksec	https://github.com/slimm609/checksec/blob/181cdfa84893a5d72695944efabfa5b56687379c/checksec	BSD-3-Clause	same	same
+chruby	postmodern/chruby	https://github.com/postmodern/chruby/blob/a543a35790e5528b5a67de20e78a7390f5f7606e/share/chruby/chruby.sh	MIT	differed	same
+codecov-bash	codecov/codecov-bash	https://github.com/codecov/codecov-bash/blob/1817ab23d6b35ff6596e48d15db366b71f17ada3/codecov	Apache-2.0	differed	order: two lines of a trace, written by both sides of a pipeline
+commacd	shyiko/commacd	https://github.com/shyiko/commacd/blob/04311044b6159f2f742ca0d46f4b4f9d5e4c0929/commacd.sh	MIT	same	same
+d-awk	wernsey/d.awk	https://github.com/wernsey/d.awk/blob/115975872684a5841a9cc0b9683270245466f2a0/mdown.awk	MIT-0	differed	order: the keys of an array by name come in another order
+deploy	visionmedia/deploy	https://github.com/visionmedia/deploy/blob/229b489ce1d0d98a23f47049fac49ea12fa2d6e7/bin/deploy	MIT	slow	same
+devops-bash	HariSekhon/DevOps-Bash-tools	https://github.com/HariSekhon/DevOps-Bash-tools/blob/53b30b9928cf2ed56d1f5aa827a74357fc03bcd7/lib/utils.sh	MIT	same	same
+dietpi	MichaIng/DietPi	https://github.com/MichaIng/DietPi/blob/8fb5fbae117a04600f1953f9a83b3f58f8c4886a/dietpi/func/dietpi-globals	GPL-2.0	differed	different: what ping says of an option
+discourse-docker	discourse/discourse_docker	https://github.com/discourse/discourse_docker/blob/5c4749e27c6ad64e848a115085ffa3810e9ca62e/launcher	MIT	same	same
+distrobox	89luca89/distrobox	https://github.com/89luca89/distrobox/blob/89c75bb764cbd75351b4bd94924823b1553dfa1b/internal/inside-distrobox/assets/distrobox-init	GPL-3.0	same	same
+dkms	dkms-project/dkms	https://github.com/dkms-project/dkms/blob/6fd9e39b645d18484f3ae08ab531255307aa1e03/dkms.in	GPL-2.0	same	same
+docker-bench	docker/docker-bench-security	https://github.com/docker/docker-bench-security/blob/154869da6418089decf7e1ab0cfca0e1cdfc5c49/functions/functions_lib.sh	Apache-2.0	same	same
+docker-install	docker/docker-install	https://github.com/docker/docker-install/blob/8ad27bd3ac871feabe62f1d926c4067800c1732f/install.sh	Apache-2.0	same	same
+docker-mailserver	docker-mailserver/docker-mailserver	https://github.com/docker-mailserver/docker-mailserver/blob/213b29936bff5e2a4c139b4b571bd85e7e994714/rootfs/usr/local/lib/dms/helpers/ssl.sh	MIT	differed	different: the line numbers of errors inside a sourced file that stops half way
+docker-mariadb	MariaDB/mariadb-docker	https://github.com/MariaDB/mariadb-docker/blob/6d240f3f748945c6269342938ee436c1ed67c53c/docker-entrypoint.sh	GPL-2.0	same	same
+docker-mongo	docker-library/mongo	https://github.com/docker-library/mongo/blob/81c08853947d9521436f113008e72ae9d2a481e3/docker-entrypoint.sh	Apache-2.0	same	same
+docker-mysql	docker-library/mysql	https://github.com/docker-library/mysql/blob/4fc9c40422deb8748321f1a84ed1482881e681f6/docker-entrypoint.sh	GPL-2.0	same	same
+docker-nextcloud	nextcloud/docker	https://github.com/nextcloud/docker/blob/729a0b4c544d19d2e080976c063fcc0ac1f417e9/docker-entrypoint.sh	AGPL-3.0	same	same
+docker-postgres	docker-library/postgres	https://github.com/docker-library/postgres/blob/5f4fd2610c1a678ef1bc7ec2962e39f32d895387/docker-entrypoint.sh	MIT	same	same
+dokku	dokku/dokku	https://github.com/dokku/dokku/blob/f13ea70c50d123c5a6c65c1990966710ad43fc8a/plugins/common/functions	MIT	same	same
+duplicity-backup	zertrin/duplicity-backup.sh	https://github.com/zertrin/duplicity-backup.sh/blob/595aded06f96d91cbe44662712f6e5614ce89220/duplicity-backup.sh	GPL-3.0	same	same
+easy-rsa	OpenVPN/easy-rsa	https://github.com/OpenVPN/easy-rsa/blob/49937965ac202d56987ecc24a7fbb378bfe7096f/easyrsa3/easyrsa	GPL-2.0	same	same
+fff	dylanaraps/fff	https://github.com/dylanaraps/fff/blob/6f2dc6f3a003d24e8b3fd48b046241b486022ad5/fff	MIT	differed	order: what two processes write to a screen at the same moment
+ffmpeg-configure	FFmpeg/FFmpeg	https://github.com/FFmpeg/FFmpeg/blob/483ff23a6e4ae20cea450994f62a01dbb05790c9/configure	LGPL-2.1	same	same
+firecracker	firecracker-microvm/firecracker	https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/tools/devtool	Apache-2.0	same	same
+funcoeszz	funcoeszz/funcoeszz	https://github.com/funcoeszz/funcoeszz/blob/98bee0c092c448cfa0fe241ab63c1fc5b945eb60/zz/zzmat.sh	GPL-2.0	same	same
+fzf-install	junegunn/fzf	https://github.com/junegunn/fzf/blob/f344eab223f217f3ab2bad8005c4eedb19a96634/install	MIT	differed	different: the usage of bash
+git-extras	tj/git-extras	https://github.com/tj/git-extras/blob/823b9d1b086be54d07c6352d427aa5577d005b51/bin/git-changelog	MIT	differed	same
+git-open	paulirish/git-open	https://github.com/paulirish/git-open/blob/63c0e77aaf18b72c839b1113c1e2f9514413643b/git-open	MIT	same	same
+git-quick-stats	git-quick-stats/git-quick-stats	https://github.com/git-quick-stats/git-quick-stats/blob/b2e6344e2defc161aaa2eb992fb550dacefbd454/git-quick-stats	MIT	same	same
+git-recall	Fakerr/git-recall	https://github.com/Fakerr/git-recall/blob/a6de1b235c78475046aa038711884451260f9c20/git-recall	MIT	same	same
+git-secret	sobolevn/git-secret	https://github.com/sobolevn/git-secret/blob/6d0641eef9955bffda5d02808aea416210a8907c/src/_utils/_git_secret_tools.sh	MIT	differed	same
+git-secrets	awslabs/git-secrets	https://github.com/awslabs/git-secrets/blob/7d6b970cbd3c216353cb22b383b70c150140662e/git-secrets	Apache-2.0	same	same
+git-subrepo	ingydotnet/git-subrepo	https://github.com/ingydotnet/git-subrepo/blob/5e0f401f877cb54c4462766eec88e3c5f23d39a6/lib/git-subrepo	MIT	slow	same
+gitflow	nvie/gitflow	https://github.com/nvie/gitflow/blob/d2eee63886e23c27a0c0418603c8264276a86340/git-flow-feature	BSD-2-Clause	same	same
+gitflow-avh	petervanderdoes/gitflow-avh	https://github.com/petervanderdoes/gitflow-avh/blob/40fc2df960d034cb57dd277af7501be6884f767e/gitflow-common	BSD-2-Clause AND LGPL-2.1	slow	same
+gitstatus-prompt	magicmonty/bash-git-prompt	https://github.com/magicmonty/bash-git-prompt/blob/8fd8cb066993c3d2e154075743e74c09b8a06065/gitprompt.sh	BSD-2-Clause	same	same
+goenv	go-nv/goenv	https://github.com/go-nv/goenv/blob/d9f4ec9b080db1c23c3633372f32d85be944ae8e/libexec/goenv-init	MIT	same	same
+grafana-packaging	grafana/grafana	https://github.com/grafana/grafana/blob/6c8f7c0aed3cbe45a488d3e908048ab1a76a35db/packaging/deb/control/postinst	AGPL-3.0	same	same
+gvm	moovweb/gvm	https://github.com/moovweb/gvm/blob/dd652539fa4b771840846f8319fad303c7d0a8d2/scripts/install	MIT	same	same
+hadoop-functions	apache/hadoop	https://github.com/apache/hadoop/blob/21f8df53c23f556b66cda1cd020a41e026cc96ae/hadoop-common-project/hadoop-common/src/main/bin/hadoop-functions.sh	Apache-2.0	same	same
+helm-get	helm/helm	https://github.com/helm/helm/blob/11ae875996fd1fdab41ff044d08c0e5d416692b0/scripts/get-helm-3	Apache-2.0	same	same
+heroku-nodejs	heroku/heroku-buildpack-nodejs	https://github.com/heroku/heroku-buildpack-nodejs/blob/2b84e3d54069483bbe2462b96dbcf27f2ecc5266/bin/compile	MIT	same	same
+homeshick	andsens/homeshick	https://github.com/andsens/homeshick/blob/5a7c0ee29209936e9587d10011cfe11125cdf5a3/bin/homeshick	MIT	same	same
+hosts	xwmx/hosts	https://github.com/xwmx/hosts/blob/8b15b1d845f3e9bd3b76878c84b1067c2a45449c/hosts	MIT	same	same
+influxdata-docker	influxdata/influxdata-docker	https://github.com/influxdata/influxdata-docker/blob/79f79f53daa2d03eeae125d64ae6dc8b2dbe90d1/influxdb/2.10/entrypoint.sh	MIT	same	same
+jabba	shyiko/jabba	https://github.com/shyiko/jabba/blob/4202bb6203800bdd6fb5a5b96f460c04de373fcf/install.sh	none stated	same	same
+jbol	fadado/JBOL	https://github.com/fadado/JBOL/blob/c8178a7caec08b94aec59bd7831f176e8a5f2ca2/fadado.github.io/string/snobol.jq	MIT	differed	different: the self-tests of a C interface, which ours has not
+jenkins-packaging	jenkinsci/packaging	https://github.com/jenkinsci/packaging/blob/f8554946fdf66f62874763b1faad18ad494570de/systemd/migrate.sh	MIT	differed	same
+jenv	jenv/jenv	https://github.com/jenv/jenv/blob/a771525269be4637e5b29d6adbba28be93953c02/libexec/jenv-rehash	MIT	same	same
+json-awk	step-/JSON.awk	https://github.com/step-/JSON.awk/blob/7185bf0afc786ae3ca0250a3fda4dfcf3c23f0d3/JSON.awk	MIT OR Apache-2.0	same	same
+json-sh	dominictarr/JSON.sh	https://github.com/dominictarr/JSON.sh/blob/0d5e5c77365f63809bf6e77ef44a1f34b0e05840/JSON.sh	MIT OR Apache-2.0	same	same
+k3s-install	k3s-io/k3s	https://github.com/k3s-io/k3s/blob/e5d2c97f9f0038388ed808ede52df86a6d492595/install.sh	Apache-2.0	same	same
+kaldi-utils	kaldi-asr/kaldi	https://github.com/kaldi-asr/kaldi/blob/e02e35f0254bb033fab73d1df99fc34123e31d56/egs/wsj/s5/utils/fix_data_dir.sh	Apache-2.0	same	same
+kerl	kerl/kerl	https://github.com/kerl/kerl/blob/e2e0ac5dc3dd8f49ce65e3db87f06986127b478a/kerl	MIT	same	same
+kube-ps1	jonmosco/kube-ps1	https://github.com/jonmosco/kube-ps1/blob/83265e43e514921c82b3e7066a4109fe184a2939/kube-ps1.sh	Apache-2.0	same	same
+kubectx	ahmetb/kubectx	https://github.com/ahmetb/kubectx/blob/12ad6fb22e8c546ee2b54e7de38aa51c906832f7/kubectx	Apache-2.0	same	same
+kubetail	johanhaleby/kubetail	https://github.com/johanhaleby/kubetail/blob/3a4d75f39e1def182407c5a6905ebce1f0892417/kubetail	Apache-2.0	differed	order: a message about a job that a signal ended comes once, and not twice
+libvpx-configure	webmproject/libvpx	https://github.com/webmproject/libvpx/blob/c178e2fa2dce5e72d48414952b0b7595f6f4492e/configure	BSD-3-Clause	same	same
+linenum	rebootuser/LinEnum	https://github.com/rebootuser/LinEnum/blob/c47f9b226d3ce2848629f25fe142c1b2986bc427/LinEnum.sh	MIT	same	same
+linux-timemachine	cytopia/linux-timemachine	https://github.com/cytopia/linux-timemachine/blob/bc947eb998aed9f94a2772d5ab91060d3602c059/timemachine	MIT	same	same
+liquidprompt	liquidprompt/liquidprompt	https://github.com/liquidprompt/liquidprompt/blob/dd419aab9f86f5d5df7ad28faf70d7c31632ec04/liquidprompt	AGPL-3.0	same	same
+log4sh	kward/log4sh	https://github.com/kward/log4sh/blob/2ca6e1e2ff4463f22650da62da33d0fb9dcb6eb1/log4sh	Apache-2.0, with files under the LGPL	same	same
+lse	diego-treitos/linux-smart-enumeration	https://github.com/diego-treitos/linux-smart-enumeration/blob/b83a26f91641f85705c802f44aacb2ec42002157/lse.sh	GPL-3.0	same	same
+lynis	CISOfy/lynis	https://github.com/CISOfy/lynis/blob/a9527dc768f447bce71205fa3f2b0f78492844c0/include/functions	GPL-3.0	same	same
+makesure	xonixx/makesure	https://github.com/xonixx/makesure/blob/a08bb71610983a85b7f4c488259f0a766b8b0d46/makesure.awk	MIT	differed	order: the keys of an array by name come in another order
+mkinitcpio	archlinux/mkinitcpio	https://github.com/archlinux/mkinitcpio/blob/44228424d7a0f4d427c7cf487f2cd32a88890359/mkinitcpio	GPL-2.0	differed	same
+mo	tests-always-included/mo	https://github.com/tests-always-included/mo/blob/25693f86d03ff870597d59693d7f7490f495339d/mo	MIT	differed	order: the keys of an array by name come in another order
+moby-check	moby/moby	https://github.com/moby/moby/blob/21e3f5ed3f80b7a60086050a725a130227d4bffc/contrib/check-config.sh	Apache-2.0	same	same
+mysql-primer	BMDan/tuning-primer.sh	https://github.com/BMDan/tuning-primer.sh/blob/1a47f7cd7ce9490653743fbeaae0f6883597aafb/tuning-primer.sh	GPL-2.0	same	same
+mysqldump-secure	cytopia/mysqldump-secure	https://github.com/cytopia/mysqldump-secure/blob/1693ff3c900e71030bef0cf644c84ef5c0e2d537/bin/mysqldump-secure	MIT	slow	same
+n	tj/n	https://github.com/tj/n/blob/443f75e6bb425f1a2d6e36c4b2032e6e9b6e1e99/bin/n	MIT	same	same
+nave	isaacs/nave	https://github.com/isaacs/nave/blob/56dc7da75a22df3ad1b39f186b4075835b94c753/nave.sh	BlueOak-1.0.0	same	same
+nb	xwmx/nb	https://github.com/xwmx/nb/blob/62b95673a22d29bf2acbacffc114a675d187ca57/nb	AGPL-3.0	same	same
+neofetch	dylanaraps/neofetch	https://github.com/dylanaraps/neofetch/blob/ccd5d9f52609bbdcd5d8fa78c4fdb0f12954125f/neofetch	MIT	same	same
+nerdfetch	ThatOneCalculator/NerdFetch	https://github.com/ThatOneCalculator/NerdFetch/blob/983aff50423f21b403c3a137775e29c762320f41/nerdfetch	MIT	slow	same
+netdata-install	netdata/netdata	https://github.com/netdata/netdata/blob/40135e27c2c1acd11f19dcc9d25db1bd7f2400c3/packaging/installer/kickstart.sh	GPL-3.0	same	same
+nginx-analyzer	aldotobing/nginx-access-log-analyzer	https://github.com/aldotobing/nginx-access-log-analyzer/blob/917e8daa708710d9d51d1eeea80771b3e478c5dc/nginx-today-log.sh	MIT	differed	same
+nixpkgs-stdenv	NixOS/nixpkgs	https://github.com/NixOS/nixpkgs/blob/789982a88744a431dc7644a451de7c19827c2dc2/pkgs/stdenv/generic/setup.sh	MIT	same	same
+nodenv	nodenv/nodenv	https://github.com/nodenv/nodenv/blob/5565bec5a2d10403ff3ab32e6d4657b28f3a9c8c/libexec/nodenv-init	MIT	same	same
+notes	pimterry/notes	https://github.com/pimterry/notes/blob/a6f3d029761e2571e70dfca94777a223546f919f/notes	MIT	same	same
+nvm	nvm-sh/nvm	https://github.com/nvm-sh/nvm/blob/3c8424b01b396cec41856c94b9fcad27a23d847d/nvm.sh	MIT	same	same
+nyr-openvpn	Nyr/openvpn-install	https://github.com/Nyr/openvpn-install/blob/7ff931a00c37a6806bd1fa8cb61bf3369d963e94/openvpn-install.sh	MIT	same	same
+obackup	deajan/obackup	https://github.com/deajan/obackup/blob/8ccf304a20860743d709312c2b1110c73574b105/obackup.sh	BSD-3-Clause	same	same
+oh-my-bash	ohmybash/oh-my-bash	https://github.com/ohmybash/oh-my-bash/blob/94c2977eda06f230aafa9628fcd869123f01896b/oh-my-bash.sh	MIT	same	same
+ohmyzsh-install	ohmyzsh/ohmyzsh	https://github.com/ohmyzsh/ohmyzsh/blob/632ed7fc4db05c69070e0aae261a16c0401ce89a/tools/install.sh	MIT	same	same
+openresolv	NetworkConfiguration/openresolv	https://github.com/NetworkConfiguration/openresolv/blob/8998c2e9f7ff43943d9de6c9db076a4a2a8168cf/resolvconf.in	BSD-2-Clause	differed	same
+openvpn-install	angristan/openvpn-install	https://github.com/angristan/openvpn-install/blob/b330a02a1a3004a40698a9f3f98305e2b56dc75b/openvpn-install.sh	MIT	same	same
+openwrt-functions	openwrt/openwrt	https://github.com/openwrt/openwrt/blob/80e89d38d9a04f61e1414889b3e79473a652ece2/package/base-files/files/lib/functions.sh	GPL-2.0	same	same
+osync	deajan/osync	https://github.com/deajan/osync/blob/c3f77008b1acf19de72fba92eddce068d5b5437b/osync.sh	BSD-3-Clause	same	same
+pash	dylanaraps/pash	https://github.com/dylanaraps/pash/blob/6b821ac913b07f23b61b4b8bece6c07bd6d2098a/pash	MIT	same	same
+pfetch	dylanaraps/pfetch	https://github.com/dylanaraps/pfetch/blob/a906ff89680c78cec9785f3ff49ca8b272a0f96b/pfetch	MIT	same	same
+phpenv	phpenv/phpenv	https://github.com/phpenv/phpenv/blob/7f5b90805fd1ae6dca8752d72656847a0dd90246/libexec/phpenv-rehash	MIT	same	same
+pi-gen	RPi-Distro/pi-gen	https://github.com/RPi-Distro/pi-gen/blob/ef670ac8d460d683c25cebdfededcdf782d7ae92/build.sh	BSD-3-Clause	same	same
+pi-sys-mods	RPi-Distro/raspberrypi-sys-mods	https://github.com/RPi-Distro/raspberrypi-sys-mods/blob/15fa44812659b8cfab0b8605ac2b525c1277ff51/debian/raspberrypi-sys-mods.postinst	BSD-3-Clause	same	same
+pihole	pi-hole/pi-hole	https://github.com/pi-hole/pi-hole/blob/f961c0b318cbfdb2e3e628e2f60c35952a915968/gravity.sh	EUPL-1.2	same	same
+pipes-sh	pipeseroni/pipes.sh	https://github.com/pipeseroni/pipes.sh/blob/581792d4e0ea51e15889ba14a85db1bc9727b83d/pipes.sh	MIT	same	same
+pivpn	pivpn/pivpn	https://github.com/pivpn/pivpn/blob/dc449dff210d96631d543dbeff6294e639d0a41b/auto_install/install.sh	MIT	differed	same
+pyenv	pyenv/pyenv	https://github.com/pyenv/pyenv/blob/f74b67071246c9217bab633f09e1580885578e6b/libexec/pyenv-init	MIT	same	same
+raspi-config	RPi-Distro/raspi-config	https://github.com/RPi-Distro/raspi-config/blob/22cea75ecbcb8e6f6e2e80a7f565d6cfe154bc02/raspi-config	MIT	differed	different: what parted says of a folder, and whiptail without a terminal
+rbenv	rbenv/rbenv	https://github.com/rbenv/rbenv/blob/305403b95d9676f60218904ea7bdd33694ba366e/libexec/rbenv-init	MIT	same	same
+rcm	thoughtbot/rcm	https://github.com/thoughtbot/rcm/blob/f1e5b2de10803e194335ed5a8d1078edaede936f/share/rcm.sh.in	BSD-3-Clause	same	same
+rear	rear/rear	https://github.com/rear/rear/blob/dce1ab80520f7e33926f9e53bbcf34a276ac0120/usr/sbin/rear	GPL-3.0	differed	same
+roundup	bmizerany/roundup	https://github.com/bmizerany/roundup/blob/f526c39ee293adcb4d41f353f2cfd71054db3242/roundup.sh	MIT	same	same
+rpi-update	raspberrypi/rpi-update	https://github.com/raspberrypi/rpi-update/blob/2ca16349e04aaa2c3298f9528eea07eae3e08ea8/rpi-update	MIT	same	same
+rsync-time-backup	laurent22/rsync-time-backup	https://github.com/laurent22/rsync-time-backup/blob/9b3ea2d41036bcebb8da4564cab35b5019a552cd/rsync_tmbackup.sh	MIT	same	same
+ruby-build	rbenv/ruby-build	https://github.com/rbenv/ruby-build/blob/e41314c3c7dce3cb42c4e11c3d4b1e0593ad021b/bin/ruby-build	MIT	same	same
+ruby-install	postmodern/ruby-install	https://github.com/postmodern/ruby-install/blob/bf2d93b2d427727a08b55186fec94d81eea7ec08/share/ruby-install/ruby-install.sh	MIT	differed	same
+runawk	cheusov/runawk	https://github.com/cheusov/runawk/blob/f2755d471bd3f2df76971117d15386a866b7941d/modules/alt_getopt.awk	MIT	differed	order: which of two missing functions is named first
+sameersbn-postgresql	sameersbn/docker-postgresql	https://github.com/sameersbn/docker-postgresql/blob/f5b7752b9336b89a651541cf9872e6fe5cff4e4e/runtime/functions	MIT	differed	same
+sbt-extras	dwijnand/sbt-extras	https://github.com/dwijnand/sbt-extras/blob/3753978124ced8fe1e1c50193368c16233606a05/sbt	BSD-3-Clause	same	same
+screenfetch	KittyKatt/screenFetch	https://github.com/KittyKatt/screenFetch/blob/539632db75b80fb4ad15eda093322823acec8beb/screenfetch-dev	GPL-3.0	same	same
+sedchess	bolknote/SedChess	https://github.com/bolknote/SedChess/blob/b6923adc627c4543bd3d8d52f68452034f644640/chess.sed	none stated	same	same
+sedlisp	shinh/sedlisp	https://github.com/shinh/sedlisp/blob/091ad5c700376e9e2dd514d0098e49635712fb75/sedlisp.sed	none stated	same	same
+semver-tool	fsaintjacques/semver-tool	https://github.com/fsaintjacques/semver-tool/blob/1a547a75f946717223fb7ca821ba6f3f337e9aca/src/semver	Apache-2.0	same	same
+shdotenv	ko1nksm/shdotenv	https://github.com/ko1nksm/shdotenv/blob/1b40f4162588ba714961f785acbaab831df08e6b/src/parser.awk	MIT	same	same
+shellgames	bolknote/shellgames	https://github.com/bolknote/shellgames/blob/3e43ec2329ac4dec5f5150832929371759aba9fd/chess.sh	none stated	differed	different: what bind says when its output is closed
+shellspec	shellspec/shellspec	https://github.com/shellspec/shellspec/blob/f2d13f991885ef44e6b54e571e0842222251b111/lib/general.sh	MIT	same	same
+shfm	dylanaraps/shfm	https://github.com/dylanaraps/shfm/blob/696318e94792a2a81449e3b419689dfc017498f9/shfm	MIT	same	same
+shocco	rtomayko/shocco	https://github.com/rtomayko/shocco/blob/7489fe09c9c33a25073ba249cd0102fd8e71db6a/shocco.sh	MIT	same	same
+skalibs	skarnet/skalibs	https://github.com/skarnet/skalibs/blob/726a47c29e5d9d454d9592969d4b057e0ea747d2/configure	ISC	same	same
+sokoban-sed	aureliojargas/sokoban.sed	https://github.com/aureliojargas/sokoban.sed/blob/c384cb5f53805f5ea4c4490b9df652f02935726b/sokoban.sed	GPL-2.0	same	same
+spectre-meltdown	speed47/spectre-meltdown-checker	https://github.com/speed47/spectre-meltdown-checker/blob/ee78a7793ab0f4d8035b8838a9976f0d9bfd2d95/spectre-meltdown-checker.sh	GPL-3.0	same	same
+ssg	fmash16/ssg5	https://github.com/fmash16/ssg5/blob/3de8b6eacc4ab06070676413cee4ea3a11b89cce/ssg5	ISC	same	same
+tailscale-install	tailscale/tailscale	https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/scripts/installer.sh	BSD-3-Clause	same	same
+testssl	testssl/testssl.sh	https://github.com/testssl/testssl.sh/blob/c9a5874917439394cac414d7940ed4cd588f24d8/testssl.sh	GPL-2.0	differed	different: openssl without old ciphers, and without a date in its version
+tetris	kt97679/tetris	https://github.com/kt97679/tetris/blob/b2c10b65d6a31eff0a3cbb82b2fc392436df0315/tetris.sh	WTFPL	same	same
+tmux-resurrect	tmux-plugins/tmux-resurrect	https://github.com/tmux-plugins/tmux-resurrect/blob/cff343cf9e81983d3da0c8562b01616f12e8d548/scripts/save.sh	MIT	differed	same
+todo-txt	todotxt/todo.txt-cli	https://github.com/todotxt/todo.txt-cli/blob/ebb88d47b1c5f2e2b0979f27f06c93298f366423/todo.sh	GPL-3.0	same	same
+tomdoc-sh	tests-always-included/tomdoc.sh	https://github.com/tests-always-included/tomdoc.sh/blob/14cb04fcf4738da9551d6554f3273c4b59186ee6/tomdoc.sh	MIT, with a file under the GPL-2.0	same	same
+tpm	tmux-plugins/tpm	https://github.com/tmux-plugins/tpm/blob/e261deb1b47614eed3400089ce7197dc68acc4eb/scripts/helpers/plugin_functions.sh	MIT	differed	same
+translate-shell	soimort/translate-shell	https://github.com/soimort/translate-shell/blob/dc67af4e66ca7b33381e5013204d954c86a6fe37/include/Main.awk	Unlicense	differed	different: awk names the reason when a server is not reached
+txt2regex	aureliojargas/txt2regex	https://github.com/aureliojargas/txt2regex/blob/0f4199127225f021ef3825f3c43ab450748f32dc/txt2regex.sh	GPL-2.0	slow	same
+unix-privesc	pentestmonkey/unix-privesc-check	https://github.com/pentestmonkey/unix-privesc-check/blob/c7d27e8a2d2d54540778c6d7c1c5bcc290dbba1a/lib/misc/file	GPL-2.0	same	same
+void-packages	void-linux/void-packages	https://github.com/void-linux/void-packages/blob/df9bad0942905a92f3c48db955bdf970e78d080c/xbps-src	BSD-2-Clause	same	same
+wireguard-install	angristan/wireguard-install	https://github.com/angristan/wireguard-install/blob/a7fb2451cb0fc91b42948b41755d8b081e433242/wireguard-install.sh	MIT	same	same
+yabs	masonr/yet-another-bench-script	https://github.com/masonr/yet-another-bench-script/blob/8d3c930c2e47d88327599321d8c1b500ef3fd0df/yabs.sh	WTFPL	same	same
+yadm	yadm-dev/yadm	https://github.com/yadm-dev/yadm/blob/bbb58e6625de5d934fd49b4b81c1981e137e3057/yadm	GPL-3.0	same	same
+z	rupa/z	https://github.com/rupa/z/blob/d37a763a6a30e1b32766fecc3b8ffd6127f8a0fd/z.sh	WTFPL	differed	order: the keys of an array by name come in another order
+zfs-auto-snapshot	zfsonlinux/zfs-auto-snapshot	https://github.com/zfsonlinux/zfs-auto-snapshot/blob/92db087bb019957166ee70c88c6c967e5fd28a70/src/zfs-auto-snapshot.sh	GPL-2.0	same	same

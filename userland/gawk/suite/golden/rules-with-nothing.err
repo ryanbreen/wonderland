@@ -1,0 +1,5 @@
+{prog}: cmd. line:1: each rule must have a pattern or an action part
+{prog}: cmd. line:6: each rule must have a pattern or an action part
+{prog}: cmd. line:6: each rule must have a pattern or an action part
+{prog}: cmd. line:6: ;BEGIN { x y( }
+{prog}: cmd. line:6:               ^ syntax error

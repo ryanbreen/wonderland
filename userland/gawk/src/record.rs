@@ -2,6 +2,7 @@
 //! program asks for them, and stay places in the record until one of them is
 //! assigned.
 use super::{
+    held::Held,
     pattern::{Matches, Pattern},
     units,
     value::Value,
@@ -331,7 +332,7 @@ pub(super) fn csv_fields(s: &[u8]) -> Vec<Vec<u8>> {
 #[derive(Debug, Default)]
 pub(super) struct Record {
     /// The text is a part of this, which can be the buffer of a reader.
-    buf: Rc<Vec<u8>>,
+    buf: Rc<Held>,
     start: usize,
     end: usize,
     input: bool,
@@ -368,7 +369,7 @@ impl Record {
     }
     /// Take a new record that is a part of BUF.
     #[inline]
-    pub(super) fn point(&mut self, buf: &Rc<Vec<u8>>, part: Span, ascii: bool) {
+    pub(super) fn point(&mut self, buf: &Rc<Held>, part: Span, ascii: bool) {
         if !Rc::ptr_eq(&self.buf, buf) {
             self.buf = buf.clone();
         }
@@ -392,11 +393,11 @@ impl Record {
     }
     fn replace(&mut self, text: &mut Vec<u8>) {
         match Rc::get_mut(&mut self.buf) {
-            Some(old) => std::mem::swap(old, text),
+            Some(old) => std::mem::swap(&mut **old, text),
             // A value or a reader holds the old text. The next one needs room as well.
             None => {
                 let room = Vec::with_capacity(text.capacity());
-                self.buf = Rc::new(std::mem::replace(text, room));
+                self.buf = Rc::new(std::mem::replace(text, room).into());
             }
         }
         (self.start, self.end) = (0, self.buf.len());
@@ -517,6 +518,17 @@ impl Record {
     #[inline]
     pub(super) fn text(&self) -> &[u8] {
         &self.buf[self.start..self.end]
+    }
+    /// Where the text is, or the one of field I. It is known.
+    pub(super) fn place(&self, i: usize) -> Option<(&Held, Range<usize>)> {
+        if i == 0 {
+            return Some((&self.buf, self.start..self.end));
+        }
+        if self.changed {
+            return self.values.get(i - 1)?.place();
+        }
+        let span = self.spans.get(i - 1)?;
+        Some((&self.buf, self.start + span.start..self.start + span.end))
     }
     pub(super) fn value(&self) -> Value {
         if self.start == self.end && !self.input && !self.changed {

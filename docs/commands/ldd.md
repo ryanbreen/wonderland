@@ -46,6 +46,6 @@ ldconfig(8) puts the libraries of the folders into the cache that `/etc/ld.so.co
 
 ## Limits
 
-Results describe a static search. There are no runtime addresses. For the Linux dynamic interpreter, the virtual shared object name is inferred. Version reporting uses the ELF section directory. The search omits the libraries for processors with more features, in directories such as glibc-hwcaps. A cache in the form of glibc before 2.32 is not read. Relocation checks use dynamic symbol names. They do not simulate loader binding rules, runtime loading, or constructor side effects.
+Results describe a static search. The address in parentheses is one that the library could have: the system chooses another in each process. For the Linux dynamic interpreter, the virtual shared object name is inferred. Version reporting uses the ELF section directory. The search omits the libraries for processors with more features, in directories such as glibc-hwcaps. A cache in the form of glibc before 2.32 is not read. Relocation checks use dynamic symbol names. They do not simulate loader binding rules, runtime loading, or constructor side effects.
 
 [Manual page](../../userland/man/pages/man1/ldd.1) · [All commands](README.md)

@@ -1,0 +1,143 @@
+# What prints commands writes those of a substitution in the layout of its own.
+f() {
+ a=$( (echo 1; ) ); b=$(   { echo 1; } ;); c=$(<file); d=$( < file ); e=$(); g=$( ); h=$(
+   echo 1
+   echo 2
+ )
+ i=$(while read -r x; do echo $x; done < f | sort;)
+ j=$(case $x in a) echo 1;; b|c) echo 2;; esac)
+ k=$(for i in 1 2; do echo $i; done)
+ l=$(cat <<X
+q $(echo  2;)
+X
+)
+ m=$(cat <<X; echo 2
+q
+X
+)
+ n=$(echo $(echo   3;) "$(echo  4;)" '$(echo   5;)' `echo   6;`)
+ o=${x:-$(echo   7;)} p="${x#$(echo   8;)}" q=$((1+$(echo   9;)))
+ r=( $(echo   10;) "$(echo   11;)" [3]=$(echo   12;) )
+ [[ $(echo   13;) == $(echo   14;) && -n $(echo   15;) ]]
+ case $(echo   16;) in $(echo   17;)) : ;; esac
+ cat <(echo   18;) > >(echo   19;) < $(echo   20;)
+ cat <<X
+ $(echo   21;)
+X
+ cat <<< $(echo   22;)
+ for z in $(echo   23;); do :; done
+ (( $(echo   24;) )); let x=$(echo   25;)
+ for (( i=$(echo   26;); i<1; i++ )); do :; done
+ s=$(f() { echo   27; }; f); t=$(echo a & echo b &); u=$(a && b || c | d;)
+ v=$( [[ a == b ]] ; (( 1 )) ); w=$(! a; time b); y[$(echo   28;)]=1; z=$'a\tb'$(echo   $'c\td';)
+ aa=$(if a; then
+   b
+   c
+  elif d; then e; else
+   f
+  fi); bb=$(select x in 1; do :; done; until a; do b; done)
+ cc=$(echo a \
+   b); dd=$(echo "a
+  b"   c); ee=$(# comment
+  echo 1 # more
+  ); ff=$(echo 1;
+  
+  echo 2); gg=$(echo >a 2>&1  <b); hh=$(a=1 b=2   cmd); ii=$(coproc x { a; })
+ jj=$(echo |& cat;); kk=$(((1+2)*3)); ll=$( ((1+2)) ); mm=$( (a) | (b) ); nn=$(exec 3>&- 4<&5)
+ oo=$(
+  while a; do
+   b; done
+  { c
+    d; }
+  (e
+   f)
+  g )
+}
+declare -f f
+trap 'echo "D: $BASH_COMMAND"' DEBUG
+x=$(echo   1;)
+echo "$(echo   2;
+echo 3)"
+trap - DEBUG
+set -x; x=$(echo   1;)
+set +x
+sleep 0.1$(echo;   echo) & jobs; wait
+type f | { read -r name; echo "$name"; }
+
+trap - DEBUG
+f() {
+ a=$(cat <<X
+q
+X
+echo 2
+echo 3)
+ b=$(a &
+ b
+ c & d
+ )
+ c=$(f() { a
+  b; c; }
+  f
+  g() ( a
+  b )
+ )
+ d=$({ a; b
+ c; }; (a; b
+ c))
+ e=$(while a
+ b; do c
+ d; e; done)
+ g=$(if a
+ b; then c; fi; case x in a) b
+ c;; d) e; f;; esac)
+ h=$(a |
+  b &&
+  c; cat <<X | d
+q
+X
+ e)
+ i=$(cat <<X; cat <<Y
+q
+X
+r
+Y
+)
+ j=$(cat <<-X && b
+	q
+	X
+  c)
+ k=$(a
+ 
+ # c
+ b)
+ l=$(a | (b) ); m=$( (a); b ); n=$( ! (a) ); o=$(time (a)); p=$(   ((1))); q=$( (a) >b )
+ for ((i=0;i<1;i++ )); do :; done
+ for (( i=0 ; i<1 ; i++ )); do :; done
+ for (( ; ; )); do :; done
+ if true; then x=$(if a; then b; fi); fi
+ r=$(if a; then b
+ elif c; then d
+ e; else f; g; fi)
+ s=$(
+  for x; do a; done
+  for x in "$@"; do a; b
+  done )
+ t=$(<a;); u=$(<a >b); v=$(3<a); w=$(< a); z=$(a<b); za=$(>a)
+ zb="$(echo "$(echo 1;)" ;)" zc=$'x\'y' zd=$(echo $'x\'y';)
+ ze=$(echo 'a;' \; "b  ;" ;)
+ zf=`echo $(echo 1;)`
+ zg=$(a=(1  2   3); declare -A b=([x]=$(echo 1;)))
+}
+declare -f f
+{ echo a
+echo $(echo b;)
+sleep 0.1; } & jobs; wait
+
+f() { 
+ for ((i=0;i<1;i++ )); do :; done
+ for (( i=0 ; i<1 ; i++ )); do :; done
+ for (( i=0 ;  i<1  ;   i++   )); do :; done
+ for (( ; ; )); do :; done
+ for ((;;)); do :; done
+ for ((  a  ;;)); do :; done
+}; declare -f f

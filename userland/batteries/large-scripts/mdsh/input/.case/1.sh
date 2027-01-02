@@ -1,0 +1,1 @@
+bin/mdsh --help; bin/mdsh; printf '# T\n\n```shell\necho hi\n```\n\n```json\n{"a":1}\n```\n\n```python @main\nprint(2)\n```\n\n```shell @import x\necho "$1"\n```\n' > a.md; bin/mdsh --compile a.md; bin/mdsh a.md; bin/mdsh --eval mdsh.md | head -50; bin/mdsh --out o a.md; cat o; bin/mdsh -c nosuch

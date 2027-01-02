@@ -1,0 +1,23 @@
+== bash ends
+after 4 4
+= 0
+== bash dies
+= 130
+== bash stays
+whole
+after 0 0
+= 0
+== bash dies | cat
+= 130
+== ( bash ends; echo in $? )
+in 4
+after 0 0
+= 0
+== if bash ends; then :; else echo no; fi
+no
+after 0 0
+= 0
+== x=$(bash ends)
+= 130
+== echo > go; sleep 5
+= 130

@@ -1,0 +1,1 @@
+export JAVA_HOME=$PWD/jdk; dash bin/daemon.sh; echo $?; dash bin/daemon.sh --java-home $JAVA_HOME run; echo $?; dash bin/daemon.sh --nosuch; echo $?; dash bin/daemon.sh --help; sh bin/tool-wrapper.sh a b; sh bin/setclasspath.sh; echo $?

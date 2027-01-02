@@ -6,7 +6,7 @@ use bu_sys::{
     handlers, process,
     signal::{self, Sigaction, Signal, SignalSet},
     terminal::{window_size, TCSANOW},
-    Termios,
+    Entry, Found, Look, Termios,
 };
 use std::{
     fs,
@@ -14,7 +14,7 @@ use std::{
     os::{
         fd::{AsFd, BorrowedFd, IntoRawFd},
         unix::{
-            fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+            fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
             net::{UnixListener, UnixStream},
         },
     },
@@ -23,8 +23,29 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The socket of a server, as it was made. Its path can lead to something else at any time.
+#[derive(Clone, Copy)]
+pub struct Socket { dev: u64, ino: u64 }
+
+impl Socket {
+    /// Change the mode of the socket if it still stands at this path, and never that of anything else.
+    pub fn change_mode(self, path: &Path, mode: impl FnOnce(u32) -> u32) -> io::Result<()> {
+        let (found, look) = socket_at(path)?;
+        if (look.dev, look.ino) != (self.dev, self.ino) { return Err(io::ErrorKind::NotFound.into()); }
+        found.set_mode(mode(look.mode & 0o7777))
+    }
+}
+
+/// The socket at a path, held where the system can do that. A link to one is none.
+fn socket_at(path: &Path) -> io::Result<(Found<'_>, Look)> {
+    let found = Found::open(Entry { parent: None, name: path }, false)?;
+    let look = found.look()?;
+    if look.mode & bu_sys::S_IFMT != bu_sys::S_IFSOCK { return Err(io::ErrorKind::NotFound.into()); }
+    Ok((found, look))
+}
+
 /// Make the socket. One that nobody listens on goes away first, and nothing else does, a link to one included.
-pub fn listen(path: &Path) -> Result<UnixListener, String> {
+pub fn listen(path: &Path) -> Result<(UnixListener, Socket), String> {
     let failed = |error: io::Error| format!("error creating {} ({})", path.display(), bu_diag::file_error(&error));
     match fs::symlink_metadata(path) {
         Ok(about) if about.file_type().is_socket() => fs::remove_file(path).map_err(failed)?,
@@ -33,8 +54,9 @@ pub fn listen(path: &Path) -> Result<UnixListener, String> {
         Err(error) => return Err(failed(error)),
     }
     let listener = UnixListener::bind(path).map_err(failed)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(failed)?;
-    Ok(listener)
+    let (found, look) = socket_at(path).map_err(failed)?;
+    found.set_mode(0o600).map_err(failed)?;
+    Ok((listener, Socket { dev: look.dev, ino: look.ino }))
 }
 
 /// The next client. When this one cannot be let in because the server has too many files open, the server is to leave the

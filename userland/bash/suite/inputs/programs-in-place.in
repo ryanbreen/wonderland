@@ -1,0 +1,24 @@
+# A program that is all a process has takes its place, also with an action for ERR.
+e() { echo "$1 ERR $BASH_SUBSHELL"; }
+(trap 'e in' ERR; env false); echo "1 $?"
+echo '[ "$PPID" = "$1" ] && echo in place || echo below' > below
+set -E
+trap 'e o' ERR
+me() { $BASH below $$; }
+$BASH below $$ & wait
+($BASH below $$)
+( ($BASH below $$) )
+me & wait
+(env false); echo "2 $?"
+( (env false) ); echo "3 $?"
+(env true; env false); echo "4 $?"
+( { env false; } ); echo "5 $?"
+(x=1 env false); echo "6 $?"
+env true | env false; echo "7 $?"
+env false & wait $!; echo "8 $?"
+{ env true; env false; } & wait $!; echo "9 $?"
+x=$( (env false) ); echo "10 $?" "$x"
+# The redirections of a subshell are its own.
+(false) > /dev/null; echo "11 $?"
+(env false) > /dev/null; echo "12 $?"
+if (exit 3) > /dev/null; then :; fi; echo "13 $?"

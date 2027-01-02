@@ -1,0 +1,2 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+chmod 755 tools/build.sh src/gengetoptions src/getoptions examples/advanced.sh examples/generate_parser.sh examples/your-script.sh examples/bench.sh examples/regenerate-your-script.sh examples/generate_library.sh examples/example.sh examples/subcmd.sh examples/basic.sh examples/prehook.sh

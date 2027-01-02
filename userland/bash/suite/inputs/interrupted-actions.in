@@ -1,0 +1,34 @@
+# After Ctrl-C each action runs once, and the script ends as its command did.
+set -m
+mkfifo go
+echo 'echo > go; sleep 5' > dies
+echo 'trap "exit 0" INT; echo > go; sleep 5' > fine
+echo 'trap "exit 130" INT; echo > go; sleep 5' > own
+echo 'trap "" INT; echo > go; sleep .3' > stays
+t() {
+    echo "== ${1//\$BASH/bash}"
+    echo "$1" > script
+    $BASH script &
+    read -r < go; sleep .2
+    kill -INT -- -$!
+    wait $!
+    echo "= $?"
+}
+X="trap 'echo EXIT \$?' EXIT;" I="trap 'echo INT \$?' INT;" E="trap 'echo ERR \$?' ERR;"
+{
+t "$X \$BASH dies; echo after \$?"
+t "$X \$BASH fine; echo after \$?"
+t "$X \$BASH own; echo after \$?"
+t "$X \$BASH stays; echo after \$?"
+t "$X $I \$BASH dies; echo after \$?"
+t "$X $I $E set -e; \$BASH dies; echo after \$?"
+t "$X $I $E \$BASH own; echo after \$?"
+t "$X $E \$BASH dies; echo after \$?"
+t "$X trap '' INT; \$BASH dies; echo after \$?"
+t "$X f() { \$BASH dies; echo in \$?; }; f; echo after \$?"
+t "$X ( \$BASH dies ); echo after \$?"
+t "$X x=\$( \$BASH dies; echo in ); echo after \$? \$x"
+t "$X \$BASH dies | cat; echo after \$?"
+t "$X $I \$BASH dies | cat; echo after \$?"
+t "$X for i in 1 2; do \$BASH dies; echo \$i; done; echo after \$?"
+} 2>&1

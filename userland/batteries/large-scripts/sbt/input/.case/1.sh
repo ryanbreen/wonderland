@@ -1,0 +1,1 @@
+export JAVA_HOME=$PWD/jdk PATH=$PWD/jdk/bin:$PATH; cd p; bash ../bin/sbt -help; bash ../bin/sbt --version; bash ../bin/sbt --script-version; bash ../bin/sbt compile 'testOnly a.b -- -z "x y"'; bash ../bin/sbt -v -d -mem 2048 -J-Xss4m -Dx=y run

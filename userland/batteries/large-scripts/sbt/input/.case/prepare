@@ -1,0 +1,5 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+chmod 755 sbt jdk/bin/java bin/sbt
+# Only their names matter.
+mkdir -p bin p
+for f in bin/sbt-launch.jar p/build.sbt; do [ -e $f ] || : > $f; done

@@ -1,0 +1,2549 @@
+== status
+0
+== stdout
+== .case/1.sh
+bin:
+gengetoptions
+getoptions
+
+lib:
+getoptions_abbr.sh
+getoptions_base.sh
+getoptions_help.sh
+Usage: gengetoptions [options]... <command> [arguments]...
+
+Options:
+      --info             Show detected getoptions info
+  -h, --help             Display this help and exit
+  -v, --version          Display the version and exit
+
+Commands:
+  library                Generate custom library
+  parser                 Generate option parser
+  embed                  Embed the generated library or parser
+  example                Generate parser definition example
+9e7cb348a600019b52bea200d63fb1a3  -
+Usage: eval "$(getoptions <definition> [<parser|-> [arguments]...]) exit 1"
+== exit: 0
+== .case/2.sh
+== advanced.sh
+Usage: advanced.sh [options...] [arguments...]
+
+getoptions advanced example
+
+  OPTION                           DESCRIPTION
+  -a,     --flag-a                 
+  -b, +b, --{no-}flag-b            
+  -c, +c, --{no-}flag-c            
+  -v, +v, --{no-}verbose           
+  -p,     --param PARAM            
+          --lang LANG              
+          --number NUMBER          
+          --range RANGE            10 - 100
+          --pattern PATTERN        foo | bar
+          --blood-type BLOOD_TYPE  A | B | O | AB
+          --regex REGEX            ^[1-9][0-9]*$
+          --multiple MULTIPLE      
+          --array VALUE            
+          --array-posix VALUE      
+          --act1, --act2 param     
+  -o, +o, --{no-}option[=OPTION]   
+          --generate               Display parser code
+  -h,     --help                   
+          --version                
+FLAG_A: 1
+FLAG_B: NO
+FLAG_C: <unset>
+VERBOSE: 1
+PARAM: 5
+LANG: C.UTF-8
+NUMBER: 
+RANGE: 
+PATTERN: 
+BLOOD_TYPE: 
+REGEX: 
+MULTIPLE: 
+ARRAY:
+PARRAY:
+OPTION: 
+VERSION: 0.1
+arguments:
+  1: x
+  2: y
+= 1
+== example.sh
+Usage: example.sh [options]... [arguments]...
+
+Options:
+  -f, --flag1                 takes no arguments
+  -g, --flag2                 takes no arguments
+  -h, --flag3                 takes no arguments
+  -p, --param1 PARAM1         takes one argument
+  -q, --param2 PARAM2         takes one argument
+  -r, --param3 PARAM3         takes one argument
+  -m, --option1[=OPTION1]     takes one optional argument
+  -n, --option2[=OPTION2]     takes one optional argument
+  -o, --option3[=OPTION3]     takes one optional argument
+  -h, --help                  
+      --version               
+= 1
+== generate_library.sh
+# [getoptions] License: Creative Commons Zero v1.0 Universal
+# https://github.com/ko1nksm/getoptions (v3.3.2)
+# shellcheck disable=SC2016,SC2317
+getoptions() {
+	_error="" _on=1 _no="" _export="" _plus="" _mode="" _alt="" _rest="" _def=""
+	_flags="" _nflags="" _opts="" _help="" _abbr="" _cmds="" _init=@empty IFS=" "
+	[ $# -lt 2 ] && set -- "${1:?No parser definition}" -
+	[ "$2" = - ] && _def=getoptions_parse
+
+	i="					"
+	while eval "_${#i}() { echo \"$i\$@\"; }" && [ "$i" ]; do i=${i#?}; done
+
+	quote() {
+		q="$2'" r=""
+		while [ "$q" ]; do r="$r${q%%\'*}'\''" && q=${q#*\'}; done
+		q="'${r%????}'" && q=${q#\'\'} && q=${q%\'\'}
+		eval "$1=\${q:-\"''\"}"
+	}
+	code() {
+		[ "${1#:}" = "$1" ] && c=3 || c=4
+		eval "[ ! \${$c:+x} ] || $2 \"\$$c\""
+	}
+	sw() { sw="$sw${sw:+|}$1"; }
+	kv() { eval "${2-}${1%%:*}=\${1#*:}"; }
+	loop() { [ $# -gt 1 ] && [ "$2" != -- ]; }
+
+	invoke() { eval '"_$@"'; }
+	prehook() { invoke "$@"; }
+	for i in setup flag param option disp msg; do
+		eval "$i() { prehook $i \"\$@\"; }"
+	done
+
+	args() {
+		on=$_on no=$_no export=$_export init=$_init _hasarg=$1 && shift
+		while loop "$@" && shift; do
+			case $1 in
+				-?) [ "$_hasarg" ] && _opts="$_opts${1#-}" || _flags="$_flags${1#-}" ;;
+				+?) _plus=1 _nflags="$_nflags${1#+}" ;;
+				[!-+]*) kv "$1"
+			esac
+		done
+	}
+	defvar() {
+		case $init in
+			@none) : ;;
+			@export) code "$1" _0 "export $1" ;;
+			@empty) code "$1" _0 "${export:+export }$1=''" ;;
+			@unset) code "$1" _0 "unset $1 ||:" "unset OPTARG ||:; ${1#:}" ;;
+			*)
+				case $init in @*) eval "init=\"=\${${init#@}}\""; esac
+				case $init in [!=]*) _0 "$init"; return 0; esac
+				quote init "${init#=}"
+				code "$1" _0 "${export:+export }$1=$init" "OPTARG=$init; ${1#:}"
+		esac
+	}
+	_setup() {
+		[ "${1#-}" ] && _rest=$1
+		while loop "$@" && shift; do kv "$1" _; done
+	}
+	_flag() { args "" "$@"; defvar "$@"; }
+	_param() { args 1 "$@"; defvar "$@"; }
+	_option() { args 1 "$@"; defvar "$@"; }
+	_disp() { args "" "$@"; }
+	_msg() { args "" _ "$@"; }
+
+	cmd() { _mode=@ _cmds="$_cmds${_cmds:+|}'$1'"; }
+	"$@"
+	cmd() { :; }
+	_0 "${_rest:?}=''"
+
+	_0 "${_def:-$2}() {"
+	_1 'OPTIND=$(($#+1))'
+	_1 "while OPTARG= && [ \"\${$_rest}\" != x ] && [ \$# -gt 0 ]; do"
+	[ "$_abbr" ] && getoptions_abbr "$@"
+
+	args() {
+		sw="" validate="" pattern="" counter="" on=$_on no=$_no export=$_export
+		while loop "$@" && shift; do
+			case $1 in
+				--\{no-\}*) i=${1#--?no-?}; sw "'--$i'|'--no-$i'" ;;
+				--with\{out\}-*) i=${1#--*-}; sw "'--with-$i'|'--without-$i'" ;;
+				[-+]? | --*) sw "'$1'" ;;
+				*) kv "$1"
+			esac
+		done
+		quote on "$on"
+		quote no "$no"
+	}
+	setup() { :; }
+	_flag() {
+		args "$@"
+		[ "$counter" ] && on=1 no=-1 v="\$((\${$1:-0}+\$OPTARG))" || v=""
+		_3 "$sw)"
+		_4 '[ "${OPTARG:-}" ] && OPTARG=${OPTARG#*\=} && set "noarg" "$1" && break'
+		_4 "eval '[ \${OPTARG+x} ] &&:' && OPTARG=$on || OPTARG=$no"
+		valid "$1" "${v:-\$OPTARG}"
+		_4 ";;"
+	}
+	_param() {
+		args "$@"
+		_3 "$sw)"
+		_4 '[ $# -le 1 ] && set "required" "$1" && break'
+		_4 'OPTARG=$2'
+		valid "$1" '$OPTARG'
+		_4 "shift ;;"
+	}
+	_option() {
+		args "$@"
+		_3 "$sw)"
+		_4 'set -- "$1" "$@"'
+		_4 '[ ${OPTARG+x} ] && {'
+		_5 'case $1 in --no-*|--without-*) set "noarg" "${1%%\=*}"; break; esac'
+		_5 '[ "${OPTARG:-}" ] && { shift; OPTARG=$2; } ||' "OPTARG=$on"
+		_4 "} || OPTARG=$no"
+		valid "$1" '$OPTARG'
+		_4 "shift ;;"
+	}
+	valid() {
+		set -- "$validate" "$pattern" "$1" "$2"
+		[ "$1" ] && _4 "$1 || { set -- ${1%% *}:\$? \"\$1\" $1; break; }"
+		[ "$2" ] && {
+			_4 "case \$OPTARG in $2) ;;"
+			_5 '*) set "pattern:'"$2"'" "$1"; break'
+			_4 "esac"
+		}
+		code "$3" _4 "${export:+export }$3=\"$4\"" "${3#:}"
+	}
+	_disp() {
+		args "$@"
+		_3 "$sw)"
+		code "$1" _4 "echo \"\${$1}\"" "${1#:}"
+		_4 "exit 0 ;;"
+	}
+	_msg() { :; }
+
+	[ "$_alt" ] && _2 'case $1 in -[!-]?*) set -- "-$@"; esac'
+	_2 'case $1 in'
+	_wa() { _4 "eval 'set -- $1' \${1+'\"\$@\"'}"; }
+	_op() {
+		_3 "$1) OPTARG=\$1; shift"
+		_wa '"${OPTARG%"${OPTARG#??}"}" '"$2"'"${OPTARG#??}"'
+		_4 "${4:-}$3"
+	}
+	_3 '--?*=*) OPTARG=$1; shift'
+	_wa '"${OPTARG%%\=*}" "${OPTARG#*\=}"'
+	_4 ";;"
+	_3 "--no-*|--without-*) unset OPTARG ;;"
+	[ "$_alt" ] || {
+		[ "$_opts" ] && _op "-[$_opts]?*" "" ";;"
+		[ ! "$_flags" ] || _op "-[$_flags]?*" - "OPTARG= ;;" \
+			'case $2 in --*) set -- "$1" unknown "$2" && '"$_rest=x; esac;"
+	}
+	[ "$_plus" ] && {
+		[ "$_nflags" ] && _op "+[$_nflags]?*" + "unset OPTARG ;;"
+		_3 "+*) unset OPTARG ;;"
+	}
+	_2 "esac"
+	_2 'case $1 in'
+	"$@"
+	rest() {
+		_4 'while [ $# -gt 0 ]; do'
+		_5 "$_rest=\"\${$_rest}" '\"\${$(($OPTIND-$#))}\""'
+		_5 "shift"
+		_4 "done"
+		_4 "break ;;"
+	}
+	_3 "--)"
+	[ "$_mode" = @ ] || _4 "shift"
+	rest
+	_3 "[-${_plus:++}]?*)" 'set "unknown" "$1"; break ;;'
+	_3 "*)"
+	case $_mode in
+		@)
+			_4 "case \$1 in ${_cmds:-*}) ;;"
+			_5 '*) set "notcmd" "$1"; break'
+			_4 "esac"
+			rest ;;
+		+) rest ;;
+		*) _4 "$_rest=\"\${$_rest}" '\"\${$(($OPTIND-$#))}\""'
+	esac
+	_2 "esac"
+	_2 "shift"
+	_1 "done"
+	_1 '[ $# -eq 0 ] && { OPTIND=1; unset OPTARG; return 0; }'
+	_1 'case $1 in'
+	_2 'unknown) set "Unrecognized option: $2" "$@" ;;'
+	_2 'noarg) set "Does not allow an argument: $2" "$@" ;;'
+	_2 'required) set "Requires an argument: $2" "$@" ;;'
+	_2 'pattern:*) set "Does not match the pattern (${1#*:}): $2" "$@" ;;'
+	_2 'notcmd) set "Not a command: $2" "$@" ;;'
+	_2 '*) set "Validation error ($1): $2" "$@"'
+	_1 "esac"
+	[ "$_error" ] && _1 "$_error" '"$@" >&2 || exit $?'
+	_1 'echo "$1" >&2'
+	_1 "exit 1"
+	_0 "}"
+
+	[ "$_help" ] && eval "shift 2; getoptions_help $1 $_help" ${3+'"$@"'}
+	[ "$_def" ] && _0 "eval $_def \${1+'\"\$@\"'}; eval set -- \"\${$_rest}\""
+	_0 "# Do not execute" # exit 1
+}
+# [getoptions_abbr] License: Creative Commons Zero v1.0 Universal
+# https://github.com/ko1nksm/getoptions (v3.3.2)
+# shellcheck disable=SC2016,SC2317
+getoptions_abbr() {
+	abbr() {
+		_3 "case '$1' in"
+		_4 '"$1") OPTARG=; break ;;'
+		_4 '$1*) OPTARG="$OPTARG '"$1"'"'
+		_3 "esac"
+	}
+	args() {
+		abbr=1
+		shift
+		[ $# -gt 0 ] || return 0
+		for i in "$@"; do
+			case $i in
+				--) break ;;
+				[!-+]*) eval "${i%%:*}=\${i#*:}"
+			esac
+		done
+		[ "$abbr" ] || return 0
+
+		for i in "$@"; do
+			case $i in
+				--) break ;;
+				--\{no-\}*) abbr "--${i#--\{no-\}}"; abbr "--no-${i#--\{no-\}}" ;;
+				--*) abbr "$i"
+			esac
+		done
+	}
+	setup() { :; }
+	for i in flag param option disp; do
+		eval "_$i()" '{ args "$@"; }'
+	done
+	msg() { :; }
+	_2 'set -- "${1%%\=*}" "${1#*\=}" "$@"'
+	[ "$_alt" ] && _2 'case $1 in -[!-]?*) set -- "-$@"; esac'
+	_2 'while [ ${#1} -gt 2 ]; do'
+	_3 'case $1 in (*[!a-zA-Z0-9_-]*) break; esac'
+	"$@"
+	_3 "break"
+	_2 "done"
+	_2 'case ${OPTARG# } in'
+	_3 "*\ *)"
+	_4 'eval "set -- $OPTARG $1 $OPTARG"'
+	_4 'OPTIND=$((($#+1)/2)) OPTARG=$1; shift'
+	_4 'while [ $# -gt "$OPTIND" ]; do OPTARG="$OPTARG, $1"; shift; done'
+	_4 'set "Ambiguous option: $1 (could be $OPTARG)" ambiguous "$@"'
+	[ "$_error" ] && _4 "$_error" '"$@" >&2 || exit $?'
+	_4 'echo "$1" >&2'
+	_4 "exit 1 ;;"
+	_3 "?*)"
+	_4 '[ "$2" = "$3" ] || OPTARG="$OPTARG=$2"'
+	_4 "shift 3; eval 'set -- \"\${OPTARG# }\"' \${1+'\"\$@\"'}; OPTARG= ;;"
+	_3 "*) shift 2"
+	_2 "esac"
+}
+# [getoptions_help] License: Creative Commons Zero v1.0 Universal
+# https://github.com/ko1nksm/getoptions (v3.3.2)
+# shellcheck disable=SC2016,SC2317
+getoptions_help() {
+	_width="30,12" _plus="" _leading="  "
+
+	pad() { p=$2; while [ ${#p} -lt "$3" ]; do p="$p "; done; eval "$1=\$p"; }
+	kv() { eval "${2-}${1%%:*}=\${1#*:}"; }
+	sw() { pad sw "$sw${sw:+, }" "$1"; sw="$sw$2"; }
+
+	args() {
+		_type=$1 var=${2%% *} sw="" label="" hidden="" && shift 2
+		while [ $# -gt 0 ] && i=$1 && shift && [ "$i" != -- ]; do
+			case $i in
+				--*) sw $((${_plus:+4}+4)) "$i" ;;
+				-?) sw 0 "$i" ;;
+				+?) [ ! "$_plus" ] || sw 4 "$i" ;;
+				*) [ "$_type" = setup ] && kv "$i" _; kv "$i"
+			esac
+		done
+		[ "$hidden" ] && return 0 || len=${_width%,*}
+
+		[ "$label" ] || case $_type in
+			setup | msg) label="" len=0 ;;
+			flag | disp) label="$sw " ;;
+			param) label="$sw $var " ;;
+			option) label="${sw}[=$var] "
+		esac
+		[ "$_type" = cmd ] && label=${label:-$var } len=${_width#*,}
+		pad label "${label:+$_leading}$label" "$len"
+		[ ${#label} -le "$len" ] && [ $# -gt 0 ] && label="$label$1" && shift
+		echo "$label"
+		pad label "" "$len"
+		[ $# -gt 0 ] || return 0
+		for i in "$@"; do echo "$label$i"; done
+	}
+
+	for i in setup flag param option disp "msg -" cmd; do
+		eval "${i% *}() { args $i \"\$@\"; }"
+	done
+
+	echo "$2() {"
+	echo "cat<<'GETOPTIONSHERE'"
+	"$@"
+	echo "GETOPTIONSHERE"
+	echo "}"
+}
+# [getoptions] License: Creative Commons Zero v1.0 Universal
+# https://github.com/ko1nksm/getoptions (v3.3.2)
+# shellcheck disable=SC2016,SC2317
+getoptions() {
+	_error="" _on=1 _no="" _export="" _plus="" _mode="" _alt="" _rest="" _def=""
+	_flags="" _nflags="" _opts="" _help="" _abbr="" _cmds="" _init=@empty IFS=" "
+	[ $# -lt 2 ] && set -- "${1:?No parser definition}" -
+	[ "$2" = - ] && _def=getoptions_parse
+
+	i="					"
+	while eval "_${#i}() { echo \"$i\$@\"; }" && [ "$i" ]; do i=${i#?}; done
+
+	quote() {
+		q="$2'" r=""
+		while [ "$q" ]; do r="$r${q%%\'*}'\''" && q=${q#*\'}; done
+		q="'${r%????}'" && q=${q#\'\'} && q=${q%\'\'}
+		eval "$1=\${q:-\"''\"}"
+	}
+	code() {
+		[ "${1#:}" = "$1" ] && c=3 || c=4
+		eval "[ ! \${$c:+x} ] || $2 \"\$$c\""
+	}
+	sw() { sw="$sw${sw:+|}$1"; }
+	kv() { eval "${2-}${1%%:*}=\${1#*:}"; }
+	loop() { [ $# -gt 1 ] && [ "$2" != -- ]; }
+
+	invoke() { eval '"_$@"'; }
+	prehook() { invoke "$@"; }
+	for i in setup flag param option disp msg; do
+		eval "$i() { prehook $i \"\$@\"; }"
+	done
+
+	args() {
+		on=$_on no=$_no export=$_export init=$_init _hasarg=$1 && shift
+		while loop "$@" && shift; do
+			case $1 in
+				-?) [ "$_hasarg" ] && _opts="$_opts${1#-}" || _flags="$_flags${1#-}" ;;
+				+?) _plus=1 _nflags="$_nflags${1#+}" ;;
+				[!-+]*) kv "$1"
+			esac
+		done
+	}
+	defvar() {
+		case $init in
+			@none) : ;;
+			@export) code "$1" _0 "export $1" ;;
+			@empty) code "$1" _0 "${export:+export }$1=''" ;;
+			@unset) code "$1" _0 "unset $1 ||:" "unset OPTARG ||:; ${1#:}" ;;
+			*)
+				case $init in @*) eval "init=\"=\${${init#@}}\""; esac
+				case $init in [!=]*) _0 "$init"; return 0; esac
+				quote init "${init#=}"
+				code "$1" _0 "${export:+export }$1=$init" "OPTARG=$init; ${1#:}"
+		esac
+	}
+	_setup() {
+		[ "${1#-}" ] && _rest=$1
+		while loop "$@" && shift; do kv "$1" _; done
+	}
+	_flag() { args "" "$@"; defvar "$@"; }
+	_param() { args 1 "$@"; defvar "$@"; }
+	_option() { args 1 "$@"; defvar "$@"; }
+	_disp() { args "" "$@"; }
+	_msg() { args "" _ "$@"; }
+
+	cmd() { _mode=@ _cmds="$_cmds${_cmds:+|}'$1'"; }
+	"$@"
+	cmd() { :; }
+	_0 "${_rest:?}=''"
+
+	_0 "${_def:-$2}() {"
+	_1 'OPTIND=$(($#+1))'
+	_1 "while OPTARG= && [ \"\${$_rest}\" != x ] && [ \$# -gt 0 ]; do"
+	[ "$_abbr" ] && getoptions_abbr "$@"
+
+	args() {
+		sw="" validate="" pattern="" counter="" on=$_on no=$_no export=$_export
+		while loop "$@" && shift; do
+			case $1 in
+				--\{no-\}*) i=${1#--?no-?}; sw "'--$i'|'--no-$i'" ;;
+				--with\{out\}-*) i=${1#--*-}; sw "'--with-$i'|'--without-$i'" ;;
+				[-+]? | --*) sw "'$1'" ;;
+				*) kv "$1"
+			esac
+		done
+		quote on "$on"
+		quote no "$no"
+	}
+	setup() { :; }
+	_flag() {
+		args "$@"
+		[ "$counter" ] && on=1 no=-1 v="\$((\${$1:-0}+\$OPTARG))" || v=""
+		_3 "$sw)"
+		_4 '[ "${OPTARG:-}" ] && OPTARG=${OPTARG#*\=} && set "noarg" "$1" && break'
+		_4 "eval '[ \${OPTARG+x} ] &&:' && OPTARG=$on || OPTARG=$no"
+		valid "$1" "${v:-\$OPTARG}"
+		_4 ";;"
+	}
+	_param() {
+		args "$@"
+		_3 "$sw)"
+		_4 '[ $# -le 1 ] && set "required" "$1" && break'
+		_4 'OPTARG=$2'
+		valid "$1" '$OPTARG'
+		_4 "shift ;;"
+	}
+	_option() {
+		args "$@"
+		_3 "$sw)"
+		_4 'set -- "$1" "$@"'
+		_4 '[ ${OPTARG+x} ] && {'
+		_5 'case $1 in --no-*|--without-*) set "noarg" "${1%%\=*}"; break; esac'
+		_5 '[ "${OPTARG:-}" ] && { shift; OPTARG=$2; } ||' "OPTARG=$on"
+		_4 "} || OPTARG=$no"
+		valid "$1" '$OPTARG'
+		_4 "shift ;;"
+	}
+	valid() {
+		set -- "$validate" "$pattern" "$1" "$2"
+		[ "$1" ] && _4 "$1 || { set -- ${1%% *}:\$? \"\$1\" $1; break; }"
+		[ "$2" ] && {
+			_4 "case \$OPTARG in $2) ;;"
+			_5 '*) set "pattern:'"$2"'" "$1"; break'
+			_4 "esac"
+		}
+		code "$3" _4 "${export:+export }$3=\"$4\"" "${3#:}"
+	}
+	_disp() {
+		args "$@"
+		_3 "$sw)"
+		code "$1" _4 "echo \"\${$1}\"" "${1#:}"
+		_4 "exit 0 ;;"
+	}
+	_msg() { :; }
+
+	[ "$_alt" ] && _2 'case $1 in -[!-]?*) set -- "-$@"; esac'
+	_2 'case $1 in'
+	_wa() { _4 "eval 'set -- $1' \${1+'\"\$@\"'}"; }
+	_op() {
+		_3 "$1) OPTARG=\$1; shift"
+		_wa '"${OPTARG%"${OPTARG#??}"}" '"$2"'"${OPTARG#??}"'
+		_4 "${4:-}$3"
+	}
+	_3 '--?*=*) OPTARG=$1; shift'
+	_wa '"${OPTARG%%\=*}" "${OPTARG#*\=}"'
+	_4 ";;"
+	_3 "--no-*|--without-*) unset OPTARG ;;"
+	[ "$_alt" ] || {
+		[ "$_opts" ] && _op "-[$_opts]?*" "" ";;"
+		[ ! "$_flags" ] || _op "-[$_flags]?*" - "OPTARG= ;;" \
+			'case $2 in --*) set -- "$1" unknown "$2" && '"$_rest=x; esac;"
+	}
+	[ "$_plus" ] && {
+		[ "$_nflags" ] && _op "+[$_nflags]?*" + "unset OPTARG ;;"
+		_3 "+*) unset OPTARG ;;"
+	}
+	_2 "esac"
+	_2 'case $1 in'
+	"$@"
+	rest() {
+		_4 'while [ $# -gt 0 ]; do'
+		_5 "$_rest=\"\${$_rest}" '\"\${$(($OPTIND-$#))}\""'
+		_5 "shift"
+		_4 "done"
+		_4 "break ;;"
+	}
+	_3 "--)"
+	[ "$_mode" = @ ] || _4 "shift"
+	rest
+	_3 "[-${_plus:++}]?*)" 'set "unknown" "$1"; break ;;'
+	_3 "*)"
+	case $_mode in
+		@)
+			_4 "case \$1 in ${_cmds:-*}) ;;"
+			_5 '*) set "notcmd" "$1"; break'
+			_4 "esac"
+			rest ;;
+		+) rest ;;
+		*) _4 "$_rest=\"\${$_rest}" '\"\${$(($OPTIND-$#))}\""'
+	esac
+	_2 "esac"
+	_2 "shift"
+	_1 "done"
+	_1 '[ $# -eq 0 ] && { OPTIND=1; unset OPTARG; return 0; }'
+	_1 'case $1 in'
+	_2 'unknown) set "Unrecognized option: $2" "$@" ;;'
+	_2 'noarg) set "Does not allow an argument: $2" "$@" ;;'
+	_2 'required) set "Requires an argument: $2" "$@" ;;'
+	_2 'pattern:*) set "Does not match the pattern (${1#*:}): $2" "$@" ;;'
+	_2 'notcmd) set "Not a command: $2" "$@" ;;'
+	_2 '*) set "Validation error ($1): $2" "$@"'
+	_1 "esac"
+	[ "$_error" ] && _1 "$_error" '"$@" >&2 || exit $?'
+	_1 'echo "$1" >&2'
+	_1 "exit 1"
+	_0 "}"
+
+	[ "$_help" ] && eval "shift 2; getoptions_help $1 $_help" ${3+'"$@"'}
+	[ "$_def" ] && _0 "eval $_def \${1+'\"\$@\"'}; eval set -- \"\${$_rest}\""
+	_0 "# Do not execute" # exit 1
+}
+# [getoptions_abbr] License: Creative Commons Zero v1.0 Universal
+# https://github.com/ko1nksm/getoptions (v3.3.2)
+# shellcheck disable=SC2016,SC2317
+getoptions_abbr() {
+	abbr() {
+		_3 "case '$1' in"
+		_4 '"$1") OPTARG=; break ;;'
+		_4 '$1*) OPTARG="$OPTARG '"$1"'"'
+		_3 "esac"
+	}
+	args() {
+		abbr=1
+		shift
+		[ $# -gt 0 ] || return 0
+		for i in "$@"; do
+			case $i in
+				--) break ;;
+				[!-+]*) eval "${i%%:*}=\${i#*:}"
+			esac
+		done
+		[ "$abbr" ] || return 0
+
+		for i in "$@"; do
+			case $i in
+				--) break ;;
+				--\{no-\}*) abbr "--${i#--\{no-\}}"; abbr "--no-${i#--\{no-\}}" ;;
+				--*) abbr "$i"
+			esac
+		done
+	}
+	setup() { :; }
+	for i in flag param option disp; do
+		eval "_$i()" '{ args "$@"; }'
+	done
+	msg() { :; }
+	_2 'set -- "${1%%\=*}" "${1#*\=}" "$@"'
+	[ "$_alt" ] && _2 'case $1 in -[!-]?*) set -- "-$@"; esac'
+	_2 'while [ ${#1} -gt 2 ]; do'
+	_3 'case $1 in (*[!a-zA-Z0-9_-]*) break; esac'
+	"$@"
+	_3 "break"
+	_2 "done"
+	_2 'case ${OPTARG# } in'
+	_3 "*\ *)"
+	_4 'eval "set -- $OPTARG $1 $OPTARG"'
+	_4 'OPTIND=$((($#+1)/2)) OPTARG=$1; shift'
+	_4 'while [ $# -gt "$OPTIND" ]; do OPTARG="$OPTARG, $1"; shift; done'
+	_4 'set "Ambiguous option: $1 (could be $OPTARG)" ambiguous "$@"'
+	[ "$_error" ] && _4 "$_error" '"$@" >&2 || exit $?'
+	_4 'echo "$1" >&2'
+	_4 "exit 1 ;;"
+	_3 "?*)"
+	_4 '[ "$2" = "$3" ] || OPTARG="$OPTARG=$2"'
+	_4 "shift 3; eval 'set -- \"\${OPTARG# }\"' \${1+'\"\$@\"'}; OPTARG= ;;"
+	_3 "*) shift 2"
+	_2 "esac"
+}
+# [getoptions_help] License: Creative Commons Zero v1.0 Universal
+# https://github.com/ko1nksm/getoptions (v3.3.2)
+# shellcheck disable=SC2016,SC2317
+getoptions_help() {
+	_width="30,12" _plus="" _leading="  "
+
+	pad() { p=$2; while [ ${#p} -lt "$3" ]; do p="$p "; done; eval "$1=\$p"; }
+	kv() { eval "${2-}${1%%:*}=\${1#*:}"; }
+	sw() { pad sw "$sw${sw:+, }" "$1"; sw="$sw$2"; }
+
+	args() {
+		_type=$1 var=${2%% *} sw="" label="" hidden="" && shift 2
+		while [ $# -gt 0 ] && i=$1 && shift && [ "$i" != -- ]; do
+			case $i in
+				--*) sw $((${_plus:+4}+4)) "$i" ;;
+				-?) sw 0 "$i" ;;
+				+?) [ ! "$_plus" ] || sw 4 "$i" ;;
+				*) [ "$_type" = setup ] && kv "$i" _; kv "$i"
+			esac
+		done
+		[ "$hidden" ] && return 0 || len=${_width%,*}
+
+		[ "$label" ] || case $_type in
+			setup | msg) label="" len=0 ;;
+			flag | disp) label="$sw " ;;
+			param) label="$sw $var " ;;
+			option) label="${sw}[=$var] "
+		esac
+		[ "$_type" = cmd ] && label=${label:-$var } len=${_width#*,}
+		pad label "${label:+$_leading}$label" "$len"
+		[ ${#label} -le "$len" ] && [ $# -gt 0 ] && label="$label$1" && shift
+		echo "$label"
+		pad label "" "$len"
+		[ $# -gt 0 ] || return 0
+		for i in "$@"; do echo "$label$i"; done
+	}
+
+	for i in setup flag param option disp "msg -" cmd; do
+		eval "${i% *}() { args $i \"\$@\"; }"
+	done
+
+	echo "$2() {"
+	echo "cat<<'GETOPTIONSHERE'"
+	"$@"
+	echo "GETOPTIONSHERE"
+	echo "}"
+}
+# [getoptions] License: Creative Commons Zero v1.0 Universal
+# https://github.com/ko1nksm/getoptions (v3.3.2)
+# shellcheck disable=SC2016,SC2317
+getoptions() {
+	_error="" _on=1 _no="" _export="" _plus="" _mode="" _alt="" _rest="" _def=""
+	_flags="" _nflags="" _opts="" _help="" _abbr="" _cmds="" _init=@empty IFS=" "
+	[ $# -lt 2 ] && set -- "${1:?No parser definition}" -
+	[ "$2" = - ] && _def=getoptions_parse
+
+	i="					"
+	while eval "_${#i}() { echo \"$i\$@\"; }" && [ "$i" ]; do i=${i#?}; done
+
+	quote() {
+		q="$2'" r=""
+		while [ "$q" ]; do r="$r${q%%\'*}'\''" && q=${q#*\'}; done
+		q="'${r%????}'" && q=${q#\'\'} && q=${q%\'\'}
+		eval "$1=\${q:-\"''\"}"
+	}
+	code() {
+		[ "${1#:}" = "$1" ] && c=3 || c=4
+		eval "[ ! \${$c:+x} ] || $2 \"\$$c\""
+	}
+	sw() { sw="$sw${sw:+|}$1"; }
+	kv() { eval "${2-}${1%%:*}=\${1#*:}"; }
+	loop() { [ $# -gt 1 ] && [ "$2" != -- ]; }
+
+	invoke() { eval '"_$@"'; }
+	prehook() { invoke "$@"; }
+	for i in setup flag param option disp msg; do
+		eval "$i() { prehook $i \"\$@\"; }"
+	done
+
+	args() {
+		on=$_on no=$_no export=$_export init=$_init _hasarg=$1 && shift
+		while loop "$@" && shift; do
+			case $1 in
+				-?) [ "$_hasarg" ] && _opts="$_opts${1#-}" || _flags="$_flags${1#-}" ;;
+				+?) _plus=1 _nflags="$_nflags${1#+}" ;;
+				[!-+]*) kv "$1"
+			esac
+		done
+	}
+	defvar() {
+		case $init in
+			@none) : ;;
+			@export) code "$1" _0 "export $1" ;;
+			@empty) code "$1" _0 "${export:+export }$1=''" ;;
+			@unset) code "$1" _0 "unset $1 ||:" "unset OPTARG ||:; ${1#:}" ;;
+			*)
+				case $init in @*) eval "init=\"=\${${init#@}}\""; esac
+				case $init in [!=]*) _0 "$init"; return 0; esac
+				quote init "${init#=}"
+				code "$1" _0 "${export:+export }$1=$init" "OPTARG=$init; ${1#:}"
+		esac
+	}
+	_setup() {
+		[ "${1#-}" ] && _rest=$1
+		while loop "$@" && shift; do kv "$1" _; done
+	}
+	_flag() { args "" "$@"; defvar "$@"; }
+	_param() { args 1 "$@"; defvar "$@"; }
+	_option() { args 1 "$@"; defvar "$@"; }
+	_disp() { args "" "$@"; }
+	_msg() { args "" _ "$@"; }
+
+	cmd() { _mode=@ _cmds="$_cmds${_cmds:+|}'$1'"; }
+	"$@"
+	cmd() { :; }
+	_0 "${_rest:?}=''"
+
+	_0 "${_def:-$2}() {"
+	_1 'OPTIND=$(($#+1))'
+	_1 "while OPTARG= && [ \"\${$_rest}\" != x ] && [ \$# -gt 0 ]; do"
+	[ "$_abbr" ] && getoptions_abbr "$@"
+
+	args() {
+		sw="" validate="" pattern="" counter="" on=$_on no=$_no export=$_export
+		while loop "$@" && shift; do
+			case $1 in
+				--\{no-\}*) i=${1#--?no-?}; sw "'--$i'|'--no-$i'" ;;
+				--with\{out\}-*) i=${1#--*-}; sw "'--with-$i'|'--without-$i'" ;;
+				[-+]? | --*) sw "'$1'" ;;
+				*) kv "$1"
+			esac
+		done
+		quote on "$on"
+		quote no "$no"
+	}
+	setup() { :; }
+	_flag() {
+		args "$@"
+		[ "$counter" ] && on=1 no=-1 v="\$((\${$1:-0}+\$OPTARG))" || v=""
+		_3 "$sw)"
+		_4 '[ "${OPTARG:-}" ] && OPTARG=${OPTARG#*\=} && set "noarg" "$1" && break'
+		_4 "eval '[ \${OPTARG+x} ] &&:' && OPTARG=$on || OPTARG=$no"
+		valid "$1" "${v:-\$OPTARG}"
+		_4 ";;"
+	}
+	_param() {
+		args "$@"
+		_3 "$sw)"
+		_4 '[ $# -le 1 ] && set "required" "$1" && break'
+		_4 'OPTARG=$2'
+		valid "$1" '$OPTARG'
+		_4 "shift ;;"
+	}
+	_option() {
+		args "$@"
+		_3 "$sw)"
+		_4 'set -- "$1" "$@"'
+		_4 '[ ${OPTARG+x} ] && {'
+		_5 'case $1 in --no-*|--without-*) set "noarg" "${1%%\=*}"; break; esac'
+		_5 '[ "${OPTARG:-}" ] && { shift; OPTARG=$2; } ||' "OPTARG=$on"
+		_4 "} || OPTARG=$no"
+		valid "$1" '$OPTARG'
+		_4 "shift ;;"
+	}
+	valid() {
+		set -- "$validate" "$pattern" "$1" "$2"
+		[ "$1" ] && _4 "$1 || { set -- ${1%% *}:\$? \"\$1\" $1; break; }"
+		[ "$2" ] && {
+			_4 "case \$OPTARG in $2) ;;"
+			_5 '*) set "pattern:'"$2"'" "$1"; break'
+			_4 "esac"
+		}
+		code "$3" _4 "${export:+export }$3=\"$4\"" "${3#:}"
+	}
+	_disp() {
+		args "$@"
+		_3 "$sw)"
+		code "$1" _4 "echo \"\${$1}\"" "${1#:}"
+		_4 "exit 0 ;;"
+	}
+	_msg() { :; }
+
+	[ "$_alt" ] && _2 'case $1 in -[!-]?*) set -- "-$@"; esac'
+	_2 'case $1 in'
+	_wa() { _4 "eval 'set -- $1' \${1+'\"\$@\"'}"; }
+	_op() {
+		_3 "$1) OPTARG=\$1; shift"
+		_wa '"${OPTARG%"${OPTARG#??}"}" '"$2"'"${OPTARG#??}"'
+		_4 "${4:-}$3"
+	}
+	_3 '--?*=*) OPTARG=$1; shift'
+	_wa '"${OPTARG%%\=*}" "${OPTARG#*\=}"'
+	_4 ";;"
+	_3 "--no-*|--without-*) unset OPTARG ;;"
+	[ "$_alt" ] || {
+		[ "$_opts" ] && _op "-[$_opts]?*" "" ";;"
+		[ ! "$_flags" ] || _op "-[$_flags]?*" - "OPTARG= ;;" \
+			'case $2 in --*) set -- "$1" unknown "$2" && '"$_rest=x; esac;"
+	}
+	[ "$_plus" ] && {
+		[ "$_nflags" ] && _op "+[$_nflags]?*" + "unset OPTARG ;;"
+		_3 "+*) unset OPTARG ;;"
+	}
+	_2 "esac"
+	_2 'case $1 in'
+	"$@"
+	rest() {
+		_4 'while [ $# -gt 0 ]; do'
+		_5 "$_rest=\"\${$_rest}" '\"\${$(($OPTIND-$#))}\""'
+		_5 "shift"
+		_4 "done"
+		_4 "break ;;"
+	}
+	_3 "--)"
+	[ "$_mode" = @ ] || _4 "shift"
+	rest
+	_3 "[-${_plus:++}]?*)" 'set "unknown" "$1"; break ;;'
+	_3 "*)"
+	case $_mode in
+		@)
+			_4 "case \$1 in ${_cmds:-*}) ;;"
+			_5 '*) set "notcmd" "$1"; break'
+			_4 "esac"
+			rest ;;
+		+) rest ;;
+		*) _4 "$_rest=\"\${$_rest}" '\"\${$(($OPTIND-$#))}\""'
+	esac
+	_2 "esac"
+	_2 "shift"
+	_1 "done"
+	_1 '[ $# -eq 0 ] && { OPTIND=1; unset OPTARG; return 0; }'
+	_1 'case $1 in'
+	_2 'unknown) set "Unrecognized option: $2" "$@" ;;'
+	_2 'noarg) set "Does not allow an argument: $2" "$@" ;;'
+	_2 'required) set "Requires an argument: $2" "$@" ;;'
+	_2 'pattern:*) set "Does not match the pattern (${1#*:}): $2" "$@" ;;'
+	_2 'notcmd) set "Not a command: $2" "$@" ;;'
+	_2 '*) set "Validation error ($1): $2" "$@"'
+	_1 "esac"
+	[ "$_error" ] && _1 "$_error" '"$@" >&2 || exit $?'
+	_1 'echo "$1" >&2'
+	_1 "exit 1"
+	_0 "}"
+
+	[ "$_help" ] && eval "shift 2; getoptions_help $1 $_help" ${3+'"$@"'}
+	[ "$_def" ] && _0 "eval $_def \${1+'\"\$@\"'}; eval set -- \"\${$_rest}\""
+	_0 "# Do not execute" # exit 1
+}
+# [getoptions_abbr] License: Creative Commons Zero v1.0 Universal
+# https://github.com/ko1nksm/getoptions (v3.3.2)
+# shellcheck disable=SC2016,SC2317
+getoptions_abbr() {
+	abbr() {
+		_3 "case '$1' in"
+		_4 '"$1") OPTARG=; break ;;'
+		_4 '$1*) OPTARG="$OPTARG '"$1"'"'
+		_3 "esac"
+	}
+	args() {
+		abbr=1
+		shift
+		[ $# -gt 0 ] || return 0
+		for i in "$@"; do
+			case $i in
+				--) break ;;
+				[!-+]*) eval "${i%%:*}=\${i#*:}"
+			esac
+		done
+		[ "$abbr" ] || return 0
+
+		for i in "$@"; do
+			case $i in
+				--) break ;;
+				--\{no-\}*) abbr "--${i#--\{no-\}}"; abbr "--no-${i#--\{no-\}}" ;;
+				--*) abbr "$i"
+			esac
+		done
+	}
+	setup() { :; }
+	for i in flag param option disp; do
+		eval "_$i()" '{ args "$@"; }'
+	done
+	msg() { :; }
+	_2 'set -- "${1%%\=*}" "${1#*\=}" "$@"'
+	[ "$_alt" ] && _2 'case $1 in -[!-]?*) set -- "-$@"; esac'
+	_2 'while [ ${#1} -gt 2 ]; do'
+	_3 'case $1 in (*[!a-zA-Z0-9_-]*) break; esac'
+	"$@"
+	_3 "break"
+	_2 "done"
+	_2 'case ${OPTARG# } in'
+	_3 "*\ *)"
+	_4 'eval "set -- $OPTARG $1 $OPTARG"'
+	_4 'OPTIND=$((($#+1)/2)) OPTARG=$1; shift'
+	_4 'while [ $# -gt "$OPTIND" ]; do OPTARG="$OPTARG, $1"; shift; done'
+	_4 'set "Ambiguous option: $1 (could be $OPTARG)" ambiguous "$@"'
+	[ "$_error" ] && _4 "$_error" '"$@" >&2 || exit $?'
+	_4 'echo "$1" >&2'
+	_4 "exit 1 ;;"
+	_3 "?*)"
+	_4 '[ "$2" = "$3" ] || OPTARG="$OPTARG=$2"'
+	_4 "shift 3; eval 'set -- \"\${OPTARG# }\"' \${1+'\"\$@\"'}; OPTARG= ;;"
+	_3 "*) shift 2"
+	_2 "esac"
+}
+# [getoptions_help] License: Creative Commons Zero v1.0 Universal
+# https://github.com/ko1nksm/getoptions (v3.3.2)
+# shellcheck disable=SC2016,SC2317
+getoptions_help() {
+	_width="30,12" _plus="" _leading="  "
+
+	pad() { p=$2; while [ ${#p} -lt "$3" ]; do p="$p "; done; eval "$1=\$p"; }
+	kv() { eval "${2-}${1%%:*}=\${1#*:}"; }
+	sw() { pad sw "$sw${sw:+, }" "$1"; sw="$sw$2"; }
+
+	args() {
+		_type=$1 var=${2%% *} sw="" label="" hidden="" && shift 2
+		while [ $# -gt 0 ] && i=$1 && shift && [ "$i" != -- ]; do
+			case $i in
+				--*) sw $((${_plus:+4}+4)) "$i" ;;
+				-?) sw 0 "$i" ;;
+				+?) [ ! "$_plus" ] || sw 4 "$i" ;;
+				*) [ "$_type" = setup ] && kv "$i" _; kv "$i"
+			esac
+		done
+		[ "$hidden" ] && return 0 || len=${_width%,*}
+
+		[ "$label" ] || case $_type in
+			setup | msg) label="" len=0 ;;
+			flag | disp) label="$sw " ;;
+			param) label="$sw $var " ;;
+			option) label="${sw}[=$var] "
+		esac
+		[ "$_type" = cmd ] && label=${label:-$var } len=${_width#*,}
+		pad label "${label:+$_leading}$label" "$len"
+		[ ${#label} -le "$len" ] && [ $# -gt 0 ] && label="$label$1" && shift
+		echo "$label"
+		pad label "" "$len"
+		[ $# -gt 0 ] || return 0
+		for i in "$@"; do echo "$label$i"; done
+	}
+
+	for i in setup flag param option disp "msg -" cmd; do
+		eval "${i% *}() { args $i \"\$@\"; }"
+	done
+
+	echo "$2() {"
+	echo "cat<<'GETOPTIONSHERE'"
+	"$@"
+	echo "GETOPTIONSHERE"
+	echo "}"
+}
+= 0
+== generate_parser.sh
+# shellcheck shell=sh
+# Generated by getoptions (BEGIN)
+# URL: https://github.com/ko1nksm/getoptions (v3.3.2)
+FLAG=''
+VERBOSE='0'
+PARAM=''
+OPTION=''
+REST=''
+# shellcheck disable=SC2004,SC2034,SC2145,SC2194
+parser() {
+	OPTIND=$(($#+1))
+	while OPTARG= && [ "${REST}" != x ] && [ $# -gt 0 ]; do
+		set -- "${1%%\=*}" "${1#*\=}" "$@"
+		case $1 in -[!-]?*) set -- "-$@"; esac
+		while [ ${#1} -gt 2 ]; do
+			case $1 in (*[!a-zA-Z0-9_-]*) break; esac
+			case '--flag' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --flag"
+			esac
+			case '--no-flag' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --no-flag"
+			esac
+			case '--verbose' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --verbose"
+			esac
+			case '--param' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --param"
+			esac
+			case '--option' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --option"
+			esac
+			case '--help' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --help"
+			esac
+			case '--version' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --version"
+			esac
+			break
+		done
+		case ${OPTARG# } in
+			*\ *)
+				eval "set -- $OPTARG $1 $OPTARG"
+				OPTIND=$((($#+1)/2)) OPTARG=$1; shift
+				while [ $# -gt "$OPTIND" ]; do OPTARG="$OPTARG, $1"; shift; done
+				set "Ambiguous option: $1 (could be $OPTARG)" ambiguous "$@"
+				error "$@" >&2 || exit $?
+				echo "$1" >&2
+				exit 1 ;;
+			?*)
+				[ "$2" = "$3" ] || OPTARG="$OPTARG=$2"
+				shift 3; eval 'set -- "${OPTARG# }"' ${1+'"$@"'}; OPTARG= ;;
+			*) shift 2
+		esac
+		case $1 in -[!-]?*) set -- "-$@"; esac
+		case $1 in
+			--?*=*) OPTARG=$1; shift
+				eval 'set -- "${OPTARG%%\=*}" "${OPTARG#*\=}"' ${1+'"$@"'}
+				;;
+			--no-*|--without-*) unset OPTARG ;;
+			+[f]?*) OPTARG=$1; shift
+				eval 'set -- "${OPTARG%"${OPTARG#??}"}" +"${OPTARG#??}"' ${1+'"$@"'}
+				unset OPTARG ;;
+			+*) unset OPTARG ;;
+		esac
+		case $1 in
+			'-f'|'+f'|'--flag'|'--no-flag')
+				[ "${OPTARG:-}" ] && OPTARG=${OPTARG#*\=} && set "noarg" "$1" && break
+				eval '[ ${OPTARG+x} ] &&:' && OPTARG='1' || OPTARG=''
+				FLAG="$OPTARG"
+				;;
+			'-v'|'--verbose')
+				[ "${OPTARG:-}" ] && OPTARG=${OPTARG#*\=} && set "noarg" "$1" && break
+				eval '[ ${OPTARG+x} ] &&:' && OPTARG=1 || OPTARG=-1
+				VERBOSE="$((${VERBOSE:-0}+$OPTARG))"
+				;;
+			'-p'|'--param')
+				[ $# -le 1 ] && set "required" "$1" && break
+				OPTARG=$2
+				case $OPTARG in foo | bar) ;;
+					*) set "pattern:foo | bar" "$1"; break
+				esac
+				PARAM="$OPTARG"
+				shift ;;
+			'-o'|'--option')
+				set -- "$1" "$@"
+				[ ${OPTARG+x} ] && {
+					case $1 in --no-*|--without-*) set "noarg" "${1%%\=*}"; break; esac
+					[ "${OPTARG:-}" ] && { shift; OPTARG=$2; } || OPTARG='default'
+				} || OPTARG=''
+				OPTION="$OPTARG"
+				shift ;;
+			'-h'|'--help')
+				usage
+				exit 0 ;;
+			'--version')
+				echo "${VERSION}"
+				exit 0 ;;
+			--)
+				shift
+				while [ $# -gt 0 ]; do
+					REST="${REST} \"\${$(($OPTIND-$#))}\""
+					shift
+				done
+				break ;;
+			[-+]?*) set "unknown" "$1"; break ;;
+			*)
+				REST="${REST} \"\${$(($OPTIND-$#))}\""
+		esac
+		shift
+	done
+	[ $# -eq 0 ] && { OPTIND=1; unset OPTARG; return 0; }
+	case $1 in
+		unknown) set "Unrecognized option: $2" "$@" ;;
+		noarg) set "Does not allow an argument: $2" "$@" ;;
+		required) set "Requires an argument: $2" "$@" ;;
+		pattern:*) set "Does not match the pattern (${1#*:}): $2" "$@" ;;
+		notcmd) set "Not a command: $2" "$@" ;;
+		*) set "Validation error ($1): $2" "$@"
+	esac
+	error "$@" >&2 || exit $?
+	echo "$1" >&2
+	exit 1
+}
+usage() {
+cat<<'GETOPTIONSHERE'
+Usage: prog [options...] [arguments...]
+
+getoptions parser_definition example
+
+Options:
+  -f, +f, --{no-}flag         expands to --flag and --no-flag
+  -v,     --verbose           e.g. -vvv is verbose level 3
+  -p,     --param PARAM       accepts --param value / --param=value
+  -o,     --option[=OPTION]   accepts -ovalue / --option=value
+  -h,     --help              
+          --version           
+GETOPTIONSHERE
+}
+# Generated by getoptions (END)
+# shellcheck shell=sh
+# Generated by getoptions (BEGIN)
+# URL: https://github.com/ko1nksm/getoptions (v3.3.2)
+FLAG=''
+VERBOSE='0'
+PARAM=''
+OPTION=''
+REST=''
+# shellcheck disable=SC2004,SC2034,SC2145,SC2194
+parser() {
+	OPTIND=$(($#+1))
+	while OPTARG= && [ "${REST}" != x ] && [ $# -gt 0 ]; do
+		set -- "${1%%\=*}" "${1#*\=}" "$@"
+		case $1 in -[!-]?*) set -- "-$@"; esac
+		while [ ${#1} -gt 2 ]; do
+			case $1 in (*[!a-zA-Z0-9_-]*) break; esac
+			case '--flag' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --flag"
+			esac
+			case '--no-flag' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --no-flag"
+			esac
+			case '--verbose' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --verbose"
+			esac
+			case '--param' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --param"
+			esac
+			case '--option' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --option"
+			esac
+			case '--help' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --help"
+			esac
+			case '--version' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --version"
+			esac
+			break
+		done
+		case ${OPTARG# } in
+			*\ *)
+				eval "set -- $OPTARG $1 $OPTARG"
+				OPTIND=$((($#+1)/2)) OPTARG=$1; shift
+				while [ $# -gt "$OPTIND" ]; do OPTARG="$OPTARG, $1"; shift; done
+				set "Ambiguous option: $1 (could be $OPTARG)" ambiguous "$@"
+				error "$@" >&2 || exit $?
+				echo "$1" >&2
+				exit 1 ;;
+			?*)
+				[ "$2" = "$3" ] || OPTARG="$OPTARG=$2"
+				shift 3; eval 'set -- "${OPTARG# }"' ${1+'"$@"'}; OPTARG= ;;
+			*) shift 2
+		esac
+		case $1 in -[!-]?*) set -- "-$@"; esac
+		case $1 in
+			--?*=*) OPTARG=$1; shift
+				eval 'set -- "${OPTARG%%\=*}" "${OPTARG#*\=}"' ${1+'"$@"'}
+				;;
+			--no-*|--without-*) unset OPTARG ;;
+			+[f]?*) OPTARG=$1; shift
+				eval 'set -- "${OPTARG%"${OPTARG#??}"}" +"${OPTARG#??}"' ${1+'"$@"'}
+				unset OPTARG ;;
+			+*) unset OPTARG ;;
+		esac
+		case $1 in
+			'-f'|'+f'|'--flag'|'--no-flag')
+				[ "${OPTARG:-}" ] && OPTARG=${OPTARG#*\=} && set "noarg" "$1" && break
+				eval '[ ${OPTARG+x} ] &&:' && OPTARG='1' || OPTARG=''
+				FLAG="$OPTARG"
+				;;
+			'-v'|'--verbose')
+				[ "${OPTARG:-}" ] && OPTARG=${OPTARG#*\=} && set "noarg" "$1" && break
+				eval '[ ${OPTARG+x} ] &&:' && OPTARG=1 || OPTARG=-1
+				VERBOSE="$((${VERBOSE:-0}+$OPTARG))"
+				;;
+			'-p'|'--param')
+				[ $# -le 1 ] && set "required" "$1" && break
+				OPTARG=$2
+				case $OPTARG in foo | bar) ;;
+					*) set "pattern:foo | bar" "$1"; break
+				esac
+				PARAM="$OPTARG"
+				shift ;;
+			'-o'|'--option')
+				set -- "$1" "$@"
+				[ ${OPTARG+x} ] && {
+					case $1 in --no-*|--without-*) set "noarg" "${1%%\=*}"; break; esac
+					[ "${OPTARG:-}" ] && { shift; OPTARG=$2; } || OPTARG='default'
+				} || OPTARG=''
+				OPTION="$OPTARG"
+				shift ;;
+			'-h'|'--help')
+				usage
+				exit 0 ;;
+			'--version')
+				echo "${VERSION}"
+				exit 0 ;;
+			--)
+				shift
+				while [ $# -gt 0 ]; do
+					REST="${REST} \"\${$(($OPTIND-$#))}\""
+					shift
+				done
+				break ;;
+			[-+]?*) set "unknown" "$1"; break ;;
+			*)
+				REST="${REST} \"\${$(($OPTIND-$#))}\""
+		esac
+		shift
+	done
+	[ $# -eq 0 ] && { OPTIND=1; unset OPTARG; return 0; }
+	case $1 in
+		unknown) set "Unrecognized option: $2" "$@" ;;
+		noarg) set "Does not allow an argument: $2" "$@" ;;
+		required) set "Requires an argument: $2" "$@" ;;
+		pattern:*) set "Does not match the pattern (${1#*:}): $2" "$@" ;;
+		notcmd) set "Not a command: $2" "$@" ;;
+		*) set "Validation error ($1): $2" "$@"
+	esac
+	error "$@" >&2 || exit $?
+	echo "$1" >&2
+	exit 1
+}
+usage() {
+cat<<'GETOPTIONSHERE'
+Usage: prog [options...] [arguments...]
+
+getoptions parser_definition example
+
+Options:
+  -f, +f, --{no-}flag         expands to --flag and --no-flag
+  -v,     --verbose           e.g. -vvv is verbose level 3
+  -p,     --param PARAM       accepts --param value / --param=value
+  -o,     --option[=OPTION]   accepts -ovalue / --option=value
+  -h,     --help              
+          --version           
+GETOPTIONSHERE
+}
+# Generated by getoptions (END)
+# shellcheck shell=sh
+# Generated by getoptions (BEGIN)
+# URL: https://github.com/ko1nksm/getoptions (v3.3.2)
+FLAG=''
+VERBOSE='0'
+PARAM=''
+OPTION=''
+REST=''
+# shellcheck disable=SC2004,SC2034,SC2145,SC2194
+parser() {
+	OPTIND=$(($#+1))
+	while OPTARG= && [ "${REST}" != x ] && [ $# -gt 0 ]; do
+		set -- "${1%%\=*}" "${1#*\=}" "$@"
+		case $1 in -[!-]?*) set -- "-$@"; esac
+		while [ ${#1} -gt 2 ]; do
+			case $1 in (*[!a-zA-Z0-9_-]*) break; esac
+			case '--flag' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --flag"
+			esac
+			case '--no-flag' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --no-flag"
+			esac
+			case '--verbose' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --verbose"
+			esac
+			case '--param' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --param"
+			esac
+			case '--option' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --option"
+			esac
+			case '--help' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --help"
+			esac
+			case '--version' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --version"
+			esac
+			break
+		done
+		case ${OPTARG# } in
+			*\ *)
+				eval "set -- $OPTARG $1 $OPTARG"
+				OPTIND=$((($#+1)/2)) OPTARG=$1; shift
+				while [ $# -gt "$OPTIND" ]; do OPTARG="$OPTARG, $1"; shift; done
+				set "Ambiguous option: $1 (could be $OPTARG)" ambiguous "$@"
+				error "$@" >&2 || exit $?
+				echo "$1" >&2
+				exit 1 ;;
+			?*)
+				[ "$2" = "$3" ] || OPTARG="$OPTARG=$2"
+				shift 3; eval 'set -- "${OPTARG# }"' ${1+'"$@"'}; OPTARG= ;;
+			*) shift 2
+		esac
+		case $1 in -[!-]?*) set -- "-$@"; esac
+		case $1 in
+			--?*=*) OPTARG=$1; shift
+				eval 'set -- "${OPTARG%%\=*}" "${OPTARG#*\=}"' ${1+'"$@"'}
+				;;
+			--no-*|--without-*) unset OPTARG ;;
+			+[f]?*) OPTARG=$1; shift
+				eval 'set -- "${OPTARG%"${OPTARG#??}"}" +"${OPTARG#??}"' ${1+'"$@"'}
+				unset OPTARG ;;
+			+*) unset OPTARG ;;
+		esac
+		case $1 in
+			'-f'|'+f'|'--flag'|'--no-flag')
+				[ "${OPTARG:-}" ] && OPTARG=${OPTARG#*\=} && set "noarg" "$1" && break
+				eval '[ ${OPTARG+x} ] &&:' && OPTARG='1' || OPTARG=''
+				FLAG="$OPTARG"
+				;;
+			'-v'|'--verbose')
+				[ "${OPTARG:-}" ] && OPTARG=${OPTARG#*\=} && set "noarg" "$1" && break
+				eval '[ ${OPTARG+x} ] &&:' && OPTARG=1 || OPTARG=-1
+				VERBOSE="$((${VERBOSE:-0}+$OPTARG))"
+				;;
+			'-p'|'--param')
+				[ $# -le 1 ] && set "required" "$1" && break
+				OPTARG=$2
+				case $OPTARG in foo | bar) ;;
+					*) set "pattern:foo | bar" "$1"; break
+				esac
+				PARAM="$OPTARG"
+				shift ;;
+			'-o'|'--option')
+				set -- "$1" "$@"
+				[ ${OPTARG+x} ] && {
+					case $1 in --no-*|--without-*) set "noarg" "${1%%\=*}"; break; esac
+					[ "${OPTARG:-}" ] && { shift; OPTARG=$2; } || OPTARG='default'
+				} || OPTARG=''
+				OPTION="$OPTARG"
+				shift ;;
+			'-h'|'--help')
+				usage
+				exit 0 ;;
+			'--version')
+				echo "${VERSION}"
+				exit 0 ;;
+			--)
+				shift
+				while [ $# -gt 0 ]; do
+					REST="${REST} \"\${$(($OPTIND-$#))}\""
+					shift
+				done
+				break ;;
+			[-+]?*) set "unknown" "$1"; break ;;
+			*)
+				REST="${REST} \"\${$(($OPTIND-$#))}\""
+		esac
+		shift
+	done
+	[ $# -eq 0 ] && { OPTIND=1; unset OPTARG; return 0; }
+	case $1 in
+		unknown) set "Unrecognized option: $2" "$@" ;;
+		noarg) set "Does not allow an argument: $2" "$@" ;;
+		required) set "Requires an argument: $2" "$@" ;;
+		pattern:*) set "Does not match the pattern (${1#*:}): $2" "$@" ;;
+		notcmd) set "Not a command: $2" "$@" ;;
+		*) set "Validation error ($1): $2" "$@"
+	esac
+	error "$@" >&2 || exit $?
+	echo "$1" >&2
+	exit 1
+}
+usage() {
+cat<<'GETOPTIONSHERE'
+Usage: prog [options...] [arguments...]
+
+getoptions parser_definition example
+
+Options:
+  -f, +f, --{no-}flag         expands to --flag and --no-flag
+  -v,     --verbose           e.g. -vvv is verbose level 3
+  -p,     --param PARAM       accepts --param value / --param=value
+  -o,     --option[=OPTION]   accepts -ovalue / --option=value
+  -h,     --help              
+          --version           
+GETOPTIONSHERE
+}
+# Generated by getoptions (END)
+= 0
+== parser_definition.sh
+= 0
+== prehook.sh
+Usage: prehook.sh [options...] [arguments...]
+
+getoptions extension example
+
+  -f, --flag                  
+  -p, --param PARAM           
+  -m, --multiple :multiple    
+  -h, --help                  
+  -v, --version               
+1
+= 1
+== regenerate-your-script.sh
+= 0
+== subcmd.sh
+Usage: subcmd.sh [global options...] [command] [options...] [arguments...]
+
+getoptions subcommand example
+
+Options:
+  -g, --global                global flag
+  -h, --help                  
+      --version               
+
+Commands:
+  cmd1      subcommand 1
+  cmd2      subcommand 2
+  cmd3      subcommand 3
+= 1
+== your-script.sh
+Usage: your-script.sh [options]... [arguments]...
+
+Options:
+  -f, --flag                  takes no arguments
+  -p, --param PARAM           takes one argument
+  -o, --option[=OPTION]       takes one optional argument
+  -h, --help                  
+      --version               
+= 1
+== basic.sh
+Usage: basic.sh [options...] [arguments...]
+
+getoptions basic example
+
+Options:
+  -a                          message a
+  -b                          message b
+  -f, +f, --{no-}flag         expands to --flag and --no-flag
+          --with{out}-flag    expands to ---with-flag and --without-flag
+  -v,     --verbose           e.g. -vvv is verbose level 3
+  -p,     --param PARAM       accepts --param value / --param=value
+  -n,     --number NUMBER     accepts only a number value
+  -o,     --option[=OPTION]   accepts -ovalue / --option=value
+  -h,     --help              
+          --version           
+= 1
+== exit: 0
+== .case/3.sh
+# Generated by getoptions (BEGIN)
+# URL: https://github.com/ko1nksm/getoptions (v3.3.2)
+FLAG=''
+VERBOSE='0'
+PARAM=''
+OPTION=''
+REST=''
+parse() {
+	OPTIND=$(($#+1))
+	while OPTARG= && [ "${REST}" != x ] && [ $# -gt 0 ]; do
+		set -- "${1%%\=*}" "${1#*\=}" "$@"
+		case $1 in -[!-]?*) set -- "-$@"; esac
+		while [ ${#1} -gt 2 ]; do
+			case $1 in (*[!a-zA-Z0-9_-]*) break; esac
+			case '--flag' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --flag"
+			esac
+			case '--no-flag' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --no-flag"
+			esac
+			case '--verbose' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --verbose"
+			esac
+			case '--param' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --param"
+			esac
+			case '--option' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --option"
+			esac
+			case '--help' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --help"
+			esac
+			case '--version' in
+				"$1") OPTARG=; break ;;
+				$1*) OPTARG="$OPTARG --version"
+			esac
+			break
+		done
+		case ${OPTARG# } in
+			*\ *)
+				eval "set -- $OPTARG $1 $OPTARG"
+				OPTIND=$((($#+1)/2)) OPTARG=$1; shift
+				while [ $# -gt "$OPTIND" ]; do OPTARG="$OPTARG, $1"; shift; done
+				set "Ambiguous option: $1 (could be $OPTARG)" ambiguous "$@"
+				error "$@" >&2 || exit $?
+				echo "$1" >&2
+				exit 1 ;;
+			?*)
+				[ "$2" = "$3" ] || OPTARG="$OPTARG=$2"
+				shift 3; eval 'set -- "${OPTARG# }"' ${1+'"$@"'}; OPTARG= ;;
+			*) shift 2
+		esac
+		case $1 in -[!-]?*) set -- "-$@"; esac
+		case $1 in
+			--?*=*) OPTARG=$1; shift
+				eval 'set -- "${OPTARG%%\=*}" "${OPTARG#*\=}"' ${1+'"$@"'}
+				;;
+			--no-*|--without-*) unset OPTARG ;;
+			+[f]?*) OPTARG=$1; shift
+				eval 'set -- "${OPTARG%"${OPTARG#??}"}" +"${OPTARG#??}"' ${1+'"$@"'}
+				unset OPTARG ;;
+			+*) unset OPTARG ;;
+		esac
+		case $1 in
+			'-f'|'+f'|'--flag'|'--no-flag')
+				[ "${OPTARG:-}" ] && OPTARG=${OPTARG#*\=} && set "noarg" "$1" && break
+				eval '[ ${OPTARG+x} ] &&:' && OPTARG='1' || OPTARG=''
+				FLAG="$OPTARG"
+				;;
+			'-v'|'--verbose')
+				[ "${OPTARG:-}" ] && OPTARG=${OPTARG#*\=} && set "noarg" "$1" && break
+				eval '[ ${OPTARG+x} ] &&:' && OPTARG=1 || OPTARG=-1
+				VERBOSE="$((${VERBOSE:-0}+$OPTARG))"
+				;;
+			'-p'|'--param')
+				[ $# -le 1 ] && set "required" "$1" && break
+				OPTARG=$2
+				case $OPTARG in foo | bar) ;;
+					*) set "pattern:foo | bar" "$1"; break
+				esac
+				PARAM="$OPTARG"
+				shift ;;
+			'-o'|'--option')
+				set -- "$1" "$@"
+				[ ${OPTARG+x} ] && {
+					case $1 in --no-*|--without-*) set "noarg" "${1%%\=*}"; break; esac
+					[ "${OPTARG:-}" ] && { shift; OPTARG=$2; } || OPTARG='default'
+				} || OPTARG=''
+				OPTION="$OPTARG"
+				shift ;;
+			'-h'|'--help')
+				usage
+				exit 0 ;;
+			'--version')
+				echo "${VERSION}"
+				exit 0 ;;
+			--)
+				shift
+				while [ $# -gt 0 ]; do
+					REST="${REST} \"\${$(($OPTIND-$#))}\""
+					shift
+				done
+				break ;;
+			[-+]?*) set "unknown" "$1"; break ;;
+			*)
+				REST="${REST} \"\${$(($OPTIND-$#))}\""
+		esac
+		shift
+	done
+	[ $# -eq 0 ] && { OPTIND=1; unset OPTARG; return 0; }
+	case $1 in
+		unknown) set "Unrecognized option: $2" "$@" ;;
+		noarg) set "Does not allow an argument: $2" "$@" ;;
+		required) set "Requires an argument: $2" "$@" ;;
+		pattern:*) set "Does not match the pattern (${1#*:}): $2" "$@" ;;
+		notcmd) set "Not a command: $2" "$@" ;;
+		*) set "Validation error ($1): $2" "$@"
+	esac
+	error "$@" >&2 || exit $?
+	echo "$1" >&2
+	exit 1
+}
+usage() {
+cat<<'GETOPTIONSHERE'
+Usage: prog [options...] [arguments...]
+
+getoptions parser_definition example
+
+Options:
+  -f, +f, --{no-}flag         expands to --flag and --no-flag
+  -v,     --verbose           e.g. -vvv is verbose level 3
+  -p,     --param PARAM       accepts --param value / --param=value
+  -o,     --option[=OPTION]   accepts -ovalue / --option=value
+  -h,     --help              
+          --version           
+GETOPTIONSHERE
+}
+# Generated by getoptions (END)
+318da3397c78287cc4485fb12f9f8ca4  your-script.sh
+parser_definition() {
+	setup   REST plus:true help:usage abbr:true \
+		-- "Usage: ${2##*/} [options...] [arguments...]" ''
+	msg -- 'Options:'
+	flag    FLAG    -f +f --{no-}flag
+	flag    VERBOSE -v    --verbose   counter:true init:=0
+	param   PARAM   -p    --param     pattern:"foo | bar"
+	option  OPTION  -o    --option    on:"default" validate:number
+	disp    :usage  -h    --help
+	disp    VERSION       --version
+}
+eval "$(getoptions parser_definition - "$0") exit 1"
+== exit: 0
+
+== stderr
+Unrecognized option: --nosuch
+Unrecognized option: -v
+Unrecognized option: --nosuch
+Unrecognized option: --nosuch
+Unrecognized option: -v
+Unrecognized option: --nosuch
+Unrecognized option: -v
+Unrecognized option: --nosuch
+Unrecognized option: --flag-a
+Unrecognized option: --nosuch
+
+== /work/.case 0755 directory now
+== /work/bin 0755 directory now
+== /work/bin/gengetoptions 0755 file now
+#!/bin/sh
+# gengetoptions is released under CC0
+# https://creativecommons.org/publicdomain/zero/1.0/
+
+set -euf
+
+VERSION="v3.3.2"
+URL="https://github.com/ko1nksm/getoptions"
+LICENSE="Creative Commons Zero v1.0 Universal"
+PROG=${0##*/}
+
+SHELLCHECK="shell=sh disable=SC2004,SC2034,SC2145,SC2194"
+
+[ "${ZSH_VERSION:-}" ] && setopt shwordsplit
+
+parser_definition_setup() {
+	setup REST help:usage abbr:true width:25 error -- \
+		"Usage: $PROG $1" '' 'Options:'
+}
+
+parser_definition() {
+	parser_definition_setup \
+		"[options]... <command> [arguments]..."
+
+	disp :info --info -- 'Show detected getoptions info'
+	disp :usage -h --help -- "Display this help and exit"
+	disp VERSION -v --version -- "Display the version and exit"
+
+	msg -- '' 'Commands:'
+
+	cmd library -- 'Generate custom library'
+	cmd parser -- 'Generate option parser'
+	cmd embed -- 'Embed the generated library or parser'
+	cmd example -- 'Generate parser definition example'
+}
+
+parser_definition_library() {
+	parser_definition_setup \
+		"library [options]..."
+
+	flag SHELLCHECK --shellcheck -- \
+		"Embed the shellcheck directives"
+
+	flag BASE --no-base init:=getoptions -- \
+		"Do not include base library"
+
+	flag ABBR --no-abbr init:=getoptions_abbr -- \
+		"Do not include abbr library"
+
+	flag HELP --no-help init:=getoptions_help -- \
+		"Do not include help library"
+
+	parser_definition_style
+
+	disp :usage -h --help -- "Display this help and exit"
+}
+
+parser_definition_parser() {
+	parser_definition_setup \
+		"parser [options]... <definition> <parser> [arguments]..."
+
+	param FILE -f --file -- \
+		"Read from a file instead of stdin"
+
+	param DEFINITION -d --definition var:NAME hidden:true -- \
+		"Specify the parser definition name (deprecated)"
+
+	option SHELLCHECK --shellcheck var:DIRECTIVES on:"$SHELLCHECK" -- \
+		"Embed the shellcheck directives" "  [default: '$SHELLCHECK']"
+
+	parser_definition_style
+
+	disp :usage -h --help -- "Display this help and exit"
+}
+
+parser_definition_style() {
+	option INDENT -i --indent on:2 validate:number var:N -- \
+		"Use N spaces instead of tabs for indentation [default: 2]"
+
+	flag COMMENT --no-comments init:@on -- \
+		"Do not embed comments"
+
+	param ARG --optarg -- \
+		"Use ARG instead of the variable name OPTARG"
+
+	param IND --optind -- \
+		"Use IND instead of the variable name OPTIND"
+}
+
+parser_definition_embed() {
+	parser_definition_setup \
+		"embed [options]... <file>"
+
+	flag OVERWRITE -w --overwrite -- \
+		"Overwrite the specified file"
+
+	flag ERASE -e --erase -- \
+		"Erase the embedded code"
+
+	disp :usage -h --help -- "Display this help and exit"
+}
+
+
+number() {
+	case $OPTARG in (*[!0-9]*)
+		return 1
+	esac
+	return 0
+}
+
+abort() {
+	echo "gengetoptions:" "$@" >&2
+	exit 1
+}
+
+error() {
+	case $2 in
+		number:*) echo "Not a number: $3" ;;
+		*) return 0 ;;
+	esac
+	return 1
+}
+
+parser_definition_not_found() {
+	abort "The parser definition '$1' not found"
+}
+
+is_valid_identifier() {
+	case $1 in (*[!a-zA-Z0-9_]*) return 1; esac
+	return 0
+}
+
+parse_shellcheck_directives() {
+	shellcheck_shell='' shellcheck_disable=''
+	# shellcheck disable=SC2086
+	set -- $1
+	while [ $# -gt 0 ]; do
+		case $1 in
+			shell=*) shellcheck_shell=${1#*\=} ;;
+			disable=*) shellcheck_disable=${1#*\=} ;;
+		esac
+		shift
+	done
+}
+
+comment() {
+	[ "$COMMENT" ] || return 0
+	echo "#" "$@"
+}
+
+print_shellcheck() {
+	[ "$2" ] || return 0
+	printf '# shellcheck %s=%s\n' "$1" "$2"
+}
+
+replace_all() {
+	if [ $# -lt 4 ]; then
+		eval "set -- \"\$1\" \"\${$1}\" \"\$2\" \"\$3\" \"\""
+	else
+		set -- "$1" "$2" "$3" "$4" ""
+	fi
+	while :; do
+		case $2 in
+			*"$3"*) set -- "$1" "${2#*"$3"}" "$3" "$4" "$5${2%%"$3"*}$4" ;;
+			*) break ;;
+		esac
+	done
+	eval "$1=\$5\$2"
+}
+
+chvarname() {
+	while IFS= read -r line; do
+		[ "$ARG" ] && replace_all line OPTARG "$ARG"
+		[ "$IND" ] && replace_all line OPTIND "$IND"
+		printf '%s\n' "$line"
+	done
+}
+
+tab2space() {
+	[ ! "${1:-}" ] && cat && return 0
+	TAB=$(printf '\t')
+
+	prefix='' i=0
+	# shellcheck disable=SC2004
+	while [ "$i" -lt "$1" ] && i=$(($i + 1)); do
+		prefix="$prefix "
+	done
+	i=0
+
+	while IFS= read -r line; do
+		while [ "$line" ]; do
+			case $line in ([!${TAB}]*) break; esac
+			# shellcheck disable=SC2004
+			i=$(($i + 1)) line=${line#?}
+		done
+		# shellcheck disable=SC2004
+		while [ "$i" -gt 0 ] && i=$(($i - 1)); do
+			line="${prefix}${line}"
+		done
+		printf '%s\n' "$line"
+	done
+}
+
+embed() {
+	args=''
+	while IFS= read -r line; do
+		case $line in
+			\#\ @end)
+				if [ "$args" ]; then
+					if [ ! "$ERASE" ]; then
+						embed_gengetoptions "$1" "$args"
+					fi
+					args=''
+				fi
+				;;
+			\#\ @gengetoptions\ *)
+				[ "$args" ] && abort 'Missing @end directive'
+				args=${line#*\ *\ }
+				;;
+			*) [ "$args" ] && continue
+		esac
+		printf '%s\n' "$line"
+	done
+	[ "$args" ] && abort 'Missing @end directive'
+	printf '%s' "$line"
+}
+
+fetch() {
+	in_section=''
+	while IFS= read -r line; do
+		case $line in
+			\#\ @getoptions) in_section=1 && continue ;;
+			\#\ @end) in_section='' && continue ;;
+		esac
+		if [ "$in_section" ]; then
+			printf '%s\n' "$line"
+		fi
+	done
+}
+
+embed_gengetoptions() {
+	eval "fetch < \"\$1\" | gengetoptions $2" | {
+		while IFS= read -r line; do
+			case $line in
+				\#\ shellcheck\ shell=*) continue
+			esac
+			printf '%s\n' "$line"
+		done
+	}
+}
+
+do_library() {
+	eval "$(getoptions parser_definition_library)"
+
+	lib=$("$GETOPTIONS" -)
+	printf '%s\n' "$lib" | {
+		# shellcheck disable=SC2030
+		funcname='' shellcheck_disable=""
+		while IFS= read -r line; do
+			case $line in
+				\#\ shellcheck*)
+					shellcheck_disable=""
+					[ "$SHELLCHECK" ] || continue
+					case $line in (*disable*)
+						shellcheck_disable=${line#*disable=}
+					esac
+					continue ;;
+				\#*) continue ;;
+				getoptions*)
+					funcname=${line%%\(\)*}
+					case $funcname in ("$BASE" | "$ABBR" | "$HELP")
+						comment "[$funcname] License: $LICENSE"
+						comment "$URL ($VERSION)"
+						print_shellcheck disable "$shellcheck_disable"
+					esac
+			esac
+			case $funcname in ("$BASE" | "$ABBR" | "$HELP")
+				printf '%s\n' "$line"
+			esac
+		done
+	 } | tab2space "$INDENT" | chvarname
+}
+
+do_parser() {
+	eval "$(getoptions parser_definition_parser)"
+	[ $# -lt 2 ] && usage && exit 1
+
+	if [ "$DEFINITION" ] || { [ ! "$FILE" ] && [ -e "$1" ]; } then
+		echo "Deprecated. Use the --file option instead." >&2
+		if [ ! "$DEFINITION" ]; then
+			DEFINITION=${1##*/} && DEFINITION=${DEFINITION%%.*}
+		fi
+		FILE=$1 parser=$2 definition=$DEFINITION
+		shift
+		set -- "$definition" "$@"
+	else
+		definition=$1 parser=$2
+	fi
+
+	if [ "$definition" != "-" ]; then
+		if is_valid_identifier "$definition"; then
+			eval "$definition() { parser_definition_not_found \"\$definition\"; }"
+		else
+			abort "The parser definition name '$definition' is not a valid name"
+		fi
+	fi
+	if ! is_valid_identifier "$parser"; then
+		abort "The parser name '$parser' is not a valid name"
+	fi
+
+	{
+		# shellcheck disable=SC1090
+		case $FILE in
+			'' | - ) eval "$(cat)" ;;
+			/* | ./* | ../*) . "$FILE" ;;
+			*) . "./$FILE" ;;
+		esac
+		getoptions "$@"
+	} | {
+		parse_shellcheck_directives "$SHELLCHECK"
+		print_shellcheck shell "$shellcheck_shell"
+		comment "Generated by getoptions (BEGIN)"
+		comment "URL: $URL ($VERSION)"
+		while IFS= read -r line; do
+			[ "$line" = "# Do not execute" ] && continue
+			if [ "$line" = "$parser() {" ]; then
+				# shellcheck disable=SC2031
+				print_shellcheck disable "$shellcheck_disable"
+			fi
+			printf '%s\n' "$line"
+		done
+		comment "Generated by getoptions (END)"
+	} | tab2space "$INDENT" | chvarname
+}
+
+do_embed() {
+	eval "$(getoptions parser_definition_embed)"
+	[ $# -lt 1 ] && usage && exit 1
+
+	[ -e "$1" ] || abort "No such file: $1"
+
+	if [ "$OVERWRITE" ]; then
+		# shellcheck disable=SC2094
+		contents=$(embed "$1" < "$1")
+		printf '%s\n' "$contents" > "$1"
+	else
+		# shellcheck disable=SC2094
+		embed "$1" < "$1"
+	fi
+}
+
+do_example() {
+cat<<'HERE'
+parser_definition() {
+	setup   REST plus:true help:usage abbr:true \
+		-- "Usage: ${2##*/} [options...] [arguments...]" ''
+	msg -- 'Options:'
+	flag    FLAG    -f +f --{no-}flag
+	flag    VERBOSE -v    --verbose   counter:true init:=0
+	param   PARAM   -p    --param     pattern:"foo | bar"
+	option  OPTION  -o    --option    on:"default" validate:number
+	disp    :usage  -h    --help
+	disp    VERSION       --version
+}
+eval "$(getoptions parser_definition - "$0") exit 1"
+HERE
+}
+
+info() {
+	"$GETOPTIONS"
+	echo "Path: $GETOPTIONS"
+}
+
+if [ -e "${0%/*}/getoptions" ]; then
+	GETOPTIONS="$(cd "${0%/*}" && pwd)/getoptions"
+elif which getoptions >/dev/null 2>&1; then
+	GETOPTIONS=$(which getoptions)
+else
+	abort "getoptions not found"
+fi
+getoptions() { "$GETOPTIONS" "$@"; }
+
+eval "$(getoptions parser_definition)"
+
+[ "${1:---}" = "--" ] && usage && exit 1
+command=$1
+shift
+"do_$command" "$@"
+
+== /work/bin/getoptions 0755 file now
+#!/bin/sh
+# getoptions is released under CC0
+# https://creativecommons.org/publicdomain/zero/1.0/
+
+set -eu
+
+VERSION="v3.3.2"
+URL="https://github.com/ko1nksm/getoptions"
+LICENSE="Creative Commons Zero v1.0 Universal"
+
+outlibs() {
+"$@" '
+# shellcheck shell=sh disable=SC2016,SC2317
+# [getoptions] License: Creative Commons Zero v1.0 Universal
+getoptions() {
+	_error="" _on=1 _no="" _export="" _plus="" _mode="" _alt="" _rest="" _def=""
+	_flags="" _nflags="" _opts="" _help="" _abbr="" _cmds="" _init=@empty IFS=" "
+	[ $# -lt 2 ] && set -- "${1:?No parser definition}" -
+	[ "$2" = - ] && _def=getoptions_parse
+
+	i="					"
+	while eval "_${#i}() { echo \"$i\$@\"; }" && [ "$i" ]; do i=${i#?}; done
+
+	quote() {
+		q="$2'\''" r=""
+		while [ "$q" ]; do r="$r${q%%\'\''*}'\''\'\'''\''" && q=${q#*\'\''}; done
+		q="'\''${r%????}'\''" && q=${q#\'\''\'\''} && q=${q%\'\''\'\''}
+		eval "$1=\${q:-\"'\'''\''\"}"
+	}
+	code() {
+		[ "${1#:}" = "$1" ] && c=3 || c=4
+		eval "[ ! \${$c:+x} ] || $2 \"\$$c\""
+	}
+	sw() { sw="$sw${sw:+|}$1"; }
+	kv() { eval "${2-}${1%%:*}=\${1#*:}"; }
+	loop() { [ $# -gt 1 ] && [ "$2" != -- ]; }
+
+	invoke() { eval '\''"_$@"'\''; }
+	prehook() { invoke "$@"; }
+	for i in setup flag param option disp msg; do
+		eval "$i() { prehook $i \"\$@\"; }"
+	done
+
+	args() {
+		on=$_on no=$_no export=$_export init=$_init _hasarg=$1 && shift
+		while loop "$@" && shift; do
+			case $1 in
+				-?) [ "$_hasarg" ] && _opts="$_opts${1#-}" || _flags="$_flags${1#-}" ;;
+				+?) _plus=1 _nflags="$_nflags${1#+}" ;;
+				[!-+]*) kv "$1"
+			esac
+		done
+	}
+	defvar() {
+		case $init in
+			@none) : ;;
+			@export) code "$1" _0 "export $1" ;;
+			@empty) code "$1" _0 "${export:+export }$1='\'''\''" ;;
+			@unset) code "$1" _0 "unset $1 ||:" "unset OPTARG ||:; ${1#:}" ;;
+			*)
+				case $init in @*) eval "init=\"=\${${init#@}}\""; esac
+				case $init in [!=]*) _0 "$init"; return 0; esac
+				quote init "${init#=}"
+				code "$1" _0 "${export:+export }$1=$init" "OPTARG=$init; ${1#:}"
+		esac
+	}
+	_setup() {
+		[ "${1#-}" ] && _rest=$1
+		while loop "$@" && shift; do kv "$1" _; done
+	}
+	_flag() { args "" "$@"; defvar "$@"; }
+	_param() { args 1 "$@"; defvar "$@"; }
+	_option() { args 1 "$@"; defvar "$@"; }
+	_disp() { args "" "$@"; }
+	_msg() { args "" _ "$@"; }
+
+	cmd() { _mode=@ _cmds="$_cmds${_cmds:+|}'\''$1'\''"; }
+	"$@"
+	cmd() { :; }
+	_0 "${_rest:?}='\'''\''"
+
+	_0 "${_def:-$2}() {"
+	_1 '\''OPTIND=$(($#+1))'\''
+	_1 "while OPTARG= && [ \"\${$_rest}\" != x ] && [ \$# -gt 0 ]; do"
+	[ "$_abbr" ] && getoptions_abbr "$@"
+
+	args() {
+		sw="" validate="" pattern="" counter="" on=$_on no=$_no export=$_export
+		while loop "$@" && shift; do
+			case $1 in
+				--\{no-\}*) i=${1#--?no-?}; sw "'\''--$i'\''|'\''--no-$i'\''" ;;
+				--with\{out\}-*) i=${1#--*-}; sw "'\''--with-$i'\''|'\''--without-$i'\''" ;;
+				[-+]? | --*) sw "'\''$1'\''" ;;
+				*) kv "$1"
+			esac
+		done
+		quote on "$on"
+		quote no "$no"
+	}
+	setup() { :; }
+	_flag() {
+		args "$@"
+		[ "$counter" ] && on=1 no=-1 v="\$((\${$1:-0}+\$OPTARG))" || v=""
+		_3 "$sw)"
+		_4 '\''[ "${OPTARG:-}" ] && OPTARG=${OPTARG#*\=} && set "noarg" "$1" && break'\''
+		_4 "eval '\''[ \${OPTARG+x} ] &&:'\'' && OPTARG=$on || OPTARG=$no"
+		valid "$1" "${v:-\$OPTARG}"
+		_4 ";;"
+	}
+	_param() {
+		args "$@"
+		_3 "$sw)"
+		_4 '\''[ $# -le 1 ] && set "required" "$1" && break'\''
+		_4 '\''OPTARG=$2'\''
+		valid "$1" '\''$OPTARG'\''
+		_4 "shift ;;"
+	}
+	_option() {
+		args "$@"
+		_3 "$sw)"
+		_4 '\''set -- "$1" "$@"'\''
+		_4 '\''[ ${OPTARG+x} ] && {'\''
+		_5 '\''case $1 in --no-*|--without-*) set "noarg" "${1%%\=*}"; break; esac'\''
+		_5 '\''[ "${OPTARG:-}" ] && { shift; OPTARG=$2; } ||'\'' "OPTARG=$on"
+		_4 "} || OPTARG=$no"
+		valid "$1" '\''$OPTARG'\''
+		_4 "shift ;;"
+	}
+	valid() {
+		set -- "$validate" "$pattern" "$1" "$2"
+		[ "$1" ] && _4 "$1 || { set -- ${1%% *}:\$? \"\$1\" $1; break; }"
+		[ "$2" ] && {
+			_4 "case \$OPTARG in $2) ;;"
+			_5 '\''*) set "pattern:'\''"$2"'\''" "$1"; break'\''
+			_4 "esac"
+		}
+		code "$3" _4 "${export:+export }$3=\"$4\"" "${3#:}"
+	}
+	_disp() {
+		args "$@"
+		_3 "$sw)"
+		code "$1" _4 "echo \"\${$1}\"" "${1#:}"
+		_4 "exit 0 ;;"
+	}
+	_msg() { :; }
+
+	[ "$_alt" ] && _2 '\''case $1 in -[!-]?*) set -- "-$@"; esac'\''
+	_2 '\''case $1 in'\''
+	_wa() { _4 "eval '\''set -- $1'\'' \${1+'\''\"\$@\"'\''}"; }
+	_op() {
+		_3 "$1) OPTARG=\$1; shift"
+		_wa '\''"${OPTARG%"${OPTARG#??}"}" '\''"$2"'\''"${OPTARG#??}"'\''
+		_4 "${4:-}$3"
+	}
+	_3 '\''--?*=*) OPTARG=$1; shift'\''
+	_wa '\''"${OPTARG%%\=*}" "${OPTARG#*\=}"'\''
+	_4 ";;"
+	_3 "--no-*|--without-*) unset OPTARG ;;"
+	[ "$_alt" ] || {
+		[ "$_opts" ] && _op "-[$_opts]?*" "" ";;"
+		[ ! "$_flags" ] || _op "-[$_flags]?*" - "OPTARG= ;;" \
+			'\''case $2 in --*) set -- "$1" unknown "$2" && '\''"$_rest=x; esac;"
+	}
+	[ "$_plus" ] && {
+		[ "$_nflags" ] && _op "+[$_nflags]?*" + "unset OPTARG ;;"
+		_3 "+*) unset OPTARG ;;"
+	}
+	_2 "esac"
+	_2 '\''case $1 in'\''
+	"$@"
+	rest() {
+		_4 '\''while [ $# -gt 0 ]; do'\''
+		_5 "$_rest=\"\${$_rest}" '\''\"\${$(($OPTIND-$#))}\""'\''
+		_5 "shift"
+		_4 "done"
+		_4 "break ;;"
+	}
+	_3 "--)"
+	[ "$_mode" = @ ] || _4 "shift"
+	rest
+	_3 "[-${_plus:++}]?*)" '\''set "unknown" "$1"; break ;;'\''
+	_3 "*)"
+	case $_mode in
+		@)
+			_4 "case \$1 in ${_cmds:-*}) ;;"
+			_5 '\''*) set "notcmd" "$1"; break'\''
+			_4 "esac"
+			rest ;;
+		+) rest ;;
+		*) _4 "$_rest=\"\${$_rest}" '\''\"\${$(($OPTIND-$#))}\""'\''
+	esac
+	_2 "esac"
+	_2 "shift"
+	_1 "done"
+	_1 '\''[ $# -eq 0 ] && { OPTIND=1; unset OPTARG; return 0; }'\''
+	_1 '\''case $1 in'\''
+	_2 '\''unknown) set "Unrecognized option: $2" "$@" ;;'\''
+	_2 '\''noarg) set "Does not allow an argument: $2" "$@" ;;'\''
+	_2 '\''required) set "Requires an argument: $2" "$@" ;;'\''
+	_2 '\''pattern:*) set "Does not match the pattern (${1#*:}): $2" "$@" ;;'\''
+	_2 '\''notcmd) set "Not a command: $2" "$@" ;;'\''
+	_2 '\''*) set "Validation error ($1): $2" "$@"'\''
+	_1 "esac"
+	[ "$_error" ] && _1 "$_error" '\''"$@" >&2 || exit $?'\''
+	_1 '\''echo "$1" >&2'\''
+	_1 "exit 1"
+	_0 "}"
+
+	[ "$_help" ] && eval "shift 2; getoptions_help $1 $_help" ${3+'\''"$@"'\''}
+	[ "$_def" ] && _0 "eval $_def \${1+'\''\"\$@\"'\''}; eval set -- \"\${$_rest}\""
+	_0 "# Do not execute" # exit 1
+}
+# shellcheck shell=sh disable=SC2016,SC2317
+# [getoptions_abbr] License: Creative Commons Zero v1.0 Universal
+getoptions_abbr() {
+	abbr() {
+		_3 "case '\''$1'\'' in"
+		_4 '\''"$1") OPTARG=; break ;;'\''
+		_4 '\''$1*) OPTARG="$OPTARG '\''"$1"'\''"'\''
+		_3 "esac"
+	}
+	args() {
+		abbr=1
+		shift
+		[ $# -gt 0 ] || return 0
+		for i in "$@"; do
+			case $i in
+				--) break ;;
+				[!-+]*) eval "${i%%:*}=\${i#*:}"
+			esac
+		done
+		[ "$abbr" ] || return 0
+
+		for i in "$@"; do
+			case $i in
+				--) break ;;
+				--\{no-\}*) abbr "--${i#--\{no-\}}"; abbr "--no-${i#--\{no-\}}" ;;
+				--*) abbr "$i"
+			esac
+		done
+	}
+	setup() { :; }
+	for i in flag param option disp; do
+		eval "_$i()" '\''{ args "$@"; }'\''
+	done
+	msg() { :; }
+	_2 '\''set -- "${1%%\=*}" "${1#*\=}" "$@"'\''
+	[ "$_alt" ] && _2 '\''case $1 in -[!-]?*) set -- "-$@"; esac'\''
+	_2 '\''while [ ${#1} -gt 2 ]; do'\''
+	_3 '\''case $1 in (*[!a-zA-Z0-9_-]*) break; esac'\''
+	"$@"
+	_3 "break"
+	_2 "done"
+	_2 '\''case ${OPTARG# } in'\''
+	_3 "*\ *)"
+	_4 '\''eval "set -- $OPTARG $1 $OPTARG"'\''
+	_4 '\''OPTIND=$((($#+1)/2)) OPTARG=$1; shift'\''
+	_4 '\''while [ $# -gt "$OPTIND" ]; do OPTARG="$OPTARG, $1"; shift; done'\''
+	_4 '\''set "Ambiguous option: $1 (could be $OPTARG)" ambiguous "$@"'\''
+	[ "$_error" ] && _4 "$_error" '\''"$@" >&2 || exit $?'\''
+	_4 '\''echo "$1" >&2'\''
+	_4 "exit 1 ;;"
+	_3 "?*)"
+	_4 '\''[ "$2" = "$3" ] || OPTARG="$OPTARG=$2"'\''
+	_4 "shift 3; eval '\''set -- \"\${OPTARG# }\"'\'' \${1+'\''\"\$@\"'\''}; OPTARG= ;;"
+	_3 "*) shift 2"
+	_2 "esac"
+}
+# shellcheck shell=sh disable=SC2016,SC2317
+# [getoptions_help] License: Creative Commons Zero v1.0 Universal
+getoptions_help() {
+	_width="30,12" _plus="" _leading="  "
+
+	pad() { p=$2; while [ ${#p} -lt "$3" ]; do p="$p "; done; eval "$1=\$p"; }
+	kv() { eval "${2-}${1%%:*}=\${1#*:}"; }
+	sw() { pad sw "$sw${sw:+, }" "$1"; sw="$sw$2"; }
+
+	args() {
+		_type=$1 var=${2%% *} sw="" label="" hidden="" && shift 2
+		while [ $# -gt 0 ] && i=$1 && shift && [ "$i" != -- ]; do
+			case $i in
+				--*) sw $((${_plus:+4}+4)) "$i" ;;
+				-?) sw 0 "$i" ;;
+				+?) [ ! "$_plus" ] || sw 4 "$i" ;;
+				*) [ "$_type" = setup ] && kv "$i" _; kv "$i"
+			esac
+		done
+		[ "$hidden" ] && return 0 || len=${_width%,*}
+
+		[ "$label" ] || case $_type in
+			setup | msg) label="" len=0 ;;
+			flag | disp) label="$sw " ;;
+			param) label="$sw $var " ;;
+			option) label="${sw}[=$var] "
+		esac
+		[ "$_type" = cmd ] && label=${label:-$var } len=${_width#*,}
+		pad label "${label:+$_leading}$label" "$len"
+		[ ${#label} -le "$len" ] && [ $# -gt 0 ] && label="$label$1" && shift
+		echo "$label"
+		pad label "" "$len"
+		[ $# -gt 0 ] || return 0
+		for i in "$@"; do echo "$label$i"; done
+	}
+
+	for i in setup flag param option disp "msg -" cmd; do
+		eval "${i% *}() { args $i \"\$@\"; }"
+	done
+
+	echo "$2() {"
+	echo "cat<<'\''GETOPTIONSHERE'\''"
+	"$@"
+	echo "GETOPTIONSHERE"
+	echo "}"
+}
+'
+}
+
+quote() {
+	q="$2'" r=''
+	while [ "$q" ]; do r="$r${q%%\'*}'\''" && q=${q#*\'}; done
+	q="'${r%????}'" && q=${q#\'\'} && q=${q%\'\'}
+	eval "$1=\${q:-\"''\"}"
+}
+
+usage() {
+	# shellcheck disable=SC2016
+	echo 'Usage: eval "$(getoptions <definition> [<parser|-> [arguments]...]) exit 1"'
+}
+
+info() {
+	echo "getoptions $VERSION ($URL)"
+	echo "License: $LICENSE"
+}
+
+case ${1:-} in
+	'') [ -t 1 ] && info && exit 0;;
+	-v | --version) echo "$VERSION" && exit 0 ;;
+	-h | --help) usage && exit 0 ;;
+	-?*) info && usage && exit 1 ;;
+esac
+
+if [ "${KSH_VERSION:-}" ] || [ "${ZSH_VERSION:-}" ]; then
+	outlibs 'print' '-r' '--'
+else
+	outlibs 'printf' '%s\n'
+fi
+[ "${1:-}" = - ] && exit 0
+for i; do quote i "$i"; set -- "$@" "$i"; shift; done
+echo "eval \"\$(getoptions $*)\""
+
+== /work/examples 0755 directory now
+== /work/examples/your-script.sh 0755 file now
+#!/bin/sh
+
+# This is YOUR shell script
+
+set -eu
+
+# =========================================================================
+# If you want to change the options of this shell script,
+# change the option parser definition between @getoptions and @end below.
+# -------------------------------------------------------------------------
+# @getoptions
+parser_definition() {
+  setup   REST help:usage -- "Usage: your-script.sh [options]... [arguments]..." ''
+  msg -- 'Options:'
+  flag    FLAG    -f --flag                 -- "takes no arguments"
+  param   PARAM   -p --param                -- "takes one argument"
+  option  OPTION  -o --option on:"default"  -- "takes one optional argument"
+  disp    :usage  -h --help
+  disp    VERSION    --version
+}
+# @end
+# =========================================================================
+
+
+# =========================================================================
+# The code between @gengetoptionbs and @end below is regenerated by
+#   gengetoptions embed --overwrite your-script.sh
+# -------------------------------------------------------------------------
+# @gengetoptions parser -i --shellcheck parser_definition parse
+# Generated by getoptions (BEGIN)
+# URL: https://github.com/ko1nksm/getoptions (v3.3.2)
+FLAG=''
+PARAM=''
+OPTION=''
+REST=''
+# shellcheck disable=SC2004,SC2034,SC2145,SC2194
+parse() {
+  OPTIND=$(($#+1))
+  while OPTARG= && [ "${REST}" != x ] && [ $# -gt 0 ]; do
+    case $1 in
+      --?*=*) OPTARG=$1; shift
+        eval 'set -- "${OPTARG%%\=*}" "${OPTARG#*\=}"' ${1+'"$@"'}
+        ;;
+      --no-*|--without-*) unset OPTARG ;;
+      -[po]?*) OPTARG=$1; shift
+        eval 'set -- "${OPTARG%"${OPTARG#??}"}" "${OPTARG#??}"' ${1+'"$@"'}
+        ;;
+      -[fh]?*) OPTARG=$1; shift
+        eval 'set -- "${OPTARG%"${OPTARG#??}"}" -"${OPTARG#??}"' ${1+'"$@"'}
+        case $2 in --*) set -- "$1" unknown "$2" && REST=x; esac;OPTARG= ;;
+    esac
+    case $1 in
+      '-f'|'--flag')
+        [ "${OPTARG:-}" ] && OPTARG=${OPTARG#*\=} && set "noarg" "$1" && break
+        eval '[ ${OPTARG+x} ] &&:' && OPTARG='1' || OPTARG=''
+        FLAG="$OPTARG"
+        ;;
+      '-p'|'--param')
+        [ $# -le 1 ] && set "required" "$1" && break
+        OPTARG=$2
+        PARAM="$OPTARG"
+        shift ;;
+      '-o'|'--option')
+        set -- "$1" "$@"
+        [ ${OPTARG+x} ] && {
+          case $1 in --no-*|--without-*) set "noarg" "${1%%\=*}"; break; esac
+          [ "${OPTARG:-}" ] && { shift; OPTARG=$2; } || OPTARG='default'
+        } || OPTARG=''
+        OPTION="$OPTARG"
+        shift ;;
+      '-h'|'--help')
+        usage
+        exit 0 ;;
+      '--version')
+        echo "${VERSION}"
+        exit 0 ;;
+      --)
+        shift
+        while [ $# -gt 0 ]; do
+          REST="${REST} \"\${$(($OPTIND-$#))}\""
+          shift
+        done
+        break ;;
+      [-]?*) set "unknown" "$1"; break ;;
+      *)
+        REST="${REST} \"\${$(($OPTIND-$#))}\""
+    esac
+    shift
+  done
+  [ $# -eq 0 ] && { OPTIND=1; unset OPTARG; return 0; }
+  case $1 in
+    unknown) set "Unrecognized option: $2" "$@" ;;
+    noarg) set "Does not allow an argument: $2" "$@" ;;
+    required) set "Requires an argument: $2" "$@" ;;
+    pattern:*) set "Does not match the pattern (${1#*:}): $2" "$@" ;;
+    notcmd) set "Not a command: $2" "$@" ;;
+    *) set "Validation error ($1): $2" "$@"
+  esac
+  echo "$1" >&2
+  exit 1
+}
+usage() {
+cat<<'GETOPTIONSHERE'
+Usage: your-script.sh [options]... [arguments]...
+
+Options:
+  -f, --flag                  takes no arguments
+  -p, --param PARAM           takes one argument
+  -o, --option[=OPTION]       takes one optional argument
+  -h, --help                  
+      --version               
+GETOPTIONSHERE
+}
+# Generated by getoptions (END)
+# @end
+# =========================================================================
+
+# Below this line, you are free to write your own code.
+parse "$@"
+eval "set -- $REST"
+
+echo "FLAG: $FLAG, PARAM: $PARAM, OPTION: $OPTION"
+printf '%s\n' "$@" # rest arguments
+
+== /work/lib 0755 directory now
+== /work/src 0755 directory now
+== /work/tools 0755 directory now

@@ -2,6 +2,7 @@
 //! also affects data already read from a file or coprocess.
 use super::{
     code::{Dest, Source},
+    held::Held,
     network::{self, Link},
     pattern::Pattern,
     table::{Look, Table},
@@ -169,9 +170,9 @@ impl Patience {
 pub(super) struct Reader {
     source: Box<dyn Input>,
     /// The record of the program can be a part of this, and so can values.
-    buf: Rc<Vec<u8>>,
+    buf: Rc<Held>,
     /// Another buffer to go on with while one of them is.
-    spare: Rc<Vec<u8>>,
+    spare: Rc<Held>,
     start: usize,
     eof: bool,
     pending: Vec<u8>,
@@ -362,7 +363,7 @@ impl Reader {
     /// The next record as a part of the buffer, if BYTE ends it and all of it is there. The flag
     /// says that it is known to be ASCII.
     #[inline(always)]
-    pub(super) fn quick(&mut self, byte: u8) -> Option<(&Rc<Vec<u8>>, Range<usize>, bool)> {
+    pub(super) fn quick(&mut self, byte: u8) -> Option<(&Rc<Held>, Range<usize>, bool)> {
         let ends = &mut self.ends;
         if ends.byte != byte {
             *ends = Ends {

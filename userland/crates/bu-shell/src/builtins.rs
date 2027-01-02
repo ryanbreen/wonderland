@@ -13,7 +13,8 @@ use crate::{
     shell::{is_current, write_all, Call, Flow, NameHasher, Opt, Shell, Unwind},
     stack,
     toggles::{self, Toggle},
-    traps, umask,
+    traps::{self, DEBUG},
+    umask,
     variables::Item,
 };
 use bu_diag::{file_error, FAILURE, NOT_FOUND, TROUBLE};
@@ -550,8 +551,9 @@ fn return_(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             None => TROUBLE.into(),
         };
     } else if let Some((status, returns)) = shell.trapped {
-        // In a function that the action calls, this does not end the action.
-        if shell.returns == returns {
+        // In a function that the action calls, this does not end the action. In bash the status
+        // is still that from before the action, except in the one for DEBUG.
+        if shell.returns == returns || shell.bash && !shell.traps.runs(DEBUG) {
             shell.status = status;
         }
     }
@@ -823,6 +825,7 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let source = std::mem::replace(&mut shell.source, file.clone());
     let line = shell.line;
     let before = std::mem::take(&mut shell.lines_before);
+    let body_line = shell.body_line.take();
     if shell.bash {
         shell.calls.push(Call {
             name: b"source".to_vec(),
@@ -856,6 +859,7 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         shell.calls.pop();
     }
     shell.lines_before = before;
+    shell.body_line = body_line;
     shell.line = line;
     shell.source = source;
     let result = shell.run_return(result);

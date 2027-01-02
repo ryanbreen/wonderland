@@ -4,6 +4,7 @@ use crate::modules::{values, whole};
 use crate::object::Object;
 use crate::print::{Colors, Style};
 use crate::read;
+use crate::trials::Trials;
 use crate::value::Value;
 use std::ffi::{OsStr, OsString};
 use std::io::IsTerminal;
@@ -50,6 +51,9 @@ Other:
   -h, --help                show this help and end
   -V, --version             show the version and end
       --build-configuration show what this jq was built for, and end
+      --run-tests [FILE] [--skip N] [--take N]
+                            run the tests in a file: each is a filter, its
+                            input, and its results, a line each
   --                        all that follows are no options
 ";
 
@@ -90,6 +94,7 @@ pub struct Options {
     pub search: Vec<String>,
     pub named: Object,
     pub positional: Value,
+    pub trials: Option<Trials>,
 }
 
 /// Tell what is wrong with the command line.
@@ -152,6 +157,7 @@ pub fn read(arguments: Vec<OsString>) -> Result<Options, u8> {
         search: Vec::new(),
         named: Object::default(),
         positional: Value::Null,
+        trials: None,
     };
     let mut lines = false;
     let mut events = false;
@@ -282,6 +288,28 @@ pub fn read(arguments: Vec<OsString>) -> Result<Options, u8> {
             "jsonargs" => after = Words::Values,
             "help" => return help(),
             "version" => return version(),
+            "run-tests" => {
+                // All that follows is for the tests.
+                let trials = options.trials.insert(Trials::default());
+                while let Some(word) = words.next() {
+                    let limit = match word.to_str() {
+                        Some(limit @ ("--skip" | "--take")) => limit,
+                        _ => {
+                            trials.file = Some(word);
+                            continue;
+                        }
+                    };
+                    let Some(count) = words.next() else {
+                        return Err(wrong(&format!("{limit} takes one parameter")));
+                    };
+                    // One below 0 is as none.
+                    let count = usize::try_from(number(&count)).ok();
+                    match limit {
+                        "--skip" => trials.skip = count,
+                        _ => trials.take = count,
+                    }
+                }
+            }
             "build-configuration" => {
                 bu_sys::println!("{}", build());
                 return Err(0);
@@ -289,7 +317,7 @@ pub fn read(arguments: Vec<OsString>) -> Result<Options, u8> {
             _ => return Err(wrong(&format!("Unknown option {text}"))),
         }
     }
-    if options.program.is_none() && (options.from_file || std::io::stdin().is_terminal()) {
+    if options.program.is_none() && options.trials.is_none() && (options.from_file || std::io::stdin().is_terminal()) {
         return Err(wrong("a filter is needed"));
     }
     if options.search.is_empty() {

@@ -1,0 +1,1 @@
+PATH="$PWD/bin:$PATH"; export PATH; VERSION=1; export VERSION; cd examples; for f in [!b]*.sh basic.sh; do echo "== $f"; s=sh; [ $f = advanced.sh ] && s=bash; $s ./$f --help; $s ./$f -v --flag-a --param=5 x y; $s ./$f --nosuch; echo "= $?"; done

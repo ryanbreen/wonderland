@@ -1,0 +1,2 @@
+#!/bin/sh
+case "$*" in *health*) echo "all pools are healthy";; *) echo " scan: none requested";; esac

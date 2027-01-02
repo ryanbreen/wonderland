@@ -1,0 +1,93 @@
+HISTFILE=/dev/null
+set -o history
+f() {
+	local a=1
+
+	local b
+
+
+	if [[ -n $a ]]; then
+
+		echo hi
+	fi
+
+}
+{
+
+	echo a
+
+
+	echo b
+
+}
+if true
+
+then
+
+	echo c; 
+
+	echo d &
+
+	echo e |
+
+	cat
+
+	echo f &&
+
+	echo g
+
+else
+
+	:
+
+fi
+case x in
+
+	x)
+
+		echo x
+
+		;;
+
+	*) ;;
+
+esac
+(
+
+	echo sub
+
+)
+for i in 1
+
+do
+
+	:
+
+done
+echo "q
+
+r"
+x=(a
+
+	b
+
+
+	c)
+echo $(echo a
+
+	echo b
+
+)
+cat <<A
+
+b
+
+A
+echo a \
+
+while false
+
+do :
+
+done
+history

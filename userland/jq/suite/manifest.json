@@ -967,6 +967,8 @@
     {"id": "filter-is-a-directory", "argv": ["-f", "d", "o.json"], "source": "gnu", "fixture": "mixed"},
     {"id": "colors-raw-ascii-and-nan", "argv": ["-raCn", "\"é\",[\"é\"],nan"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "debug-sorted-and-colored", "argv": ["-acSC", "debug"], "source": "gnu"},
-    {"id": "debug-sorted", "argv": ["-S", "debug, debug(\"x\")"], "source": "gnu"}
+    {"id": "debug-sorted", "argv": ["-S", "debug, debug(\"x\")"], "source": "gnu"},
+    {"id": "run-tests", "argv": ["--run-tests", "tests"], "source": "gnu", "fixture": "run-tests"},
+    {"id": "run-tests-some", "argv": ["--run-tests", "tests", "--skip", "1", "--take", "2"], "source": "gnu", "fixture": "run-tests"}
   ]
 }

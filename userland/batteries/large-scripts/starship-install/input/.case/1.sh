@@ -1,0 +1,2 @@
+export PATH=/work/.case/bin:$PATH
+sh install/install.sh --help; echo $?; sh install/install.sh --nosuch; echo $?; mkdir -p /tmp/b; sh install/install.sh -y -b /tmp/b; echo $?; ls /tmp/b; sh install/install.sh -y -b /nosuch; echo $?; echo n | dash install/install.sh -b /tmp/b; echo $?; sh install/install.sh -y -b /tmp/b --platform nosuch; echo $?; bash install/install.sh -y -V -b /tmp/b --arch x86_64 -v v1.0; echo $?; rm -f /tmp/*.tar.gz  # hold the time

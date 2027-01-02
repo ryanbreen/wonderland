@@ -1,0 +1,14 @@
+# The actions of the shell still hold for the assignments before a program in the background.
+set -E
+trap 'echo "ERR $?" >&2' ERR
+X=$(false) printenv X
+X=$(false) printenv X &
+wait $!; echo "$?"
+X=$(echo a; false; echo b) Y=$(false)c printenv X Y &
+wait $!; echo "$?"
+X=$(false) env false &
+wait $!; echo "$?"
+f() { false; echo in; }
+X=$(f) printenv X | cat
+X=$(f) f &
+wait $!; echo "$?"

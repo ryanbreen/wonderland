@@ -182,19 +182,21 @@ fn start(own: &Options, path: &Path) -> Result<UnixStream, String> {
         unlock();
         return Ok(stream);
     }
-    let listener = match listen(path) {
-        Ok(listener) => listener,
+    let (listener, made) = match listen(path) {
+        Ok(both) => both,
         Err(message) => {
             unlock();
             return Err(message);
         }
     };
+    // The folder of the usual socket is closed to others already. Programs look at the mode, as it tells who is attached.
+    if own.path.is_none() { let _ = made.change_mode(path, |_| 0o660); }
     let files = own.files.clone();
     if own.stays {
         unlock();
         drop(lock);
         crate::log::open("server", own.logs);
-        std::process::exit(i32::from(crate::server::run(listener, path, files, true).is_err()));
+        std::process::exit(i32::from(crate::server::run(listener, (path, made), files, true).is_err()));
     }
     match shell::fork().map_err(failed)? {
         shell::Fork::Child => {
@@ -203,7 +205,7 @@ fn start(own: &Options, path: &Path) -> Result<UnixStream, String> {
             crate::log::open("server", 0);
             let result = leave_terminal(listener).and_then(|listener| {
                 crate::log::open("server", own.logs);
-                crate::server::run(listener, path, files, false)
+                crate::server::run(listener, (path, made), files, false)
             });
             std::process::exit(i32::from(result.is_err()));
         }

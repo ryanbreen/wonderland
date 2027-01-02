@@ -813,6 +813,15 @@
     {"id": "debug-numbers", "argv": ["-D", "-f", "p.awk", "in.txt"], "source": "gnu", "fixture": "debug"},
     {"id": "star-behind-anchor", "argv": ["/^* /;/b$*/;/^{1}/;/\\\\<+x/"], "source": "gnu"},
     {"id": "star-behind-anchor-posix", "argv": ["-P", "/^* /"], "source": "gnu"},
-    {"id": "directory-traditional", "argv": ["-c", "{print}", "f", "d"], "source": "gnu", "fixture": "mixed"}
+    {"id": "directory-traditional", "argv": ["-c", "{print}", "f", "d"], "source": "gnu", "fixture": "mixed"},
+    {"id": "letters-of-a-long-text", "argv": ["BEGIN { for (i = 0; i < 50000; i++) s = s \"abéd\"; for (i = 1; i <= length(s); i++) n[substr(s, i, 1)]++; print length(s), n[\"a\"], n[\"é\"], substr(s, 199997), index(s, \"da\") }"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "version-of-the-language", "argv": ["BEGIN { print PROCINFO[\"version\"] }"], "source": "gnu"},
+    {"id": "source-names-without-suffix", "argv": ["-f", "lib/main"], "source": "gnu", "fixture": "source-names"},
+    {"id": "source-names-without-suffix-traditional", "argv": ["-c", "-f", "lib/main"], "source": "gnu", "fixture": "source-names"},
+    {"id": "quote-in-a-program", "argv": ["BEGIN { print 'x' }"], "source": "gnu"},
+    {"id": "backslash-in-a-program", "argv": ["BEGIN { print \\x }"], "source": "gnu"},
+    {"id": "rules-with-nothing", "argv": [";a\n\n;\n# b\n\n;BEGIN { x y( }"], "source": "gnu"},
+    {"id": "rules-with-nothing-only", "argv": ["BEGIN { print 1 };\n;\n\nBEGIN { print 2 }; ;"], "source": "gnu"},
+    {"id": "positions-far-outside", "argv": ["# Positions far outside, infinite, negative, and no numbers, in short and in long texts.\nfunction show(s) { return length(s) > 9 ? length(s) \" letters\" : \"<\" s \">\" }\nBEGIN {\n    n = split(\"-inf -1e300 -1e19 -9223372036854775808 -1 0 0.5 1.5 255 256 257 4999 5000 5001 2147483648 4294967297 9223372036854775807 18446744073709551615 18446744073709551616 1e100 inf\", at)\n    x = 5\n    for (t = 1; t <= 4; t++) {\n        text = t % 2 ? \"abcde\" : \"éaüb€\"\n        while (t > 2 && length(text) < 5000) text = text text\n        $0 = \"x \" substr(text, 1, 5000)\n        printf \"text %d:\", t\n        for (i = 1; i <= n; i++) {\n            p = at[i] == \"inf\" ? -log(0) : at[i] == \"-inf\" ? log(0) : at[i] + 0\n            printf \" %s %s %s\", show(substr($2, p)), show(substr($2, p, 2)), show(substr($2, 2, p))\n        }\n        nan = -log(-1)\n        print \"\", show(substr($2, nan)), show(substr($2, 2, nan)), show(substr($2, log(0), -log(0)))\n        print index($2, \"e\"), index($2, \"b\"), index($2, \"nowhere\"), (match($2, /[be€]+$/) > 0), RLENGTH\n    }\n}\n"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
   ]
 }

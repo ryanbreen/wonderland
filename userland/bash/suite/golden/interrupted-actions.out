@@ -1,0 +1,58 @@
+== trap 'echo EXIT $?' EXIT; bash dies; echo after $?
+EXIT 0
+= 130
+== trap 'echo EXIT $?' EXIT; bash fine; echo after $?
+after 0
+EXIT 0
+= 0
+== trap 'echo EXIT $?' EXIT; bash own; echo after $?
+after 130
+EXIT 0
+= 0
+== trap 'echo EXIT $?' EXIT; bash stays; echo after $?
+after 0
+EXIT 0
+= 0
+== trap 'echo EXIT $?' EXIT; trap 'echo INT $?' INT; bash dies; echo after $?
+INT 130
+after 130
+EXIT 0
+= 0
+== trap 'echo EXIT $?' EXIT; trap 'echo INT $?' INT; trap 'echo ERR $?' ERR; set -e; bash dies; echo after $?
+INT 130
+ERR 130
+EXIT 130
+= 130
+== trap 'echo EXIT $?' EXIT; trap 'echo INT $?' INT; trap 'echo ERR $?' ERR; bash own; echo after $?
+INT 130
+ERR 130
+after 130
+EXIT 0
+= 0
+== trap 'echo EXIT $?' EXIT; trap 'echo ERR $?' ERR; bash dies; echo after $?
+EXIT 0
+= 130
+== trap 'echo EXIT $?' EXIT; trap '' INT; bash dies; echo after $?
+after 0
+EXIT 0
+= 0
+== trap 'echo EXIT $?' EXIT; f() { bash dies; echo in $?; }; f; echo after $?
+EXIT 0
+= 130
+== trap 'echo EXIT $?' EXIT; ( bash dies ); echo after $?
+EXIT 0
+= 130
+== trap 'echo EXIT $?' EXIT; x=$( bash dies; echo in ); echo after $? $x
+EXIT 0
+= 130
+== trap 'echo EXIT $?' EXIT; bash dies | cat; echo after $?
+EXIT 0
+= 130
+== trap 'echo EXIT $?' EXIT; trap 'echo INT $?' INT; bash dies | cat; echo after $?
+INT 130
+after 130
+EXIT 0
+= 0
+== trap 'echo EXIT $?' EXIT; for i in 1 2; do bash dies; echo $i; done; echo after $?
+EXIT 0
+= 130

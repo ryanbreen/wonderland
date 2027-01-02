@@ -149,6 +149,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut special = false;
 
     let mut follow = false;
+    let mut polls = false;
     let mut by_name = false;
     let mut retry = false;
     let mut pids = Vec::new();
@@ -241,7 +242,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     );
                 }
             },
-            "-disable-inotify" | "-presume-input-pipe" => {}
+            "-disable-inotify" => polls = true,
+            "-presume-input-pipe" => {}
             // -NUM is an option only on its own or with one file.
             digit => {
                 let text = format!("option used in invalid context -- {digit}");
@@ -309,6 +311,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 match File::open(path) {
                     Ok(f) => Some(f),
                     Err(e) => {
+                        if follow {
+                            out.flush()?;
+                        }
                         diag.error(
                             format!(
                                 "cannot open {} for reading: {}",
@@ -411,6 +416,14 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         if follow && failed && watches.is_empty() {
             diag.error("no files remaining", 1);
         }
+        let mut growth = match polls {
+            true => None,
+            false => Growth::new(&watches, by_name),
+        };
+        if growth.is_some() {
+            // What happened to a name before its watch began, nobody tells of: look at it once.
+            watches.iter_mut().for_each(|watch| watch.unchanged = limit);
+        }
         while !watches.is_empty() {
             let done = !pids.is_empty() && pids.iter().all(|&pid| bu_sys::process_gone(pid));
             for watch in &mut watches {
@@ -446,7 +459,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                             };
                             if old.is_none_or(|o| (o.dev(), o.ino()) != (m.dev(), m.ino())) {
                                 diag.error(format!("{name} has {change}"), 0);
-                                watch.file = Some(new)
+                                watch.file = Some(new);
+                                if let Some(growth) = &growth {
+                                    growth.add(path);
+                                }
                             }
                         }
                         Err(e) => {
@@ -497,7 +513,16 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             if done || watches.is_empty() {
                 break;
             }
-            bu_sys::wait_interval(interval)?;
+            let named = match &mut growth {
+                Some(growth) => growth.wait(interval)?,
+                None => {
+                    bu_sys::wait_interval(interval)?;
+                    false
+                }
+            };
+            if named {
+                watches.iter_mut().for_each(|watch| watch.unchanged = limit);
+            }
         }
         Ok(())
     });
@@ -508,8 +533,68 @@ use std::{
     ffi::OsStr,
     fs::{self, File},
     io::{self, Read, Seek, Write},
-    os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
+    os::{
+        fd::AsFd,
+        unix::{
+            ffi::OsStrExt,
+            fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
+        },
+    },
+    path::Path,
+    time::{Duration, Instant},
 };
+/// What the system tells of the files that are followed, so that new data does not wait for the
+/// next look at them. That look stays, for a file system that tells nothing of what another
+/// machine writes.
+struct Growth {
+    files: bu_sys::watch::Files,
+    /// The last parts of the names, when a file is followed by its name.
+    names: Vec<Vec<u8>>,
+}
+impl Growth {
+    /// Nothing where the system cannot tell.
+    fn new(watches: &[Watch<'_>], by_name: bool) -> Option<Self> {
+        let files = bu_sys::watch::Files::new().ok()?;
+        let mut names = vec![];
+        for path in watches
+            .iter()
+            .filter(|_| by_name)
+            .map(|watch| Path::new(watch.path))
+        {
+            let folder = path
+                .parent()
+                .filter(|folder| !folder.as_os_str().is_empty());
+            // A folder that is not there is asked for at the next look.
+            let _ = files.add_names(folder.unwrap_or(Path::new(".")));
+            names.extend(path.file_name().map(|name| name.as_bytes().to_vec()));
+        }
+        let growth = Self { files, names };
+        watches.iter().for_each(|watch| growth.add(watch.path));
+        Some(growth)
+    }
+    fn add(&self, path: &OsStr) {
+        let _ = self.files.add(Path::new(path));
+    }
+    /// Wait until a file changes, for so many nanoseconds at most, and say whether a name did.
+    fn wait(&mut self, interval: u64) -> io::Result<bool> {
+        let end = Instant::now().checked_add(Duration::from_nanos(interval));
+        loop {
+            let left = end.map_or(Duration::MAX, |end| {
+                end.saturating_duration_since(Instant::now())
+            });
+            let left = left.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as i32;
+            if !bu_sys::terminal::poll_inputs(&[self.files.as_fd()], left)?[0] {
+                return Ok(false);
+            }
+            let changes = self.files.next()?;
+            let own = |name: &Vec<u8>| name.is_empty() || self.names.contains(name);
+            let named = changes.iter().flatten().any(own);
+            if named || changes.contains(&None) {
+                return Ok(named);
+            }
+        }
+    }
+}
 /// Whether a file of this kind can grow.
 fn followed(m: &fs::Metadata) -> bool {
     let kind = m.file_type();

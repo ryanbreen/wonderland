@@ -1,0 +1,1 @@
+cd apache-maven/src/assembly/maven; export JAVA_HOME=/nosuch; sh bin/mvn -v; echo $?; unset JAVA_HOME; sh bin/mvn -v; echo $?; ln -s $PWD/bin/mvn /tmp/mvn; JAVA_HOME=$PWD/jdk bash /tmp/mvn -q a; rm -rf boot; JAVA_HOME=$PWD/jdk sh bin/mvn a; echo $?

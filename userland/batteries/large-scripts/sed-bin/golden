@@ -1,0 +1,85 @@
+== status
+0
+== stdout
+== .case/1.sh
+== samples/binary-add.sed
+842c9a007df8720a576e798637f406c3  -
+5ccd082645d13b4ec5338a46015a15ac  -
+== samples/generate-table-of-contents.sed
+7df0009f7a8706fc76f575da6b962baf  -
+a287396ce6950991d92d0710da9ad1ad  -
+== samples/tic-tac-toe.sed
+802870ef9cec537200f58a4efabd37b7  -
+95c44a0e88ee15a2469517ee62381058  -
+== exit: 0
+== .case/2.sh
+83
+83
+83
+83
+83
+83
+83
+83
+83
+83
+1+2
+2
+2
+== samples/binary-add.sed
+one
+one
+one
+one
+one
+one
+one
+one
+one
+one
+one
+one
+one
+one
+one
+one
+one
+one
+one
+one
+== samples/generate-table-of-contents.sed
+== samples/tic-tac-toe.sed
+Press enter to start playing
+
+Controls:
+  a => move left
+  d => move right
+  enter => place your choice
+
+-------
+|?| | |
+-------
+| | | |
+-------
+| | | |
+-------
+test
+== exit: 0
+
+== /work/.case 0755 directory now
+== /work/LICENSE 0644 file now
+== /work/Makefile 0644 file now
+== /work/README.md 0644 file now
+== /work/address.c 0644 file now
+== /work/address.h 0644 file now
+== /work/compile 0755 file now
+== /work/generated-init.c 0644 file now
+== /work/operations.c 0644 file now
+== /work/operations.h 0644 file now
+== /work/read.c 0644 file now
+== /work/read.h 0644 file now
+== /work/samples 0755 directory now
+== /work/sed 0755 file now
+== /work/sed-bin.c 0644 file now
+== /work/status.h 0644 file now
+== /work/test 0755 file now

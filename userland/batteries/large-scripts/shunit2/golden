@@ -1,0 +1,185 @@
+== status
+0
+== stdout
+== .case/1.sh
+== shunit2_asserts_test.sh
+testAssertEquals
+testAssertNotEquals
+testAssertSame
+testAssertNotSame
+testAssertContains
+testAssertNotContains
+testAssertNull
+testAssertNotNull
+testAssertTrue
+testAssertFalse
+testTooFewArguments
+testTooManyArguments
+
+Ran 12 tests.
+
+OK
+= 0
+== shunit2_failures_test.sh
+testFail
+testFailsWithArgs
+testTooFewArguments
+testTooManyArguments
+
+Ran 4 tests.
+
+OK
+= 0
+== shunit2_macros_test.sh
+testAssertEquals
+testAssertNotEquals
+testSame
+testNotSame
+testNull
+testNotNull
+testAssertTrue
+testAssertFalse
+testFail
+testFailNotEquals
+testFailSame
+testFailNotSame
+
+Ran 12 tests.
+
+OK (skipped=24)
+= 0
+== shunit2_shopt_test.sh
+testNullglob
+
+Ran 1 test.
+
+OK (skipped=2)
+= 0
+== exit: 0
+== .case/2.sh
+== shunit2_asserts_test.sh
+testAssertEquals
+testAssertNotEquals
+testAssertSame
+testAssertNotSame
+testAssertContains
+testAssertNotContains
+testAssertNull
+testAssertNotNull
+testAssertTrue
+testAssertFalse
+testTooFewArguments
+testTooManyArguments
+
+Ran 12 tests.
+
+OK
+= 0
+== shunit2_macros_test.sh
+testAssertEquals
+testAssertNotEquals
+testSame
+testNotSame
+testNull
+testNotNull
+testAssertTrue
+testAssertFalse
+testFail
+testFailNotEquals
+testFailSame
+testFailNotSame
+
+Ran 12 tests.
+
+OK (skipped=24)
+= 0
+== exit: 0
+== .case/3.sh
+== equality_test.sh
+testEquality
+
+Ran 1 test.
+
+OK
+= 0
+== lineno_test.sh
+testLineNo
+_ASSERT_EQUALS_ macro value: eval assertEquals --lineno "${LINENO:-}"
+ASSERT:not equal expected:<1> but was:<2>
+
+Ran 1 test.
+
+FAILED (failures=2)
+= 1
+== math_test.sh
+testAdding
+
+Ran 1 test.
+
+OK (skipped=1)
+= 0
+== mkdir_test.sh
+testMissingDirectoryCreation
+testExistingDirectoryCreationFails
+testRecursiveDirectoryCreation
+
+Ran 3 tests.
+
+OK
+= 0
+== mock_file.sh
+root_uid_from_passed_filename:
+0
+
+root_uid_from_derived_filename:
+0
+= 0
+== mock_file_test.sh
+test_root_uid_from_passed_filename
+test_root_uid_from_derived_filename
+
+Ran 2 tests.
+
+OK
+= 0
+== output_test.sh
+testGenerateOutput
+ASSERT:the command exited with an error
+ASSERT:STDERR message missing
+
+Ran 1 test.
+
+FAILED (failures=2)
+= 1
+== party_test.sh
+testPartyLikeItIs1999
+ASSERT:It's not 1999 :-( expected:<1999> but was:<2027>
+
+Ran 1 test.
+
+FAILED (failures=1)
+= 1
+== suite_test.sh
+suite_test_one
+
+Ran 1 test.
+
+OK
+= 0
+== exit: 0
+
+== stderr
+test:WARN ${LINENO} is not working for this shell. Tests will be skipped.
+test:WARN ${LINENO} is not working for this shell. Tests will be skipped.
+shunit2:ERROR assertEquals() requires two or three arguments; 5 given
+shunit2:ERROR testLineNo() returned non-zero return code.
+>>> STDOUT
+this output went to STDOUT
+<<< STDOUT
+>>> STDERR
+this output went to STDERR
+<<< STDERR
+shunit2:ERROR testPartyLikeItIs1999() returned non-zero return code.
+
+== /work/.case 0755 directory now
+== /work/examples 0755 directory now

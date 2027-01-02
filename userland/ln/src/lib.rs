@@ -137,7 +137,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             );
         }
         let last = Path::new(files.pop().unwrap());
-        if !(literal || nofollow && last.is_symlink()) && last.is_dir() {
+        // A link to nothing is never made, and its name is then the operand.
+        let nothing = symbolic && files.len() == 1 && files[0].is_empty();
+        if !(literal || nothing || nofollow && last.is_symlink()) && last.is_dir() {
             target = Some(last)
         } else if files.len() > 1 && literal {
             return diag.usage(
@@ -374,6 +376,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     | io::ErrorKind::QuotaExceeded
                     | io::ErrorKind::ReadOnlyFilesystem
                     | io::ErrorKind::StorageFull => q(&dst).into(),
+                    io::ErrorKind::InvalidFilename if symbolic => format!("{} -> {}", q(&dst), q(&source)),
+                    _ if symbolic && source.as_os_str().is_empty() => format!("{} -> ''", q(&dst)),
                     _ if symbolic => q(&dst).into(),
                     _ => format!("{} => {}", q(&dst), q(src)),
                 };

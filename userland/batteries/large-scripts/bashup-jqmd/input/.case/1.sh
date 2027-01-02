@@ -1,0 +1,1 @@
+bin/jqmd --help 2>&1 | head; printf '```json\n{"a":{"b":1}}\n```\n\n```yaml\nc: 2\n```\n\n```jq\n.a.d = (.a.b + 1)\n```\n\n```jq defs\ndef f: . + 10;\n```\n\n```jq\n.e = (1|f)\n```\n' > t.md; bin/jqmd t.md; echo '{}' | bin/jqmd -R t.md; bin/jqmd --bad; echo $?

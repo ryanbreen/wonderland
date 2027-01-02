@@ -1,0 +1,2 @@
+#!/bin/sh
+case "$*" in *DomainList*) echo '["one.example","two.example"]';; *getMessages*) echo '[{"id":1,"from":"a@b.c","subject":"Hi there","date":"2026-01-01 00:00:00"},{"id":22,"from":"longer@example.com","subject":"Two","date":"x"}]';; *readMessage*) echo '{"id":1,"from":"a@b.c","subject":"Hi there","date":"d","body":"<p>B</p>","htmlBody":"<p>B</p>","textBody":"text","attachments":[{"filename":"f.txt"}]}';; *) echo "[curl $*]";; esac

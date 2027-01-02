@@ -1,0 +1,6 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+mkdir -p link/.rbenv/plugins/rbenv-default-gems link/.rbenv/plugins/rbenv-gem-rehash link/.rbenv/plugins/rbenv-update link/.rbenv/plugins/rbenv-use link/.rbenv/plugins/rbenv-vars link/.rbenv/plugins/rbenv-whatis link/.rbenv/plugins/ruby-build link/.tmux/plugins/tpm vendor/.tmux vendor/git-extras vendor/rbenv vendor/z
+chmod 755 test/test_array.sh test/test_setdiff.sh test/test_path_remove.sh bin/dotfiles
+ln -s ../default.json config/powerline/colorschemes/tmux/default.json
+ln -s ../default.json config/powerline/colorschemes/shell/default.json
+ln -s /Applications/Sublime Text 2.app/Contents/SharedSupport/bin/subl bin/subl

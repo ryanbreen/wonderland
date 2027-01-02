@@ -1436,8 +1436,7 @@ group, and the original gives an empty text.
 .B "declare \-f"
 and
 .B \-\-pretty\-print
-show a command substitution as it was written.
-What they write does the same as the commands when it runs. The original writes 1<>FILE as
+write commands that do the same when they run. The original writes 1<>FILE as
 <>FILE, and text that is not valid after the here-document of a command with &. Of the
 commands behind a here-document,
 .B \-\-pretty\-print
@@ -1485,9 +1484,6 @@ stays one, where the original takes the home directory.
 After BASH_XTRACEFD=2,
 .B "unset BASH_XTRACEFD"
 leaves the standard error open. The original closes it.
-.IP \(bu 2
-In { prog </dev/fd/10; } <a, the number 10 is not open. The original keeps the input from
-before the group there, and prog reads that.
 .IP \(bu 2
 .B "declare \-in r=x"
 makes a reference to x. The original fails, and makes no variable.

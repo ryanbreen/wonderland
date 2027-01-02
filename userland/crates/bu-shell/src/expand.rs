@@ -864,7 +864,7 @@ impl Shell {
             }
             if self.option(Opt::NoUnset) {
                 self.error_about(&text, "unbound variable");
-                return Err(self.fail_expansion());
+                return Err(self.fail_unset(false));
             }
             return Ok(Produced::Something);
         };
@@ -1072,7 +1072,7 @@ impl Shell {
                         text.insert(0, b'$');
                     }
                     self.error_about(&text, "unbound variable");
-                    return Err(self.fail_expansion());
+                    return Err(self.fail_unset(false));
                 }
                 // Nothing is expanded for a change to nothing.
                 let changes = match (&value, op) {

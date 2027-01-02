@@ -647,6 +647,8 @@ impl Shell {
     fn set_own(&mut self, own: Own, value: &[u8]) {
         let number = || std::str::from_utf8(value).ok().and_then(|t| t.parse().ok());
         match own {
+            // `for _ in` has its words there, until a command ends.
+            Own::LastWord => self.last_word = value.to_vec(),
             Own::Random => {
                 let seed: i64 = number().unwrap_or(0);
                 self.random.set(seed.rem_euclid(0x7fff_fffe) as u64 + 1);
@@ -758,7 +760,7 @@ impl Shell {
         };
         self.error(&[&prefix[..], message].concat());
         if message.ends_with(arith::UNBOUND) {
-            return self.fail_expansion();
+            return self.fail_unset(true);
         }
         self.discard()
     }

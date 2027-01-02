@@ -1,0 +1,1 @@
+export JAVA_HOME=$PWD/jdk; bash bin/hbase; echo $?; bash bin/hbase version; bash bin/hbase classpath | tr : '\n'; bash bin/hbase --config /nosuch x; bash bin/hbase org.x.Main a b; bash bin/hbase --help | head -3; bash bin/hbase shell -n

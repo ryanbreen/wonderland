@@ -1,0 +1,3 @@
+#!/bin/sh
+case "$*" in *JvmConfigParser*) exit 0;; *-version*) echo v 17 >&2; exit 0;; esac
+for a; do echo "<$a>"; done

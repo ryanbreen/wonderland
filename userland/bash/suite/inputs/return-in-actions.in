@@ -1,0 +1,21 @@
+# `return` without a number, in a function that an action calls.
+f() { return; }
+g() { true; return; }
+h() { false; return; }
+k() { (exit 7); g; echo "k $?"; h; echo "k $?"; }
+( trap 'f; echo f $?; g; echo g $?; h; echo h $?; k' EXIT; exit 3 )
+( trap 'f; echo f $?; g; echo g $?; h; echo h $?; k' EXIT; true )
+( trap 'f; echo f $?; g; echo g $?; h; echo h $?' USR1; (exit 4); kill -USR1 $BASHPID; echo after $? )
+( trap 'f; echo f $?; g; echo g $?; h; echo h $?' ERR; (exit 4);  echo after $? )
+( trap 'f; r=$?; g; r=$r$?; h; echo $r$?' DEBUG; (exit 4);  echo after $? )
+( set -o posix; trap 'f; echo f $?; g; echo g $?; h; echo h $?' EXIT; exit 3 )
+( set -o posix; trap 'f; echo f $?; g; echo g $?; h; echo h $?' USR1; (exit 4); kill -USR1 $BASHPID; echo after $? )
+m() { trap 'g; echo r $?; h; echo r $?' RETURN; return 5; }; m; echo m $?; trap - RETURN
+echo 'g; echo s $?; true; return' > s; 
+( trap '. ./s; echo sourced $?' EXIT; exit 6 )
+( trap 'eval "g"; echo $?; exit' EXIT; exit 6 ); echo $?
+( n() { true; exit; }; trap 'n' EXIT; exit 6 ); echo $?
+( n() { true; exit; }; trap 'n' USR1; (exit 6); kill -USR1 $BASHPID; echo no ); echo $?
+( trap 'true; exit' TERM; (exit 6); kill -TERM $BASHPID; echo no ); echo $?
+( q() { kill -USR1 $BASHPID; true; return; echo no; }; trap 'false' USR1; q; echo q $? )
+( q() { kill -USR1 $BASHPID; echo in; return 2; }; trap 'true; return' USR1; q; echo q $? )

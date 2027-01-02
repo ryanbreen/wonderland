@@ -1,0 +1,93 @@
+== status
+0
+== stdout
+== .case/1.sh
+rustup-init 1.29.0 (d243d7d4e 2026-03-04)
+
+The installer for rustup
+
+Usage: rustup-init[EXE] [OPTIONS]
+
+Options:
+  -v, --verbose
+          Set log level to 'DEBUG' if 'RUSTUP_LOG' is unset
+  -q, --quiet
+          Disable progress output, set log level to 'WARN' if 'RUSTUP_LOG' is unset
+  -y, --yes
+          Disable confirmation prompt
+      --default-host <DEFAULT_HOST>
+          Choose a default host tuple
+      --default-toolchain <DEFAULT_TOOLCHAIN>
+          Choose a default toolchain to install. Use 'none' to not install any toolchains at all
+      --profile <PROFILE>
+          [default: default] [possible values: minimal, default, complete]
+  -c, --component <COMPONENT>
+          Comma-separated list of component names to also install
+  -t, --target <TARGET>
+          Comma-separated list of target names to also install
+      --no-update-default-toolchain
+          Don't update any existing default toolchain after install
+      --no-modify-path
+          Don't configure the PATH environment variable
+  -h, --help
+          Print help
+  -V, --version
+          Print version
+0
+init -y --default-toolchain stable
+0
+init --quiet -yq
+0
+1
+init -y
+init -v -y
+0
+1
+== exit: 0
+
+== stderr
+info: downloading installer
+[curl]
+[curl]
+[curl]
+[curl]
+warn: Not enforcing strong cipher suites for TLS, this is potentially less secure
+warn: [curl]
+[curl]
+[curl]
+[curl]
+[curl]
+warn: Not enforcing strong cipher suites for TLS, this is potentially less secure
+warn: [curl]
+info: downloading installer
+[curl]
+[curl]
+[curl]
+[curl]
+warn: Not enforcing strong cipher suites for TLS, this is potentially less secure
+warn: [curl]
+error: Unable to run interactively. Run with -y to accept defaults, --help for additional options
+info: downloading installer
+[curl]
+[curl]
+[curl]
+[curl]
+warn: Not enforcing strong cipher suites for TLS, this is potentially less secure
+warn: [curl]
+info: downloading installer
+[curl]
+[curl]
+[curl]
+[curl]
+warn: Not enforcing strong cipher suites for TLS, this is potentially less secure
+warn: [curl]
+[1merror:[0m need 'curl or wget' (command not found)
+
+== /tmp/{temporary} 0700 directory now
+== /tmp/{temporary} (1) 0700 directory now
+== /tmp/{temporary}/rustup-init 0744 file now
+#!/bin/sh
+echo "init $*"
+
+== /work/.case 0755 directory now
+== /work/.case/bin 0755 directory now

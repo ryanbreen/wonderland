@@ -1,0 +1,94 @@
+== status
+0
+== stdout
+== .case/1.sh
+/work/.case/bin/java
+0
+/work/.case/bin/java
+/work/.case/bin/java
+org.apache.zookeeper.version.VersionInfoMain
+/work/.case/bin/java
+"java" -Dzookeeper.log.dir="/work/bin/../logs"     -Dzookeeper.log.file="zookeeper-user-server-host.log"     -XX:+HeapDumpOnOutOfMemoryError -XX:OnOutOfMemoryError='kill -9 %p'     "-Xmx1000m"     "-Dcom.sun.management.jmxremote" "-Dcom.sun.management.jmxremote.local.only=false" "org.apache.zookeeper.server.quorum.QuorumPeerMain"     "/work/bin/../conf/zoo.cfg" &>"/work/bin/../logs/zookeeper-user-server-host.out" </dev/null
+/work/.case/bin/java
+Stopping zookeeper ... no zookeeper to stop (could not find file /tmp/zk/zookeeper_server.pid)
+0
+/work/.case/bin/java
+0
+/work/.case/bin/java
+myid could not be determined, will not able to locate clientPort in the server configs.
+Client port not found. Looking for secureClientPort in the static config.
+Unable to find either secure or unsecure client port in any configs. Terminating.
+1
+== exit: 0
+== .case/2.sh
+/work/.case/bin/java
+Starting zookeeper ... STARTED
+/work/.case/bin/java
+Starting zookeeper ... already running as process {pid}.
+1
+zookeeper_server.pid
+/work/.case/bin/java
+Stopping zookeeper ... STOPPED
+0
+/work/.case/bin/java
+Client port found: 2181. Client address: localhost. Client SSL: false.
+Error contacting service. It is probably not running.
+1
+/work/.case/bin/java
+-Dzookeeper.log.dir=/work/bin/../logs
+-Dzookeeper.log.file=zookeeper-user-cleanup-host.log
+org.apache.zookeeper.server.PurgeTxnLog
+/tmp/zk
+0
+/work/.case/bin/java
+-Xmx256m
+org.apache.zookeeper.ZooKeeperMain
+-server
+a:1
+ls
+/
+zookeeper-user-server-host.out
+== exit: 0
+
+== stderr
+ZooKeeper JMX enabled by default
+Using config: /work/bin/../conf/zoo.cfg
+Usage: bin/zkServer.sh [--config <conf-dir>] {start|start-foreground|stop|version|restart|status|print-cmd}
+ZooKeeper JMX enabled by default
+Using config: /work/bin/../conf/zoo.cfg
+Usage: bin/zkServer.sh [--config <conf-dir>] {start|start-foreground|stop|version|restart|status|print-cmd}
+ZooKeeper JMX enabled by default
+Using config: /work/bin/../conf/zoo.cfg
+ZooKeeper JMX enabled by default
+Using config: /work/bin/../conf/zoo.cfg
+ZooKeeper JMX enabled by default
+Using config: /work/bin/../conf/zoo.cfg
+ZooKeeper JMX enabled by default
+Using config: /work/bin/../conf/zoo.cfg
+Usage: bin/zkServer.sh [--config <conf-dir>] {start|start-foreground|stop|version|restart|status|print-cmd}
+ZooKeeper JMX enabled by default
+Using config: /nosuch/zoo.cfg
+grep: /nosuch/zoo.cfg: No such file or directory
+grep: /nosuch/zoo.cfg: No such file or directory
+mkdir: cannot create directory ‘’: No such file or directory
+grep: /nosuch/zoo.cfg: No such file or directory
+grep: /nosuch/zoo.cfg: No such file or directory
+grep: /nosuch/zoo.cfg: No such file or directory
+grep: /nosuch/zoo.cfg: No such file or directory
+ZooKeeper JMX enabled by default
+Using config: /work/bin/../conf/zoo.cfg
+ZooKeeper JMX enabled by default
+Using config: /work/bin/../conf/zoo.cfg
+ZooKeeper JMX enabled by default
+Using config: /work/bin/../conf/zoo.cfg
+ZooKeeper JMX enabled by default
+Using config: /work/bin/../conf/zoo.cfg
+
+== /tmp/zk 0755 directory now
+== /work/.case 0755 directory now
+== /work/.case/bin 0755 directory now
+== /work/bin 0755 directory now
+== /work/conf 0755 directory now
+== /work/lib 0755 directory now
+== /work/logs 0755 directory now
+== /work/logs/zookeeper-user-server-host.out 0644 file now

@@ -214,16 +214,24 @@ fn walk(
     settings: &Settings,
     paths: &[PathBuf],
     out: &mut impl Write,
-    status: &mut u8,
+    code: &mut u8,
 ) -> io::Result<()> {
     let (seen, total, looked, before, levels) = Default::default();
     let mut count = Count { settings, out, seen, total, looked, before, levels };
-    let mut failed = |path: &Path, action, err| {
+    // The lines of what came before go out first.
+    let failed = |out: &mut dyn Write, code: &mut u8, path: &Path, action, err| {
+        let _ = out.flush();
         let name = bu_quote::diagnostic(path);
         DIAG.error(format!("cannot {action} {name}: {}", bu_diag::file_error(&err)), 1);
-        *status = 1;
+        *code = 1;
     };
     for root in paths {
+        if root.as_os_str().is_empty() {
+            count.out.flush()?;
+            DIAG.error("invalid zero-length file name", 1);
+            *code = 1;
+            continue;
+        }
         if settings.excluded(root) {
             continue;
         }
@@ -265,7 +273,7 @@ fn walk(
                     let m = match status {
                         Ok(m) => m,
                         Err(err) => {
-                            failed(path, "access", err);
+                            failed(count.out, code, path, "access", err);
                             return Next::Skip;
                         }
                     };
@@ -291,7 +299,7 @@ fn walk(
                     result = count.done(path, usage, m.is_dir());
                 }
                 Event::Unread(err) => {
-                    failed(path, "read directory", err);
+                    failed(count.out, code, path, "read directory", err);
                     last = path.as_os_str().into();
                     if is_last(&count.levels) {
                         result = count.leave(path);

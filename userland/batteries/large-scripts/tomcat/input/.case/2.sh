@@ -1,0 +1,1 @@
+export JAVA_HOME=$PWD/jdk CATALINA_PID=/tmp/my.pid; bin/startup.sh; echo $?; test -s /tmp/my.pid && echo pid; bin/catalina.sh start; echo $?; bin/catalina.sh stop 1 -force; echo $?; ls /tmp; echo zz > /tmp/my.pid; bin/catalina.sh stop 1; echo $?; echo 999999 > /tmp/my.pid; bin/catalina.sh stop 1; echo $?; cat logs/catalina.out

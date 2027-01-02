@@ -1,0 +1,1 @@
+i=0; { echo '['; while [ $i -lt 200 ]; do echo "{\"id\":$i,\"name\":\"n $i\",\"tags\":[\"a\",\"b\"]},"; i=$((i+1)); done; echo 0]; } > big.json; awk -f gron.awk big.json > big.g; md5sum big.g; awk -f gron.awk -u big.g | md5sum

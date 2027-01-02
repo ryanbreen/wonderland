@@ -1,0 +1,1 @@
+export JAVA_HOME=$PWD/jdk; ./gradlew; ./gradlew build 'a b' "c'd" 'e"f' '$HOME' '`x`' 'back\slash' '*'; JAVA_OPTS='-Xmx1g -Da="b c" -Dq=$HOME' GRADLE_OPTS="-Dz='y x'" ./gradlew t; MAX_FD=100 ./gradlew -x; MAX_FD=max ./gradlew -x; MAX_FD=abc ./gradlew -x

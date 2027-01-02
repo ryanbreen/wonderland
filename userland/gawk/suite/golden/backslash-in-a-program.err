@@ -1,0 +1,2 @@
+{prog}: cmd. line:1: BEGIN { print \x }
+{prog}: cmd. line:1:               ^ backslash not last character on line

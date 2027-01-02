@@ -1,0 +1,102 @@
+== exit 3
+hi
+[1] [8 10 0] [g f main] [3] 3 exit 3 in
+= 3
+== set -u; echo $no
+hi
+tr2: line 4: no: unbound variable
+tr2: line 1: x: unbound variable
+= 1
+== set -u; y=$no
+hi
+tr3: line 4: no: unbound variable
+tr3: line 1: x: unbound variable
+= 1
+== set -e; false
+hi
+[1] [8 10 0] [g f main] [3] 1 false 
+= 1
+== set -u; :
+hi
+tr5: line 1: x: unbound variable
+= 0
+== set -u; exit 4
+hi
+[1] [8 10 0] [g f main] [3] 4 exit 4 in
+= 4
+== set -u; [ $no ]
+hi
+tr7: line 4: no: unbound variable
+tr7: line 1: x: unbound variable
+= 1
+== set -u; echo ${no2[1]}
+hi
+tr8: line 4: no2[1]: unbound variable
+tr8: line 1: x: unbound variable
+= 1
+== set -u; local z=$no
+hi
+tr9: line 4: no: unbound variable
+tr9: line 1: x: unbound variable
+= 1
+== set -u; (echo $no); echo more
+hi
+tr10: line 4: no: unbound variable
+more
+tr10: line 1: x: unbound variable
+= 0
+== set -u; x=$(echo $no); echo more
+hi
+tr11: line 4: no: unbound variable
+more
+tr11: line 1: x: unbound variable
+= 0
+== set -u; { echo $no; }
+hi
+tr12: line 4: no: unbound variable
+tr12: line 1: x: unbound variable
+= 1
+== set -u; if echo $no; then :; fi
+hi
+tr13: line 4: no: unbound variable
+tr13: line 1: x: unbound variable
+= 1
+== set -u; : $((no+1))
+hi
+tr14: line 4: no: unbound variable
+[1] [8 10 0] [g f main] [3] 1 : $((no+1)) in
+= 1
+== set -e; cat < /nosuch
+hi
+tr15: line 4: /nosuch: No such file or directory
+[1] [8 10 0] [g f main] [3] 1 cat < /nosuch 
+= 1
+== exec /nosuch
+hi
+tr16: line 4: /nosuch: No such file or directory
+= 127
+== set -E; trap 'echo ERR $LINENO ${FUNCNAME[*]}' ERR; set -eu; false
+hi
+ERR 4 g f main
+tr17: line 1: x: unbound variable
+= 1
+== set -E; trap 'echo ERR $LINENO ${FUNCNAME[*]}' ERR; set -eu; echo $no
+hi
+tr18: line 4: no: unbound variable
+[1] [8 10 0] [g f main] [3] 1 echo $no in
+= 1
+== set -u; case $no in *) ;; esac
+hi
+tr19: line 4: no: unbound variable
+tr19: line 1: x: unbound variable
+= 1
+== set -u; [[ $no ]]
+hi
+tr20: line 4: no: unbound variable
+tr20: line 1: x: unbound variable
+= 1
+== set -u; for i in $no; do :; done
+hi
+tr21: line 4: no: unbound variable
+tr21: line 1: x: unbound variable
+= 1

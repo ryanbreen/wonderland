@@ -9,7 +9,7 @@ use crate::{
     prompt::shown_name,
     shell::{Flow, Opt, Shell, Unwind},
     toggles::Toggle,
-    traps::{self, Session, Traps},
+    traps::{self, Session, Traps, ERR},
 };
 use bu_diag::{file_error, NOT_FOUND};
 use bu_jobs::{by_key, death, open_terminal, Missing, Process, State};
@@ -313,7 +313,7 @@ impl Shell {
     ) -> Option<(i32, State)> {
         // The wait also hears that a stopped job goes on.
         self.jobs.list.iter_mut().for_each(|job| job.again = None);
-        let apart = self.traps.apart;
+        let apart = self.traps.apart && !self.traps.spares;
         if apart {
             self.traps.relay(true);
         }
@@ -444,6 +444,10 @@ impl Shell {
                     self.report_death(state);
                     // Ctrl-C ends what waits for the output, too.
                     if self.bash && whole && state.is_interrupted() {
+                        if self.traps.interrupting() != Some(SIGINT) {
+                            // No key did it, and its status is known.
+                            self.status = state.status();
+                        }
                         // This fails only if the process is gone.
                         let _ = send(std::process::id() as i32, SIGINT);
                         if !self.traps.traps_interrupt() {
@@ -607,22 +611,89 @@ impl Shell {
 
     /// Wait for the job that has the shell's place, and set the status. The
     /// result has the status of each process.
+    ///
+    /// What an interrupt does to a script of bash is settled here, and nowhere else:
+    /// - A command in the group of the script gets the key too. The script then ends as the command
+    ///   did: one that has an action for the key, or takes no notice, lets the script go on. Of a
+    ///   pipeline, the last one to end counts.
+    /// - One with a job of its own gets the key alone. If any process of it dies, the script exits
+    ///   with that status. With an action for the key, or without regard to it, only the rest of
+    ///   the line is left out. An interrupt for the script does not wait for such a command.
+    /// - An action for it runs after the command. In it, `$?` is the status of the first process.
     pub fn finish_foreground(&mut self, job: Job) -> Flow<Vec<i32>> {
-        self.outlast(|shell| shell.finish_job(job))
+        let control = job.group.is_some();
+        if !self.bash || self.interactive {
+            let result = self.outlast(|shell| shell.finish_job(job));
+            if self.dash && !self.interactive && control && self.jobs.by_key {
+                // The key reached the job alone, and it is for the script too.
+                let _ = send(std::process::id() as i32, SIGINT);
+            }
+            return result;
+        }
+        let yields = self.traps.yields();
+        let before = self.status;
+        if yields && !control {
+            self.traps.spare();
+        }
+        let result = self.finish_job(job);
+        if yields && !control {
+            if self.traps.judge() && self.jobs.by_key {
+                self.status = before;
+                self.die(SIGINT);
+            }
+            return result;
+        }
+        let statuses = result?;
+        if control && self.jobs.by_key {
+            return Err(self.leave_interrupted(yields, statuses.len() > 1));
+        }
+        if let [first, _, ..] = statuses[..] {
+            if self.traps.interrupting() == Some(SIGINT) {
+                let status = std::mem::replace(&mut self.status, first);
+                self.run_traps()?;
+                self.status = status;
+            }
+        }
+        Ok(statuses)
+    }
+
+    /// Leave what runs because the key ended a job: the script, or only its line. A pipeline is no
+    /// failure then for `set -e` and the action for ERR.
+    fn leave_interrupted(&mut self, exits: bool, pipeline: bool) -> Unwind {
+        self.status = 128 + SIGINT;
+        self.statuses = vec![self.status];
+        let fails = !self.guarded && !pipeline;
+        if fails {
+            if let Err(unwind) = self.run_pseudo(ERR) {
+                return unwind;
+            }
+        }
+        if exits || fails && self.watched() {
+            return Unwind::Exit;
+        }
+        // An action that runs ends too, as it would not after an error.
+        self.jobs.by_key = true;
+        Unwind::Restart
     }
 
     fn finish_job(&mut self, mut job: Job) -> Flow<Vec<i32>> {
+        self.jobs.by_key = false;
         if self.dash && job.number == 0 {
             job.number = crate::dash::jobs::take_number(self);
         }
         let control = job.group.is_some();
+        let wakes = match self.bash && !self.interactive && control {
+            true => Traps::ending_alone,
+            false => Traps::ending,
+        };
         while job.state() == State::Running {
             let mut pids = job.running();
-            if !control {
+            if !control && !self.bash {
                 pids.truncate(1);
             }
-            match self.await_child(&pids, control, Traps::ending) {
+            match self.await_child(&pids, control, wakes) {
                 Some((pid, state)) => {
+                    self.jobs.by_key = state.is_interrupted() || control && self.jobs.by_key;
                     self.report_death(state);
                     job.note(pid, state);
                 }
@@ -630,6 +701,10 @@ impl Shell {
             }
         }
         self.take_terminal(&mut job);
+        if self.dash {
+            // Of a pipeline only the last process counts.
+            self.jobs.by_key = job.last_state().is_interrupted();
+        }
         if self.bash {
             self.report_job(&job);
         }
@@ -1576,6 +1651,10 @@ pub fn wait(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         set_reference(shell, name, pid.to_string().into())?;
     }
     shell.drop_coprocesses();
+    if shell.bash && shell.control {
+        // The key was for the script alone, which does not have the status of `wait` then.
+        shell.heed_interrupt()?;
+    }
     Ok(status)
 }
 

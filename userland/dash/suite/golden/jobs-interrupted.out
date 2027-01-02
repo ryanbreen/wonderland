@@ -1,0 +1,23 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 20 1 visible true
+1|over
+2|:
+3|dash dies: = 130
+4|dash dies | cat: after 0 EXIT 0 = 0
+5|echo | dash dies: = 130
+6|(dash dies; echo in): in after 0 EXIT 0 = 0
+7|dash own: after 130 EXIT 0 = 0
+8|trap 'echo INT $?' INT
+9|dash dies: INT 130 after 130 EXIT 0 = 0
+10|dash dies | cat: after 0 EXIT 0 = 0
+11|echo | dash dies: INT 130 after 130 EXIT 0 = 0
+12|(dash dies; echo in): in after 0 EXIT 0 = 0
+13|dash own: after 130 EXIT 0 = 0
+14|trap '' INT
+15|dash dies: after 0 EXIT 0 = 0
+16|dash dies | cat: after 0 EXIT 0 = 0
+17|echo | dash dies: after 0 EXIT 0 = 0
+18|(dash dies; echo in): in after 0 EXIT 0 = 0
+19|dash own: after 0 EXIT 0 = 0

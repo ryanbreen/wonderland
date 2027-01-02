@@ -38,6 +38,9 @@ Other:
   -h, --help                show this help and end
   -V, --version             show the version and end
       --build-configuration show what this jq was built for, and end
+      --run-tests [FILE] [--skip N] [--take N]
+                            run the tests in a file: each is a filter, its
+                            input, and its results, a line each
   --                        all that follows are no options
 
 jq (Wonderland) {version:jq}

@@ -8,7 +8,7 @@
                                  inventory, is the script's or a mask's to settle
     run.py compare [SCRIPT...]   replay: compare each result, time the programs, and write
                                  results.tsv. --pairs N times N pairs (10), and 0 times none
-    run.py whole [SCRIPT...]     the fresh scripts, and those about jq, on whole machines, shells
+    run.py whole [SCRIPT...]     the fresh scripts, those about jq, and the large ones, on whole machines, shells
                                  included: Debian's programs, then ours alone, and with --breenix
                                  SSH_CONFIG:HOST a Breenix too. --pairs N times as above (5). The first
                                  result of each script and side goes to the folder's results.tsv and stays
@@ -47,7 +47,7 @@ USERLAND = HERE.parents[1]
 ROOT = USERLAND.parent
 CACHE = Path.home() / "Library/Caches/breenix-wonderland/real-scripts"
 FRESH = HERE.parent / "fresh-scripts"  # These ask nothing of the network, so they have no recordings.
-WHOLE_SETS = [FRESH, USERLAND / "jq/real-world"]  # Their scripts run on whole machines.
+WHOLE_SETS = [FRESH, USERLAND / "jq/real-world", USERLAND / "batteries/large-scripts"]  # Their scripts run on whole machines.
 FOLDERS = [USERLAND / "curl/real-world", USERLAND / "wget/real-world", HERE, HERE / "proof", *WHOLE_SETS]
 GUEST_FILES = ("guest.sh", "at.sh", "trace.sh", "clock.sh")
 TARGET = "aarch64-unknown-linux-musl" if os.uname().machine in ("arm64", "aarch64") else "x86_64-unknown-linux-musl"
@@ -828,7 +828,7 @@ def main():
     for w in wanted or [""]:
         if not any(w in ("", n) or n.startswith(w + "/") for n in chosen):
             sys.exit(f"{w or 'no script'}: nothing that `{args.action}` runs" + ("" if args.action == "record" else
-                     ". The fresh scripts have `whole` and `trace`, those about jq `whole`, and the others `compare`"))
+                     ". The fresh scripts have `whole` and `trace`, those about jq and the large ones `whole`, and the others `compare`"))
     if args.action == "record" and not os.environ.get("PUBLIC_ADDRESS"):
         sys.exit("set PUBLIC_ADDRESS to your address on the Internet: a recording must not hold it")
     CACHE.mkdir(parents=True, exist_ok=True)

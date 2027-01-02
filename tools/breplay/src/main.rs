@@ -231,7 +231,10 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("bsh", "history-pipe-later") => names.extend(["mkfifo", "rm"]),
         ("bash", "directory-gone") => names.extend(["mkdir", "rmdir"]),
         ("bash", "hash-current-folder") => names.extend(["chmod", "mkdir"]),
-        ("bash", "pipe-ends") => names.push("mkfifo"),
+        ("bash", "commands-interrupted" | "interrupted-actions" | "pipe-ends") => names.push("mkfifo"),
+        ("bash", "err-in-background-assignments") => names.extend(["false", "printenv"]),
+        ("dash", "jobs-interrupted") => names.push("tr"),
+        ("bash", "programs-in-place") => names.extend(["false", "true"]),
         ("bash", "editor-specials" | "prompt-reads" | "search-turns" | "terminal-without-size") => {
             names.push("stty");
         }

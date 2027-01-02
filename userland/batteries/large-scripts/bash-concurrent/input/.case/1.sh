@@ -1,0 +1,1 @@
+. ./concurrent.lib.sh; export CONCURRENT_LIMIT=1 CONCURRENT_COMPACT=1 CONCURRENT_LOG_DIR=/tmp/l; concurrent - 'one' echo 1 - 'two' sleep 0.1 - 'bad' false - 'after' echo 4 --require 'one' --before 'two' --require 'bad' --before 'after'; echo "st $?"; cat /tmp/l/* | head

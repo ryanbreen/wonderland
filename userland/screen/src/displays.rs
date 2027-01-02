@@ -9,8 +9,7 @@ use crate::{
 use bu_mux::{terminal::{self, Screen, Terminal}, text, wire::{Kind, Taken}};
 use bu_sys::{events::Interest, Termios};
 use std::{
-    fs,
-    os::{fd::AsFd, unix::fs::PermissionsExt},
+    os::fd::AsFd,
     time::{Duration, Instant},
 };
 
@@ -222,7 +221,7 @@ impl Session {
     /// The mode of the socket says whether someone is attached, and whether others may come in.
     pub fn mark_socket(&self) {
         let mode = 0o600 | if self.displays.values().any(|display| !display.ending) { 0o100 } else { 0 } | if self.settings.multiuser { 1 } else { 0 };
-        let _ = fs::set_permissions(&self.socket, fs::Permissions::from_mode(mode));
+        let _ = self.made.change_mode(&self.socket, |_| mode);
     }
 
     /// Send a display away.

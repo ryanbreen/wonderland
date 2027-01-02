@@ -1,0 +1,5 @@
+{"entries": [
+  {"kind": "directory", "path": "lib"},
+  {"kind": "file", "path": "lib/main.awk", "text": "@include \"lib/part\"\nBEGIN { print part(2) }\n"},
+  {"kind": "file", "path": "lib/part.awk", "text": "function part(n) { return n * 3 }\n"}
+]}

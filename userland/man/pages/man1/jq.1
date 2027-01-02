@@ -103,6 +103,13 @@ This jq is Wonderland's, and its own version is at the end of \-\-help.
 .B \-\-build\-configuration
 Print what this jq was built for, which is also in $JQ_BUILD_CONFIGURATION.
 .TP
+.B \-\-run\-tests [FILE] [\-\-skip N] [\-\-take N]
+Run the tests in a file, or in the standard input, and end with 1 if one of them fails.
+A test is a line with a filter, a line with its input, and a line for each result that it has to give.
+An empty line or a comment ends it. After a line %%FAIL comes a filter that must not compile, and its message;
+after %%FAIL IGNORE MSG, the message can be any. Skip the first N tests, or run no more than N.
+Options that are to hold for the tests come before this one.
+.TP
 .B \-\-
 End the options.
 .SH LANGUAGE

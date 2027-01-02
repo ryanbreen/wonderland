@@ -1,0 +1,54 @@
+{prog}: line 2: nosuch1: command not found
+{prog}: line 8: nosuch2: command not found
+{prog}: line 12: nosuch3: command not found
+{prog}: line 13: nosuch4: command not found
+{prog}: line 16: nosuch5: command not found
+{prog}: line 18: nosuch6: command not found
+{prog}: line 19: nosuch7: command not found
+{prog}: line 23: nosuch8: command not found
+{prog}: line 27: nosuch9: command not found
+main: line 35: nosuch10: command not found
+{prog}: line 41: nosuch11: command not found
+{prog}: line 45: nosuch12: command not found
+{prog}: line 48: nosuch13: command not found
+{prog}: line 51: nosuch14: command not found
+{prog}: line 52: nosuch15: command not found
+{prog}: line 56: nosuch1: command not found
+{prog}: line 57: nosuch2: command not found
+{prog}: line 60: nosuch3: command not found
+{prog}: line 62: nosuch4: command not found
+{prog}: line 63: nosuch5: command not found
+{prog}: line 64: nosuch6: command not found
+{prog}: line 65: nosuch7: command not found
+{prog}: line 65: nosuch8: command not found
+{prog}: line 66: nosuch9: command not found
+main: line 70: nosuch10: command not found
+main: line 71: nosuch11: command not found
+main: line 72: nosuch12: command not found
+main: line 73: nosuch13: command not found
+main: line 74: nosuch14: command not found
+{prog}: line 78: nosuch15: command not found
+{prog}: line 79: nosuch16: command not found
+{prog}: line 80: nosuch17: command not found
+{prog}: line 81: nosuch18: command not found
+{prog}: line 81: nosuch19: command not found
+{prog}: line 82: nosuch20: command not found
+{prog}: line 84: nosuch23: command not found
+{prog}: line 85: nosuch24: command not found
+{prog}: line 85: nosuch25: command not found
+{prog}: line 86: nosuch26: command not found
+{prog}: line 85: nosuch27: command not found
+{prog}: line 86: nosuch28: command not found
+{prog}: line 89: nosuch29: command not found
+{prog}: line 90: nosuch30: command not found
+{prog}: line 95: /nosuch1: No such file or directory
+main: line 96: /nosuch2: No such file or directory
+main: line 96: /nosuch3: No such file or directory
+main: line 96: /nosuch4: No such file or directory
+main: line 107: /nosuch5: No such file or directory
+main: line 96: /nosuch6: No such file or directory
+main: line 110: /nosuch7: No such file or directory
+main: line 96: : No such file or directory
+main: line 96: /nosuch8: No such file or directory
+main: line 114: /nosuch9: No such file or directory
+main: line 115: /nosuch/10: No such file or directory

@@ -1,0 +1,142 @@
+== status
+0
+== stdout
+== .case/1.sh
+Neither the JAVA_HOME nor the JRE_HOME environment variable is defined
+At least one of these environment variable is needed to run this program
+1
+Usage: catalina.sh ( commands ... )
+commands:
+  debug             Start Catalina in a debugger
+  jpda start        Start Catalina under JPDA debugger
+  run               Start Catalina in the current window
+  start             Start Catalina in a separate window
+  stop              Stop Catalina, waiting up to 5 seconds for the process to end
+  stop n            Stop Catalina, waiting up to n seconds for the process to end
+  stop -force       Stop Catalina, wait up to 5 seconds and then use kill -KILL if still running
+  stop n -force     Stop Catalina, wait up to n seconds and then use kill -KILL if still running
+  configtest        Run a basic syntax check on server.xml - check exit code for result
+  version           What version of tomcat are you running?
+Note: Waiting for the process to end and use of the -force option require that $CATALINA_PID is defined
+1
+<-Djava.util.logging.manager=org.apache.juli.ClassLoaderLogManager>
+<-Djdk.tls.ephemeralDHKeySize=2048>
+<-Dorg.apache.catalina.security.SecurityListener.UMASK=0027>
+<--add-opens=java.base/java.lang=ALL-UNNAMED>
+<--add-opens=java.base/java.io=ALL-UNNAMED>
+<--add-opens=java.base/java.util=ALL-UNNAMED>
+<--add-opens=java.base/java.util.concurrent=ALL-UNNAMED>
+<--add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED>
+<--enable-native-access=ALL-UNNAMED>
+<-classpath>
+</work/bin/bootstrap.jar:/work/bin/tomcat-juli.jar>
+<-Dcatalina.base=/work>
+<-Dcatalina.home=/work>
+<-Djava.io.tmpdir=/work/temp>
+<org.apache.catalina.startup.Bootstrap>
+<configtest>
+The JAVA_HOME environment variable is not defined correctly
+JAVA_HOME=/work/jdk
+This environment variable is needed to run this program
+NB: JAVA_HOME should point to a JDK not a JRE
+Server version: x
+<-Djava.util.logging.manager=org.apache.juli.ClassLoaderLogManager>
+<-Djdk.tls.ephemeralDHKeySize=2048>
+<-Dorg.apache.catalina.security.SecurityListener.UMASK=0027>
+<--add-opens=java.base/java.lang=ALL-UNNAMED>
+<--add-opens=java.base/java.io=ALL-UNNAMED>
+<--add-opens=java.base/java.util=ALL-UNNAMED>
+<--add-opens=java.base/java.util.concurrent=ALL-UNNAMED>
+<--add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED>
+<--enable-native-access=ALL-UNNAMED>
+<-classpath>
+</work/bin/bootstrap.jar:/work/bin/tomcat-juli.jar>
+<-Dcatalina.base=/work>
+<-Dcatalina.home=/work>
+<-Djava.io.tmpdir=/work/temp>
+<org.apache.catalina.startup.Bootstrap>
+<stop>
+Kill failed: $CATALINA_PID not set
+0
+== exit: 0
+== .case/2.sh
+Tomcat started.
+0
+pid
+Existing PID file found during start.
+Tomcat appears to still be running with PID {pid}. Start aborted.
+If the following process is not a Tomcat process, remove the PID file and try again:
+UID          PID    PPID  C STIME TTY          TIME CMD
+{user} {pid} 1  0 {now} ?        00:00:00 sleep 20
+1
+<-Djava.util.logging.manager=org.apache.juli.ClassLoaderLogManager>
+<-Djdk.tls.ephemeralDHKeySize=2048>
+<-Dorg.apache.catalina.security.SecurityListener.UMASK=0027>
+<--add-opens=java.base/java.lang=ALL-UNNAMED>
+<--add-opens=java.base/java.io=ALL-UNNAMED>
+<--add-opens=java.base/java.util=ALL-UNNAMED>
+<--add-opens=java.base/java.util.concurrent=ALL-UNNAMED>
+<--add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED>
+<--enable-native-access=ALL-UNNAMED>
+<-classpath>
+</work/bin/bootstrap.jar:/work/bin/tomcat-juli.jar>
+<-Dcatalina.base=/work>
+<-Dcatalina.home=/work>
+<-Djava.io.tmpdir=/work/temp>
+<org.apache.catalina.startup.Bootstrap>
+<stop>
+Tomcat did not stop in time.
+To aid diagnostics a thread dump has been written to standard out.
+Killing Tomcat with the PID: {pid}
+The Tomcat process has been killed.
+0
+PID file found but either no matching process was found or the current user does not have permission to stop the process. Stop aborted.
+1
+PID file found but either no matching process was found or the current user does not have permission to stop the process. Stop aborted.
+1
+== exit: 0
+== .case/3.sh
+Unknown command: ''
+Usage: daemon.sh ( commands ... )
+commands:
+  run               Start Tomcat without detaching from console
+  start             Start Tomcat
+  stop              Stop Tomcat
+  version           What version of commons daemon and Tomcat
+                    are you running?
+1
+127
+Unknown command: '--nosuch'
+Usage: daemon.sh ( commands ... )
+commands:
+  run               Start Tomcat without detaching from console
+  start             Start Tomcat
+  stop              Stop Tomcat
+  version           What version of commons daemon and Tomcat
+                    are you running?
+1
+Unknown command: '--help'
+Usage: daemon.sh ( commands ... )
+commands:
+  run               Start Tomcat without detaching from console
+  start             Start Tomcat
+  stop              Stop Tomcat
+  version           What version of commons daemon and Tomcat
+                    are you running?
+[java -Djava.util.logging.manager=org.apache.juli.ClassLoaderLogManager -classpath /work/bin/bootstrap.jar:/work/bin/tomcat-juli.jar:/work/lib/servlet-api.jar:/work/lib/tomcat-util.jar -Dcatalina.home=/work org.apache.catalina.startup.Tool a b]
+0
+== exit: 0
+
+== stderr
+bin/daemon.sh: 1: exec: /work/bin/jsvc: not found
+
+== /tmp/my.pid 0644 file now
+999999
+
+== /work/.case 0755 directory now
+== /work/bin 0755 directory now
+== /work/jdk 0755 directory now
+== /work/jdk/bin 0755 directory now
+== /work/logs 0755 directory now
+== /work/logs/catalina.out 0640 file now
+== /work/temp 0755 directory now
