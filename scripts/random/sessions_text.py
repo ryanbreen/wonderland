@@ -664,7 +664,7 @@ PROC = lines_of("""
 2 ‹atq¦at -c 1¦atrm 1¦atrm 99¦su ann -c atq¦ls -l /var/spool/cron/atjobs¦su ‹who› -c 'echo true | at noon tomorrow'› 2>&1
 1 echo ‹ann¦bob› >> /etc/at.‹allow¦deny›
 """)
-G["sysl"] = ["‹user¦auth¦daemon¦mail¦local0¦*›.‹*¦info¦err¦=notice¦!err¦none›\\t‹-¦›/var/log/‹one¦two¦all›", "*.info;auth.none\\t/var/log/messages", "auth,authpriv.*\\t/var/log/auth.log", "*.emerg\\t*", "# comment", "user.*\\t|/run/pipe", "bad line", "*.*\\t@192.0.2.9", "kern.*\\t/dev/null", "!web\\n*.*\\t/var/log/web"]
+G["sysl"] = ["‹user¦auth¦daemon¦mail¦local0¦*›.‹*¦info¦err¦=notice¦!err¦none›\t‹-¦›/var/log/‹one¦two¦all›", "*.info;auth.none\t/var/log/messages", "auth,authpriv.*\t/var/log/auth.log", "*.emerg\t*", "# comment", "user.*\t|/run/pipe", "bad line", "*.*\t@192.0.2.9", "kern.*\t/dev/null", "!web\n*.*\t/var/log/web"]
 
 # ---------------------------------------------------------------- disks: files that stand for them, and what the kernel then mounts
 ID = "‹11111111-2222-4333-8444-555555555555¦aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee›"
@@ -918,6 +918,7 @@ PURPOSE = (
     ("findmnt", r"err line .*parse error|parse error, \d+ errors", "the original ends by a signal", ALL),
     ("zip|unzip", r"adding: |creating: |inflating: |extracting: |linking: ", "zip takes the names of a folder in order, zip(1)"),
     ("ls|stat|du|find", r"\.(gz|bz2|xz|zst)\b", "the length of packed bytes"),
+    ("logrotate", r"already exists, renaming to ", "a plain archive moves up when compress is new, logrotate(8)", ALL),
     ("logrotate", r"/var/log/\S+\.\d+: there theirs: None", "a plain archive moves up when compress is new, logrotate(8)"),
     ("logrotate", r"/var/mail/sent: (there|data|holes)|ours: b'mailing ", "with -d nothing is mailed, logrotate(8)"),
     ("logrotate", r"err line .*(won't try to dispose|Reading state from file|state file .* does not exist|failed to rename|getting file ACL|log needs rotating)", "-v and -d have other words"),
@@ -993,6 +994,30 @@ PURPOSE = (
     ("sudo|visudo", r"[Uu]sage: |Try '\w+ --help'|audit plugin", "another word for a wrong call"),
     ("sudo", r"\.sudo_as_admin_successful|/home/ann: time", "the file that says that sudo works comes before a refused option"),
     ("visudo", r"unused \w+_Alias", "unused aliases come in the order of the files"),
+    ("sfdisk", r"status 0 \| ours 1|does not contain a recognized partition table", "a disk without a table is a mistake, sfdisk(1)", ALL),
+    ("sfdisk", r"unexpected arguments|failed to parse partition number|no partition number specified|no relocate operation|no partition table (was )?found|unsupported command|out of range|Failed to add #", "another word for a wrong call"),
+    ("parted", r"has a file system and no partition table", "a file system without a table can only be shown, parted(8)", ALL),
+    ("parted", r"GNU Parted 3|parted \(Wonderland\)", "the name of the version"),
+    ("parted", r"GNU Parted 3|parted \(Wonderland\)", "the name of the version"),
+    ("e2fsck|fsck", r"is mounted\.|Cannot continue, aborting", "a mounted disk is not repaired, e2fsck(1)", ALL),
+    ("e2fsck", r"Memory used: ", "the memory is that of the program"),
+    (r"fatlabel|fsck\.\w+|mkfs\.\w+|wipefs|debugfs|tune2fs|mkswap|resize2fs", r"Device or resource busy|contains a mounted filesystem|fsck.minix from|is mounted", "a file behind a loop device is in use, as a disk is, wipefs(1)", ALL),
+    ("mount", r"mount point does not exist|mount failed: Invalid argument|unknown filesystem type|already mounted on|fsconfig\(\) failed", "which of two mistakes is told first"),
+    ("mkfs", r"invalid option -- '3'|status 0 \| ours 8", "version 3 of MINIX is not made, mkfs.minix(1)", ALL),
+    ("wipefs", r"\.bak: there", "-n makes no file, wipefs(1)", ALL),
+    ("fdisk", r"bad usage|DOS mode is not supported", "another word for a wrong call"),
+    ("cp", r"cannot create regular file .* Read-only file system", "the order of a folder"),
+    (r"mk\w*fs[\w.]*", r"Bad option\(s\) specified: nosuch|lowercase labels might", "another word for a wrong call"),
+    ("tune2fs", r"Bad magic number|interval between checks is too big|invalid option", "which of two mistakes is told first"),
+    ("debugfs", r"Filesystem not open|[Uu]sage: |contains an? \w+ file system", "another word for a wrong call"),
+    ("debugfs", r"belongs to the file system itself", "the inodes of the file system itself stay, debugfs(8)", ALL),
+    ("umount", r"ours 0", "umount finds a file by its loop device, umount(8)", ALL),
+    ("parted", r"Partition Table: loop", "a FAT volume is a disk without a table", ALL),
+    ("resize2fs", r"Not enough space to build|No space left on device", "a size that cannot be changes nothing, resize2fs(8)", ALL),
+    ("logrotate", r"include is not allowed in|found error in|missing '\{' after|unexpected text after|duplicate log entry|not a number|expected after", "a block with a mistake is skipped, logrotate(8)", ALL),
+    ("logrotate", r"\.bak: there|a\.log\.tmp: No such file", "addextension counts also before the first block, logrotate(8)", ALL),
+    ("logrotate", r"/nosuch: there", "-d makes no folder, logrotate(8)", ALL),
+    ("logrotate", r"for mailing|/var/mail/sent", "with -d nothing is mailed, logrotate(8)", ALL),
     ("findmnt", r"status (-11|139)", "the original ends by a signal"),
     ("sshd", r"Unsupported option", "an option that sshd does not have is an error, sshd_config(5)", ALL),
     ("syslogd", r"is not a rule; skipping it", "syslogd names a line that is no rule"),

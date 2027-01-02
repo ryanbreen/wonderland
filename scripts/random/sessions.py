@@ -441,8 +441,11 @@ class Blur:
         data = re.sub(rb"\[\d+\]", b"[N]", data)
         data = re.sub(rb"(sent|received|speedup is|total size is) [\d,.]+( bytes)?( +[\d.,]+ bytes/sec)?", rb"\1 N", data)
         data = re.sub(rb"\bpid \d+|/d/(roots/[to]|t/[\w./-]+)", b"pid N", data)
+        data = re.sub(rb"(?<=\bkill: \()\d+(?=\) - )|(?<=: failed to kill )\d+|(?<=send signal )\d+ to \d+|(?<=Killed )(\w+)\(\d+\)|(?m:(?<=: line )(\d+: ) *\d+(?= +[A-Z]\w+ {3}|: command))", rb"\1\2N", data)
         if DISKS:
             data = re.sub(rb"\bloop\d+", b"loopN", data)
+            data = re.sub(rb"(?<=disklabel \(GUID: )(?!AAAAAAAA-BBBB)[\dA-F-]{36}", b"GUID", data)
+            data = re.sub(rb"/usr/(sbin|lib/debian/bin)/e2fsck", b"e2fsck", data)
         data = MAC.sub(b"MAC", data)
         data = re.sub(rb"[\d.?]+[KMG]?i?B/s", b"SPEED", data)
         data = re.sub(rb" at [\w-]+\.c\(\d+\)|(?<=from )\d{10}:\d+", b"", data)
@@ -617,6 +620,11 @@ def signature(step, kinds, lines):
     first_line = next((l for l in lines), "")
     body = " ".join(l.split(":", 1)[-1] if kinds[0] != "T" else blurred(l.split(" ", 1)[-1].split("{")[0]) for l in lines[:2]) if kinds[0] in "TKEO" else first_line
     return f"{kinds[0]} {' '.join(list(dict.fromkeys(commands))[:2])} {blurred(body)[:160]}"
+
+
+def even(text):
+    """Whether each brace of a file has its other one. A block without an end is another mistake."""
+    return text.count("{") == text.count("}")
 
 
 def shorten(session, finding, home, budget=90):
