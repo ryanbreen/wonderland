@@ -424,6 +424,9 @@ msgstr "備份類型"
 msgid "interrupted"
 msgstr "已中斷"
 
+msgid "cannot tell whether %s is just-created"
+msgstr "無法判斷 %s 是否剛建立"
+
 msgid "will not overwrite just-created %s with %s"
 msgstr "不會把剛建立的 %s 用 %s 覆寫"
 

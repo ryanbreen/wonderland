@@ -424,6 +424,9 @@ msgstr "Sicherungsart"
 msgid "interrupted"
 msgstr "unterbrochen"
 
+msgid "cannot tell whether %s is just-created"
+msgstr "es lässt sich nicht feststellen, ob %s gerade angelegt wurde"
+
 msgid "will not overwrite just-created %s with %s"
 msgstr "das gerade angelegte %s wird nicht mit %s überschrieben"
 

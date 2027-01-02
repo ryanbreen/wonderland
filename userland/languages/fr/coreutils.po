@@ -424,6 +424,9 @@ msgstr "type de sauvegarde"
 msgid "interrupted"
 msgstr "interrompu"
 
+msgid "cannot tell whether %s is just-created"
+msgstr "impossible de déterminer si %s vient d'être créé"
+
 msgid "will not overwrite just-created %s with %s"
 msgstr "%s, qui vient d'être créé, ne sera pas écrasé par %s"
 

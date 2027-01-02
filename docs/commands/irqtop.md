@@ -6,6 +6,8 @@ Watch how often each interrupt comes.
 
 Compared with **util-linux 2.42.4** in all of its [8 test cases](../../userland/irqtop/suite).
 
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
+
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 

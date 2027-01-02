@@ -6,6 +6,8 @@ Start swapping to devices and files, or list the areas in use.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [22 test cases](../../userland/swapon/suite).
 
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
+
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Exit status](#exit-status) · [Files](#files) · [Notes](#notes) · [Related](#related)
 
 ## Examples

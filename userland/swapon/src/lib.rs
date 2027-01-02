@@ -476,6 +476,10 @@ pub fn run(args: &[OsString], root: &Path, kernel: &mut dyn Kernel, out: &mut dy
         });
         return match shown {
             Ok(written) => written.is_err().into(),
+            Err(_) if cfg!(target_os = "macos") && root == Path::new("/") => {
+                let _ = writeln!(err, "{NAME}: not supported on macOS");
+                FAILED
+            }
             Err(e) => {
                 let _ = writeln!(err, "{NAME}: cannot open /proc/swaps: {}", file_error(&e));
                 FAILED

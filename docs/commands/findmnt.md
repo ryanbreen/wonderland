@@ -215,6 +215,6 @@ An input table of more than 256 MiB is refused.
 
 On Breenix, FreeBSD, and macOS the kernel does not tell of changes, so `--poll` looks at the table once a second. A mount that comes and goes in between is not seen.
 
-On macOS and FreeBSD the kernel table gives only SOURCE, TARGET, and FSTYPE, and on FreeBSD the OPTIONS that Linux has a word for. The rest is empty there, and a list takes the place of the tree.
+On macOS and FreeBSD the kernel table gives only SOURCE, TARGET, FSTYPE, and the OPTIONS that Linux has a word for. The rest is empty there, and a list takes the place of the tree.
 
 [Manual page](../../userland/man/pages/man1/findmnt.1) · [All commands](README.md)

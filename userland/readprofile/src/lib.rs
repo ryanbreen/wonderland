@@ -141,6 +141,9 @@ pub fn run(args: &[OsString], paths: &Paths, out: &mut dyn Write, err: &mut dyn 
     let mut words = match read_profile(&profile) {
         Ok(words) if words.is_empty() => fail!(err, "{}: input file is empty", profile.display()),
         Ok(words) => words,
+        Err(_) if cfg!(target_os = "macos") && profile == Path::new("/proc/profile") => {
+            fail!(err, "not supported on macOS")
+        }
         Err(e) => fail!(err, "{}: {}", profile.display(), bu_diag::file_error(&e)),
     };
     if !o.native && reversed(&words) {

@@ -6,7 +6,7 @@ Show, set, or estimate the rate of the system clock.
 
 Compared with **adjtimex 1.29**, the version in Debian 13, in 5 of its [8 test cases](../../userland/adjtimex/suite).
 
-[Where it works](#where-it-works) says how the systems differ.
+**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

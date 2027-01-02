@@ -70,8 +70,10 @@ static int separate(void) {
 
 int join_group(int group) { return setpgid(0, group); }
 
+// The processor time is for a program that outlives its case. A shell that starts a few hundred
+// programs, or a server that serves them all, needs seconds of its own on a busy machine.
 int prepare_child(int session, int controlling, int limit, unsigned long long memory) {
-    if ((session ? setsid() : separate()) < 0 || cap(RLIMIT_CPU, 2) < 0 ||
+    if ((session ? setsid() : separate()) < 0 || cap(RLIMIT_CPU, 60) < 0 ||
         cap(RLIMIT_FSIZE, 16 << 20) < 0 || cap(RLIMIT_NPROC, limit) < 0)
         return -1;
     // Some macOS hosts reject RLIMIT_AS with EINVAL.

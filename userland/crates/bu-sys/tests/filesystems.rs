@@ -58,6 +58,9 @@ fn mounted_volumes() -> io::Result<()> {
     #[cfg(not(target_os = "linux"))]
     {
         assert_eq!(dev.kind, "devfs");
+        // Any of the two systems writes the words of its flags, and the access comes first.
+        let words = dev.options.to_str().unwrap();
+        assert!(matches!(words.split(',').next(), Some("ro" | "rw")));
         assert_eq!(bu_sys::mount_target(Path::new("/dev/null"))?, dev.target);
         assert_eq!(
             bu_sys::statfs(Path::new("/"))?.type_name(),

@@ -84,6 +84,8 @@ The original takes `-O` 5m for 5 seconds, and a word without a number for 0, whi
 
 Of the names in `--nslist` the original compares only the last one. Here all of them count. It has no message when the PID of `--ns` does not exist, and ends with status 1, as when nothing matches. It has none for an unknown name in the list either, and ends with status 2.
 
+With `-f`, a shell whose own command line has the pattern matches too, as in sh `-c` 'pkill `-f` NAME'. The pkill of macOS leaves out the programs that started it. A pattern such as \[N]AME does not match itself.
+
 ## Related
 
 [pgrep(1)](pgrep.md), [kill(1)](kill.md)

@@ -480,6 +480,22 @@ standard `make` has none (it's in the package `make-guile`).
 | [`ps`](docs/commands/ps.md), [`top`](docs/commands/top.md), [`htop`](docs/commands/htop.md) | yes | with fewer fields | with fewer fields | yes |
 | [`free`](docs/commands/free.md), [`ss`](docs/commands/ss.md), [`vmstat`](docs/commands/vmstat.md) | yes | no | yes | yes |
 | [`ip`](docs/commands/ip.md), [`ifconfig`](docs/commands/ifconfig.md), [`arp`](docs/commands/arp.md) | yes | no | no | yes |
+| [`netstat`](docs/commands/netstat.md) | yes | no | yes | yes |
+| [`sysctl`](docs/commands/sysctl.md) | yes | no | no | yes |
+| [`dmesg`](docs/commands/dmesg.md) | yes | only files (`-F`) | yes | yes |
+| [`last`](docs/commands/last.md) | yes | only files (`-f`) | yes | yes |
+| [`lastb`](docs/commands/lastb.md) | yes | only files (`-f`) | only files (`-f`) | yes |
+| [`iostat`](docs/commands/iostat.md) | yes | only the processors (`-c`) | yes | yes |
+| [`ipcs`](docs/commands/ipcs.md) | yes | no | yes | yes |
+| [`lsipc`](docs/commands/lsipc.md) | yes | no | only System V objects | yes |
+| [`lscpu`](docs/commands/lscpu.md) | yes | no | with fewer fields | yes |
+| [`lspci`](docs/commands/lspci.md) | yes | only files (`-F`) | only files (`-F`) | yes |
+| [`lsblk`](docs/commands/lsblk.md), [`lsmem`](docs/commands/lsmem.md), [`lsns`](docs/commands/lsns.md), [`lslocks`](docs/commands/lslocks.md), [`lsirq`](docs/commands/lsirq.md), [`irqtop`](docs/commands/irqtop.md), [`slabtop`](docs/commands/slabtop.md) | yes | no | no | yes |
+| [`swapon`](docs/commands/swapon.md), [`swapoff`](docs/commands/swapoff.md), [`ionice`](docs/commands/ionice.md), [`pipesz`](docs/commands/pipesz.md), [`adjtimex`](docs/commands/adjtimex.md), [`arping`](docs/commands/arping.md), [`enosys`](docs/commands/enosys.md), [`ctrlaltdel`](docs/commands/ctrlaltdel.md) | yes | no | no | yes |
+| [`chmem`](docs/commands/chmem.md) | yes | no | no | no |
+| [`setarch`](docs/commands/setarch.md) | yes | no | no | only the kinds of Linux |
+| [`readprofile`](docs/commands/readprofile.md), [`coresched`](docs/commands/coresched.md) | yes | no | no | no |
+| [`hwclock`](docs/commands/hwclock.md) | yes | no | no | yes |
 | [`nft`](docs/commands/nft.md) | yes | only checks files (`-c`) | only checks files (`-c`) | yes, without objects and some statements |
 | [`route`](docs/commands/route.md) | yes | no | only shows the routes | yes |
 | [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md) | yes | no | yes, without PAM | yes |
@@ -535,7 +551,15 @@ reference's output.
 > brand new too, so don't trust it with your secrets.
 
 Install [rustup](https://rustup.rs), even if your system has Rust. It reads the compiler
-version from `rust-toolchain.toml`. On Alpine, it also needs the package `libgcc`.
+version from `rust-toolchain.toml`. On Alpine, it also needs the package `libgcc`. Then get the
+source, and run the commands below in its folder:
+
+```sh
+git clone https://github.com/ryanbreen/wonderland.git
+cd wonderland
+```
+
+[On a Mac](#on-a-mac) has the whole way for macOS, from a new account to taking it away again.
 
 ### One command
 
@@ -613,6 +637,116 @@ left out too, unless you add `--object-tools`. They handle ELF files. Apple's li
 the archives they write, and they cannot read macOS object files, so with DIR first in PATH
 they would break builds of C code, including the C code in Rust crates.
 
+Fifteen more names are left out on macOS, unless you add `--system-names`: `arp`, `dmesg`,
+`halt`, `ifconfig`, `iostat`, `ipcs`, `last`, `locale`, `login`, `netstat`, `reboot`, `route`,
+`shutdown`, `sysctl`, and `vipw`. macOS has its own, which ours cannot stand in for: most of
+them would only say that they do not work there.
+
+To bring them all up to date, add `--update`, and the options that you gave the first time:
+
+```sh
+git pull && sh scripts/install.sh --update DIR
+```
+
+DIR has a list of what the script put there, `.wonderland`, with a checksum of each file. Only files
+in that list that have not changed since are replaced, or removed if you leave out an option that
+brought them. All others in DIR stay as they are. If one has the name of a program, the script names
+it and ends before it builds anything. When everything is built, each program takes its place in one
+step. If that is cut off, run the same line again, which does the rest. If you changed the owner or the
+mode of a program, do that again.
+
+A DIR without the list, from before there was one, is refused. Give it another name, and run the
+script without `--update`:
+
+```sh
+mv DIR DIR-old
+sh scripts/install.sh DIR
+```
+
+Then move what is yours from DIR-old to DIR.
+
+### On a Mac
+
+Wonderland needs the Command Line Tools, which have `git` and the linker, and rustup:
+
+```sh
+xcode-select --install
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+. ~/.cargo/env
+git clone https://github.com/ryanbreen/wonderland.git ~/wonderland
+cd ~/wonderland
+sh scripts/install.sh ~/wonderland-bin
+```
+
+The first line opens a window, and the rest has to wait until that is done. The last line took
+10 minutes on a laptop and 55 on a small virtual machine. The programs take 350 MB, the folder
+with the source and what the build leaves 2.3 GB, and Rust 2.6 GB. Once they are built, `rm -r
+~/wonderland/userland/target` gives 1.8 GB back.
+
+Put these lines at the end of `~/.zshrc`, and open a new window:
+
+```sh
+export PATH=~/wonderland-bin:$PATH
+export MANPATH=~/wonderland/userland/man/pages:
+export WONDERLAND_ORDERS=~/wonderland/userland/data/collation/orders
+```
+
+`~/.zshenv` is too early for PATH: after it, a login shell puts `/bin` and `/usr/bin` in front
+again. Lines that start Homebrew, nvm, pyenv, or rbenv work with these commands. The ones that
+come later in the file win.
+
+**Options.** These commands take the options of GNU, and those of macOS take BSD's. So a script
+written for a Mac can stop at one of these:
+
+| On a Mac | Here |
+|---|---|
+| `sed -i '' s/a/b/ FILE` | `sed -i s/a/b/ FILE` |
+| `stat -f %z FILE` | `stat -c %s FILE` |
+| `date -v+1d`, `date -r 0` | `date -d '+1 day'`, `date -d @0` |
+| `date -v+1m`, which ends in the next month | none: on January 31, `-d '+1 month'` is a day in March |
+| `date -j -f FORMAT TEXT` | none: call `/bin/date`. `-d` takes no FORMAT, and reads 03/04/2026 as March 4 |
+| `base64 -D` | `base64 -d` |
+| `mktemp -t NAME` | `mktemp -t NAME.XXXXXX` |
+| `cp FILE TO`, which keeps extended attributes | `cp --preserve=xattr FILE TO` |
+| `cp -R DIR/ TO`, which copies what is in DIR | `cp -R --preserve=xattr DIR/. TO` |
+| `cp -c`, which clones | `cp --preserve=xattr`, which copies |
+| `ls -G` for colors, `ls -l@`, `ls -le` | `ls --color=auto`, `getfattr -m - FILE`, and `/bin/ls -le` |
+| `tail -r FILE` | `tac FILE` |
+| `find -E . -regex RE` | `find . -regextype posix-extended -regex RE` |
+| `xargs -J % mv % DIR` | `xargs -r mv -t DIR` |
+| `script FILE COMMAND ARGUMENT` | `script -e -c 'COMMAND ARGUMENT' FILE` |
+| `top -l 1` | `top -b -n 1` |
+| `chmod +a`, `chmod -N` | none: call `/bin/chmod` |
+
+Most of these on the left are errors here, but these do something else without a word. `cp` leaves out
+extended attributes, and `cp -R DIR/ TO` makes TO/DIR. `ls -G` leaves out the group. `xargs` runs its
+command once when there is no input, unless you add `-r`. And `du`, `df`, and `ls -s` count in units
+of 1,024 bytes, and those of macOS in units of 512 unless you add `-k`. A script that names
+`/usr/bin/sed` with its whole path gets the Mac's own in any case.
+
+**Only some of them.** To add just the names that macOS lacks, such as `tree`, `tac`, and
+`watch`, put the folder at the end: `export PATH=$PATH:~/wonderland-bin`. To choose, make a
+folder of links, and put that first instead:
+
+```sh
+mkdir ~/some
+ln -s ~/wonderland-bin/grep ~/wonderland-bin/jq ~/some
+```
+
+**ssh.** `UseKeychain` in `~/.ssh/config` is no error, but only `/usr/bin/ssh` asks the key
+chain. Keys that the agent of macOS holds work with both. To open a key file with a passphrase
+itself, this `ssh` needs one more program,
+[bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), in your PATH.
+
+**Taking it away.** Nothing is outside these folders. Delete the lines from `~/.zshrc`, and then
+the folders. The last line is for Rust, if nothing else of yours needs it:
+
+```sh
+cd
+/bin/rm -rf ~/wonderland-bin ~/wonderland
+rustup self uninstall
+```
+
 ### Passwords of Debian
 
 Debian hashes its passwords with yescrypt, and `su`, `sudo`, `login`, `passwd`, `sshd`, and the
@@ -647,7 +781,7 @@ run a second command, which must be built too. The
 programs from `scripts/install.sh`, and runs those very files:
 
 ```sh
-sh scripts/install.sh --privileged --object-tools --tests userland/target/programs
+sh scripts/install.sh --privileged --object-tools --system-names --tests userland/target/programs
 tools/breplay/target/release/breplay --all userland/target/programs userland /tmp/work
 ```
 

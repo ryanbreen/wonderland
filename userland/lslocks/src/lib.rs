@@ -313,7 +313,10 @@ fn run(parsed: &Parsed) -> Result<(), Failure> {
     let mut columns = list(parsed)?;
     let proc = Proc::new("/");
     let data = fs::read(proc.procfs().join("locks"));
-    let data = data.map_err(|e| format!("cannot open /proc/locks: {}", bu_diag::file_error(&e)))?;
+    let data = data.map_err(|e| match cfg!(target_os = "macos") {
+        true => "not supported on macOS".into(),
+        false => format!("cannot open /proc/locks: {}", bu_diag::file_error(&e)),
+    })?;
     // As the original, which writes no JSON either when there are no locks at all.
     if data.is_empty() {
         return Ok(());

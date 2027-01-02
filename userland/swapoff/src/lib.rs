@@ -74,6 +74,10 @@ impl Run<'_> {
         if configured && matches!(code, Some(EINVAL | ENOENT)) {
             return Ok(0);
         }
+        if cfg!(target_os = "macos") && error.kind() == io::ErrorKind::Unsupported {
+            let _ = writeln!(self.err, "{NAME}: not supported on macOS");
+            return Ok(FAILED);
+        }
         let _ = write!(self.err, "{NAME}: ");
         let _ = self.err.write_all(name.as_bytes());
         let _ = writeln!(self.err, ": swapoff failed: {}", file_error(&error));

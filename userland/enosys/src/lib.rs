@@ -293,6 +293,9 @@ fn run_on(machine: Machine, args: &[OsString], kernel: &mut dyn Kernel, out: &mu
         .and_then(|()| kernel.install(&filter).map_err(|e| ("Could not seccomp filter", e)));
     let (action, error) = match result {
         Ok(()) => ("Could not exec", kernel.exec(&parsed.operands)),
+        Err((_, e)) if cfg!(target_os = "macos") && e.kind() == io::ErrorKind::Unsupported => {
+            return fail("not supported on macOS".into(), UNAVAILABLE)
+        }
         Err(failure) => failure,
     };
     fail(format!("{action}: {}", bu_diag::file_error(&error)), UNAVAILABLE)

@@ -215,6 +215,7 @@ pub fn run(args: &[OsString], pipes: &mut dyn Pipes, out: &mut dyn Write, err: &
         (false, Some(n)) => usize::try_from(n).unwrap_or(usize::MAX),
         (false, None) => match pipes.max_size() {
             Ok(n) => n,
+            Err(_) if cfg!(target_os = "macos") => return fail(err, "not supported on macOS"),
             Err(e) => return fail(err, format_args!("cannot read {MAX_SIZE}: {}", bu_diag::file_error(&e))),
         },
     };

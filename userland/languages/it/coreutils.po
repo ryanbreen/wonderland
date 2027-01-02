@@ -424,6 +424,9 @@ msgstr "tipo di backup"
 msgid "interrupted"
 msgstr "interrotto"
 
+msgid "cannot tell whether %s is just-created"
+msgstr "impossibile stabilire se %s è appena stato creato"
+
 msgid "will not overwrite just-created %s with %s"
 msgstr "%s, appena creato, non viene sovrascritto con %s"
 

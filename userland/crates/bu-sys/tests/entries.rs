@@ -406,3 +406,27 @@ fn a_pinned_file_is_not_open_for_reading() -> io::Result<()> {
     assert_eq!(refused.raw_os_error(), Some(bu_sys::errno::EBADF));
     Ok(())
 }
+
+/// Each hard link has the name that the directory has for it, in whatever way it is written.
+#[cfg(target_os = "macos")]
+#[test]
+fn stored_names() -> io::Result<()> {
+    let temp = Temp::new("stored")?;
+    let dir = File::open(&temp.0)?;
+    fs::write(temp.0.join("Caf\u{e9}"), "")?;
+    fs::hard_link(temp.0.join("Caf\u{e9}"), temp.0.join("Other"))?;
+    symlink("nowhere", temp.0.join("link"))?;
+    let long = "n".repeat(255);
+    fs::write(temp.0.join(&long), "")?;
+    for name in ["Caf\u{e9}", "Other", "link", &long] {
+        assert_eq!(entry(&dir, name).stored_name()?, name);
+    }
+    let other = entry(&dir, "Cafe\u{301}").stored_name()?;
+    assert_eq!(other, "Caf\u{e9}");
+    if temp.0.join("LINK").is_symlink() {
+        assert_eq!(entry(&dir, "oTHER").stored_name()?, "Other");
+    }
+    let missing = entry(&dir, "missing").stored_name().unwrap_err();
+    assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+    Ok(())
+}

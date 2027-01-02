@@ -719,6 +719,11 @@ fn run(words: &[Vec<u8>]) -> Result<()> {
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let words: Vec<Vec<u8>> = argv.skip(1).map(OsStringExt::into_vec).collect();
+    // macOS lets only its own ssh-add into the key chain.
+    if cfg!(target_os = "macos") && words.iter().any(|word| word.starts_with(b"--apple-")) {
+        log::error("only /usr/bin/ssh-add of macOS can use the key chain, and its agent serves this ssh too");
+        return ExitCode::from(1);
+    }
     match run(&words) {
         Ok(()) => ExitCode::SUCCESS,
         Err(Exit(status)) => ExitCode::from(status),
