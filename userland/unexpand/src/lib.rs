@@ -103,13 +103,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 
             let mut line = Vec::new();
             loop {
-                line.clear();
-                let read = bu_io::read_until(&mut input, b'\n', &mut line);
-                let Some(1..) = diag.input_result(file, read, &mut failed) else {
+                let read = bu_io::read_piece(&mut input, &mut line, b" \t");
+                let Some(ready @ 1..) = diag.input_result(file, read, &mut failed) else {
                     break;
                 };
                 let graphic = |b: &u8| matches!(b, b'!'..=b'~');
-                let mut rest = line.as_slice();
+                let mut rest = &line[..ready];
                 while let Some(first) = rest.first() {
                     // After the blanks at its start, such a line stays as it is.
                     if initial && (!leading || graphic(first)) {
@@ -203,6 +202,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         out.write_all(bytes)?
                     }
                 }
+                line.drain(..ready);
             }
         }
 

@@ -17,6 +17,7 @@ mod read;
 mod regex;
 mod syntax;
 mod tree;
+mod trials;
 mod utf8;
 mod value;
 
@@ -115,6 +116,21 @@ impl Output {
             Stop::Exit(2)
         })
     }
+
+    /// Add a line.
+    fn say(&mut self, text: std::fmt::Arguments) {
+        self.buffer.extend_from_slice(text.to_string().as_bytes());
+        self.buffer.push(b'\n');
+    }
+}
+
+/// Write why a program does not compile.
+fn tell(mistakes: &[String]) {
+    for mistake in mistakes {
+        bu_sys::eprintln!("{mistake}");
+    }
+    let more = if mistakes.len() == 1 { "" } else { "s" };
+    bu_sys::eprintln!("jq: {} compile error{more}", mistakes.len());
 }
 
 fn run(arguments: &[OsString], stack: usize) -> u8 {
@@ -122,6 +138,9 @@ fn run(arguments: &[OsString], stack: usize) -> u8 {
         Ok(options) => options,
         Err(status) => return status,
     };
+    if let Some(trials) = &options.trials {
+        return trials::run(options, trials, stack);
+    }
     let (text, origin) = match text(options) {
         Ok(program) => program,
         Err(status) => return status,
@@ -132,11 +151,7 @@ fn run(arguments: &[OsString], stack: usize) -> u8 {
     let tree = match modules::program(&text, &origin, &mut shared) {
         Ok(tree) => tree,
         Err(mistakes) => {
-            for mistake in &mistakes {
-                bu_sys::eprintln!("{mistake}");
-            }
-            let more = if mistakes.len() == 1 { "" } else { "s" };
-            bu_sys::eprintln!("jq: {} compile error{more}", mistakes.len());
+            tell(&mistakes);
             return 3;
         }
     };

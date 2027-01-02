@@ -75,9 +75,13 @@ fn fail<T>(text: impl Into<String>) -> Result<T> {
     Err(fault(text))
 }
 fn help(usage: &str, about: &str, tables: &[&[args::Row]]) -> Result<()> {
-    let mut out = files::Out::standard();
-    out.add(args::help(usage, about, tables));
-    out.close()
+    tell(&args::help(usage, about, tables))
+}
+/// Scripts look for the help of this program among the messages.
+fn tell(text: &str) -> Result<()> {
+    use std::io::Write;
+    let sent = bu_sys::messages().lock().write_all(text.as_bytes());
+    sent.or_else(|_| fail(""))
 }
 
 type Run = fn(&[OsString]) -> Result<()>;

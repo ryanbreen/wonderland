@@ -201,6 +201,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 failed = true;
                 continue;
             }
+            if name.is_empty() {
+                diag.error("invalid zero-length file name", 1);
+                failed = true;
+                continue;
+            }
             let dash = name == "-";
             let file = if dash { stdin() } else { File::open(name) };
             // What was read before a failure counts, and a standard input

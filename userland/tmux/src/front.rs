@@ -189,6 +189,8 @@ fn start(own: &Options, path: &Path) -> Result<UnixStream, String> {
             return Err(message);
         }
     };
+    // The folder of the usual socket is closed to others already. Programs look at the mode, as it tells who is attached.
+    if own.path.is_none() { let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o660)); }
     let files = own.files.clone();
     if own.stays {
         unlock();

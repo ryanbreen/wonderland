@@ -157,3 +157,4 @@ posix-reference	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902c
 last-line-past-folder	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 sed	sed 4.9-2+deb13u1
 next-past-folder	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 sed	sed 4.9-2+deb13u1
 last-line-before-folder	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 sed	sed 4.9-2+deb13u1
+letters-that-want-digits	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sed	sed 4.9-2+deb13u1

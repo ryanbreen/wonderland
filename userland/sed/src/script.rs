@@ -191,6 +191,7 @@ impl Parser<'_> {
                     b'o' => 8,
                     _ => 10,
                 };
+                let start = self.pos;
                 let mut n = 0;
                 for _ in 0..if base == 16 { 2 } else { 3 } {
                     let Some(d) = self.peek().and_then(|x| char::from(x).to_digit(base)) else {
@@ -199,7 +200,12 @@ impl Parser<'_> {
                     self.pos += 1;
                     n = n * base + d;
                 }
-                n as u8
+                // Without a digit it is the letter.
+                if self.pos == start {
+                    c
+                } else {
+                    n as u8
+                }
             }
             _ if regex || replacement => {
                 self.pos -= 1;

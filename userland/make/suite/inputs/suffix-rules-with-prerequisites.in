@@ -1,0 +1,8 @@
+# A suffix rule that has prerequisites is a pattern rule with them, or only its name with .POSIX.
+t() { echo "-- $1"; shift; printf '%b' "$1" > M; shift; : > a.in; : > b.c; : > h; rm -f a b.o b; make -rf M "$@"; }
+t one '.SUFFIXES: .in\n.in: h\n\t@echo $< $^ $@\nall: a\n' all
+t one-posix '.POSIX:\n.SUFFIXES: .in\n.in: h\n\t@echo $< $^ $@\nall: a\n' all
+t two '.SUFFIXES: .c .o\n.c.o: h\n\t@echo $< $^ $@\nall: b.o\n' all
+t two-posix '.POSIX:\n.SUFFIXES: .c .o\n.c.o: h\n\t@echo $< $^ $@\nall: b.o\n' all
+t missing '.SUFFIXES: .in\n.in: nofile\n\t@echo $< $^ $@\nall: a\n' all
+t later '.SUFFIXES: .c .o\n.c.o:\n\t@echo $< $^ $@\n.c.o: h\nall: b.o\n' all

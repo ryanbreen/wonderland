@@ -84,6 +84,42 @@ pub fn read_until(input: &mut impl BufRead, end: u8, line: &mut Vec<u8>) -> io::
     }
 }
 
+/// Add a line to what `line` kept, or a piece of it that is long enough, and return how many bytes
+/// can be handled now: all at the end of a line or of the input, and otherwise those before the
+/// last character, which may not be whole, and before the ones in `kept` that precede it.
+/// Nothing is left where the result is 0.
+pub fn read_piece(
+    input: &mut impl BufRead,
+    line: &mut Vec<u8>,
+    kept: &[u8],
+) -> io::Result<usize> {
+    // A line can be longer than the memory, or have no end.
+    let mut wanted = PIECE;
+    loop {
+        let ready = match input.fill_buf() {
+            Ok(ready) => ready,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        let found = bu_bytes::find_byte(ready, b'\n');
+        let used = found.map_or(ready.len(), |at| at + 1);
+        line.extend_from_slice(&ready[..used]);
+        input.consume(used);
+        if found.is_some() || used == 0 {
+            return Ok(line.len());
+        }
+        if line.len() >= wanted {
+            let held = |b: &u8| *b & 0xc0 != 0x80;
+            let last = line.iter().rposition(held).unwrap_or(line.len());
+            let end = line[..last].iter().rposition(|b| !kept.contains(b));
+            if let Some(end) = end {
+                return Ok(end + 1);
+            }
+            wanted = line.len() * 2;
+        }
+    }
+}
+
 /// Give all of an input to `each`, piece by piece, and return its length. `buffer` is the room for
 /// a piece, and may serve one file after another. For a program that only looks at its input,
 /// this takes fewer calls and copies than [`input`].

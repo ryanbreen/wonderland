@@ -303,6 +303,7 @@
     {"id":"low-resolution-warning","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"group-with-jobs","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"group-with-jobs-once","source":"gnu","argv":["-sf","run"],"fixture":"run"},
-    {"id":"names-from-outside","source":"gnu","argv":["-sf","run"],"fixture":"run"}
+    {"id":"names-from-outside","source":"gnu","argv":["-sf","run"],"fixture":"run"},
+    {"id": "suffix-rules-with-prerequisites", "argv": ["-sf", "run"], "source": "gnu", "fixture": "run"}
   ]
 }

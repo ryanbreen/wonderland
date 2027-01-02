@@ -184,3 +184,23 @@ fn a_client_speaks_with_the_server_of_another_user_only_when_told() {
     said(&mut tmux(&["-S", default.to_str().unwrap(), "kill-server"]));
     fs::remove_dir_all(&folder).unwrap();
 }
+
+/// `ls -l` tells whether somebody is attached: then whoever can read the socket can execute it.
+#[test]
+fn the_mode_of_the_socket_says_whether_a_client_is_attached() {
+    let server = Server::new("mode");
+    let marked = || fs::metadata(server.0.join("s")).unwrap().permissions().mode() & 0o100 != 0;
+    let wait = |wanted| {
+        let end = Instant::now() + Duration::from_secs(20);
+        while marked() != wanted {
+            assert!(Instant::now() < end, "not {wanted}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    assert!(!marked());
+    let (mut client, _terminal) = server.attach();
+    wait(true);
+    server.run(&["detach-client", "-s", "main"]);
+    wait(false);
+    client.wait().unwrap();
+}

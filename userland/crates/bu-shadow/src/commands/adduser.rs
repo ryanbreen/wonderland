@@ -58,8 +58,11 @@ fn check_name(a: &Args, policy: &Policy, user: &[u8]) -> Result<()> {
          resemble numbers or negative numbers are not allowed."
     } else {
         "err: To avoid problems, the username should consist only of\n            \
-         letters, digits, underscores, periods, and dashes, and\n            \
-         not start with a dash."
+         letters, digits, underscores, periods, at signs and dashes, and\n            \
+         not start with a dash (as defined by IEEE Std 1003.1-2001). For\n            \
+         compatibility with Samba machine accounts, $ is also supported\n            \
+         at the end of the username.  (Use the `--allow-all-names' option\n            \
+         to bypass this restriction.)"
     };
     if user.len() > 32 || !parse::valid_name(user) {
         return fatal(BAD_NAME, why);

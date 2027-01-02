@@ -4,7 +4,7 @@
 
 Filter, change, and format JSON.
 
-Compared with **jq 1.7.1**, the version in Debian 13, in 100 of its [102 test cases](../../userland/jq/suite).
+Compared with **jq 1.7.1**, the version in Debian 13, in 100 of its [104 test cases](../../userland/jq/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -149,6 +149,9 @@ Letters can be joined, as in `-rc`. A long option is written in full.
 
 - **`--build-configuration`**\
   Print what this jq was built for, which is also in `$JQ_BUILD_CONFIGURATION`.
+
+- **`--run-tests [FILE] [--skip N] [--take N]`**\
+  Run the tests in a file, or in the standard input, and end with 1 if one of them fails. A test is a line with a filter, a line with its input, and a line for each result that it has to give. An empty line or a comment ends it. After a line %%FAIL comes a filter that must not compile, and its message; after %%FAIL IGNORE MSG, the message can be any. Skip the first N tests, or run no more than N. Options that are to hold for the tests come before this one.
 
 - **`--`**\
   End the options.

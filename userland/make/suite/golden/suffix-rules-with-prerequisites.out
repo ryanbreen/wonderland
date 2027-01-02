@@ -1,0 +1,14 @@
+-- one
+a.in a.in a
+-- one-posix
+a.in a.in a
+-- two
+M:3: warning: ignoring prerequisites on suffix rule definition
+b.c b.c b.o
+-- two-posix
+make: *** No rule to make target 'b.o', needed by 'all'.  Stop.
+-- missing
+a.in a.in a
+-- later
+M:3: warning: ignoring prerequisites on suffix rule definition
+b.c b.c b.o

@@ -89,12 +89,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 
             let mut line = Vec::new();
             loop {
-                let read = bu_io::read_until(&mut input, b'\n', &mut line);
-                if !matches!(diag.input_result(file, read, &mut failed), Some(1..)) {
+                let read = bu_io::read_piece(&mut input, &mut line, b"");
+                let Some(ready @ 1..) = diag.input_result(file, read, &mut failed) else {
                     break;
-                }
+                };
                 let printable = |b: &u8| matches!(b, b' '..=b'~');
-                let mut rest = line.as_slice();
+                let mut rest = &line[..ready];
                 // In most lines nothing but the tabs is out of the ordinary.
                 let plain = |ok, b: &u8| ok & (printable(b) | (*b == b'\t'));
                 let text = rest.strip_suffix(b"\n").unwrap_or(rest);
@@ -113,7 +113,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     } else {
                         col + rest.len()
                     };
-                    line.clear();
+                    line.drain(..ready);
                     continue;
                 }
                 while !rest.is_empty() {
@@ -153,7 +153,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         out.write_all(bytes)?
                     }
                 }
-                line.clear()
+                line.drain(..ready);
             }
         }
 

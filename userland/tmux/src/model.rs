@@ -217,6 +217,8 @@ pub struct Server {
     pub ready: bool,
     pub read_config: bool,
     pub served: bool,
+    /// Whether the mode of the socket says that somebody is attached.
+    pub marked_attached: bool,
     /// Windows may need other sizes.
     pub sizes_due: bool,
     /// The clients that wait until the configuration has run.

@@ -20,7 +20,7 @@ use std::{
     io,
     os::{
         fd::AsFd,
-        unix::{net::UnixListener, process::ExitStatusExt},
+        unix::{fs::PermissionsExt, net::UnixListener, process::ExitStatusExt},
     },
     path::Path,
     process::ExitStatus,
@@ -121,7 +121,7 @@ impl Server {
             channels: BTreeMap::new(), jobs: BTreeMap::new(), shown: BTreeMap::new(), wanted: Default::default(), told: Default::default(), timers: BTreeMap::new(), config_files: files,
             config_errors: Vec::new(), ready: false, read_config: false, history: BTreeMap::new(), count: 0,
             zone: bu_time::Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| bu_time::Zone::utc()),
-            names: bu_time::Times::current(), leaving: false, leaves_at: None, partings: Default::default(), user: (uid, name), host, sizes_due: false, buffer: Vec::new(), served: false, held: Vec::new(), read_history: false, access: BTreeMap::new(), readings: BTreeMap::new(), answers: VecDeque::new(), buffers_made: 0,
+            names: bu_time::Times::current(), leaving: false, leaves_at: None, partings: Default::default(), user: (uid, name), host, sizes_due: false, buffer: Vec::new(), served: false, marked_attached: false, held: Vec::new(), read_history: false, access: BTreeMap::new(), readings: BTreeMap::new(), answers: VecDeque::new(), buffers_made: 0,
         }
     }
 
@@ -155,6 +155,7 @@ impl Server {
             self.leave(OWN);
         }
         self.tell_sizes();
+        self.mark_socket();
         self.partings.flush(&mut self.poller);
         let mut gone = Vec::new();
         let mut draws = true;
@@ -173,6 +174,16 @@ impl Server {
         for id in gone { self.lose_client(id); }
         // Others hear of that.
         self.settle();
+    }
+
+    /// Whoever can read the socket can also execute it while a client is attached. That is how `ls` tells.
+    fn mark_socket(&mut self) {
+        let attached = self.clients.values().any(|client| client.session.is_some());
+        if attached == std::mem::replace(&mut self.marked_attached, attached) { return; }
+        let Ok(about) = std::fs::symlink_metadata(&self.socket) else { return };
+        let mode = about.permissions().mode() & 0o666;
+        let marks = if attached { (mode & 0o444) >> 2 } else { 0 };
+        let _ = std::fs::set_permissions(&self.socket, std::fs::Permissions::from_mode(mode | marks));
     }
 
     /// End all, for `kill-server` in this queue, or for a signal.

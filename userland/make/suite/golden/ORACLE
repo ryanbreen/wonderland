@@ -298,3 +298,4 @@ low-resolution-warning	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d
 group-with-jobs	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 make	make 4.4.1-2
 group-with-jobs-once	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 make	make 4.4.1-2
 names-from-outside	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 make	make 4.4.1-2
+suffix-rules-with-prerequisites	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 make	make 4.4.1-2

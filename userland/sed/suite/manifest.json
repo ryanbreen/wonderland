@@ -794,6 +794,7 @@
     {"id": "posix-reference", "argv": ["--posix", "s/l/[\\1]/", "a"], "source": "gnu", "fixture": "data"},
     {"id": "last-line-past-folder", "argv": ["$p", "a", "d", "b"], "source": "gnu", "fixture": "line-folder-line"},
     {"id": "next-past-folder", "argv": ["n;s/^/>/", "a", "d", "b"], "source": "gnu", "fixture": "line-folder-line"},
-    {"id": "last-line-before-folder", "argv": ["-n", "$=", "a", "b", "d"], "source": "gnu", "fixture": "line-folder-line"}
+    {"id": "last-line-before-folder", "argv": ["-n", "$=", "a", "b", "d"], "source": "gnu", "fixture": "line-folder-line"},
+    {"id": "letters-that-want-digits", "argv": ["-e", "s/,/\\\\\\x/g;s/b/\\o/;s/c/\\d/", "-e", "s/[\\x]/_/;s/0\\xg*/-/;s/$/\\xg\\x4a/"], "source": "gnu"}
   ]
 }
