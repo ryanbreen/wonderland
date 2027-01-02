@@ -629,6 +629,8 @@ impl Ip<'_> {
         }
         if let Some(b) = broadcast {
             let bytes = match (b, &own) {
+                // Such a network has no address left, and one of two hosts would be the other one.
+                (b"+" | b"-", Some(p)) if p.bytes.len() == 4 && len > 30 => Vec::new(),
                 (b"+" | b"-", Some(p)) if p.bytes.len() == 4 => {
                     let host = u32::MAX.checked_shr(len.into()).unwrap_or(0);
                     let mine = p.bytes[..].try_into().map_err(|_| invalid())?;
@@ -641,7 +643,9 @@ impl Ip<'_> {
                 }
                 _ => Prefix::address(b, kind_of)?.bytes,
             };
-            r.attr(BROADCAST, &bytes);
+            if !bytes.is_empty() {
+                r.attr(BROADCAST, &bytes);
+            }
         }
         if let Some(a) = anycast {
             r.attr(ANYCAST, &a);

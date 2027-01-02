@@ -34,6 +34,15 @@ class Names(unittest.TestCase):
         self.good("-all", "netns", "delete")
         self.assertEqual(self.good("netns"), "")
 
+    def test_two_addresses_leave_none_for_a_broadcast(self):
+        for text in ("10.1.0.3/32 brd +", "10.1.0.4/31 brd +", "10.1.0.6/31 brd -", "10.1.0.9/30 brd +"):
+            self.good("-n", "one", "address", "add", *text.split(), "dev", "lo")
+        rows = self.good("-n", "one", "-o", "-4", "address", "show", "dev", "lo").splitlines()
+        shown = [" ".join(row.split()[3:-4]) for row in rows]
+        self.assertIn("10.1.0.3/32 scope global", " | ".join(shown))
+        self.assertNotIn("10.1.0.5", " ".join(shown))
+        self.assertEqual([row for row in shown if "brd" in row], [row for row in shown if "brd 10.1.0.11 " in row])
+
     def test_a_list_has_the_numbers(self):
         self.good("netns", "set", "one", "5")
         self.assertEqual(sorted(self.good("netns").splitlines()), ["one (id: 5)", "two"])

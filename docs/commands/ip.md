@@ -155,7 +155,7 @@ Each option may start with one dash or two.
   FLAG is primary, secondary, temporary, permanent, dynamic, tentative, deprecated, dadfailed, mngtmpaddr, home, nodad, optimistic, noprefixroute, or autojoin. A dash before a flag selects the addresses without it.
 
 - **`address add|change|replace ADDRESS[/LENGTH] dev IFACE [peer ADDRESS] [broadcast ADDRESS] [anycast ADDRESS] [label NAME] [scope SCOPE] [metric N] [proto PROTO] [valid_lft SECONDS] [preferred_lft SECONDS] [FLAG]`**\
-  broadcast + and broadcast `-` set and clear the host bits of the prefix. The lifetimes are seconds or forever. FLAG is home, mngtmpaddr, nodad, optimistic, noprefixroute, or autojoin.
+  broadcast + and broadcast `-` set and clear the host bits of the prefix. With a LENGTH of 31 or 32 they set no broadcast address. The lifetimes are seconds or forever. FLAG is home, mngtmpaddr, nodad, optimistic, noprefixroute, or autojoin.
 
 - **`address del ADDRESS[/LENGTH] dev IFACE`**\
   Delete an address.
