@@ -274,7 +274,8 @@ pub fn write(
         Some(file) => bu_io::goes_nowhere(file),
         None => bu_io::goes_nowhere(io::stdout()),
     };
-    o.progress.lost.set(o.tar && codec.is_none() && lost());
+    let unseen = o.tar && codec.is_none() && !o.needs_data() && lost();
+    o.progress.lost.set(unseen);
     match codec {
         None => match file {
             Some(f) => produce(&mut standard::Sink::new(o, f)),

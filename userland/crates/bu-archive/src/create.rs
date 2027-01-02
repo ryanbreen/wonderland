@@ -252,7 +252,7 @@ impl<W: Fill> Writer<'_, W> {
     /// case. What is something else by now, or cannot be opened, is left to the way that looks.
     fn open_ahead(&self, spot: &Spot, from: Origin) -> Option<(File, fs::Metadata)> {
         let o = self.o;
-        let plain = o.tar && o.op == b'c' && !self.unopened() && !o.dereference && o.selection.takes_any_time();
+        let plain = o.tar && o.op == b'c' && !o.progress.lost.get() && !o.dereference && o.selection.takes_any_time();
         if !plain || from.is_none_or(|(_, kind)| kind != FILE) {
             return None;
         }
@@ -260,13 +260,6 @@ impl<W: Fill> Writer<'_, W> {
         let file = self.way.at(spot, open).ok()?;
         let m = file.metadata().ok()?;
         m.is_file().then_some((file, m))
-    }
-
-    /// Whether the files stay closed, as in GNU tar: nobody sees their data, and nothing else of
-    /// them is asked for.
-    fn unopened(&self) -> bool {
-        let (o, own) = (self.o, &self.o.metadata);
-        o.progress.lost.get() && !o.sparse && !own.remove && !own.sets_atime()
     }
 
     /// Write a member. A file that is open already comes with what it was then.
@@ -284,7 +277,7 @@ impl<W: Fill> Writer<'_, W> {
         let labels = self.o.labels.acls || self.o.labels.selinux;
         let collect =
             (self.o.xattrs.enabled || labels) && matches!(e.kind(), FILE | DIR) && !e.hard;
-        let closed = !collect && e.kind() == FILE && self.unopened();
+        let closed = !collect && e.kind() == FILE && self.o.progress.lost.get();
         if !closed && (e.stored > 0 || collect || e.kind() == FILE && !e.hard) {
             let open = |at: bu_sys::Entry| self.o.metadata.open(at, self.o.dereference, false);
             let (file, known) = ahead.unzip();

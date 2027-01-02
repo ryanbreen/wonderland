@@ -22,3 +22,40 @@ fn files_are_counted_and_stay_closed() {
     assert!(out.status.success(), "{text}");
     assert!(text.starts_with("Total bytes written: 1003520 ("), "{text}");
 }
+
+/// A snapshot counts a file as saved, and --remove-files takes it away. So there the files are read.
+#[test]
+fn files_are_read_where_more_than_the_archive_depends_on_them() {
+    let dir = std::env::temp_dir().join(format!("tar-depends-{}", std::process::id()));
+    for option in ["--listed-incremental=state", "--remove-files"] {
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("file"), "text").unwrap();
+        fs::set_permissions(dir.join("file"), fs::Permissions::from_mode(0)).unwrap();
+        let mut name = "file";
+        if fs::read(dir.join("file")).is_ok() {
+            // Root can read that one, but no file of this kind has as much data as it says.
+            let short = "/sys/devices/system/cpu/online";
+            if fs::metadata(short).map_or(0, |m| m.len()) < 4096 {
+                fs::remove_dir_all(&dir).unwrap();
+                return;
+            }
+            fs::remove_file(dir.join("file")).unwrap();
+            std::os::unix::fs::symlink(short, dir.join("link")).unwrap();
+            name = "link";
+        }
+        let out = Command::new(env!("CARGO_BIN_EXE_tar"))
+            .current_dir(&dir)
+            .env("LC_ALL", "C")
+            .args(["-chf", "/dev/null", option, name])
+            .output()
+            .unwrap();
+        let (kept, state) = (
+            dir.join(name).symlink_metadata().is_ok(),
+            dir.join("state").exists(),
+        );
+        fs::remove_dir_all(&dir).unwrap();
+        let text = String::from_utf8(out.stderr).unwrap();
+        assert!(!out.status.success(), "{option}: {text}");
+        assert!(kept && !state, "{option}: {text}");
+    }
+}
