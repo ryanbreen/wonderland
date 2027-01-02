@@ -355,7 +355,7 @@ NAME turns a setting on, and !NAME turns it off. `NAME=VALUE` gives it a value. 
   Whom the mail is to, root by default, and whom it is from, the caller by default. !mailto mails nothing.
 
 - **`mailsub`**\
-  The subject. %h is the first part of the host name, %u is the caller, and %% is a percent sign. The default is \*\*\* SECURITY information for %h \*\*\*.
+  The subject. %h is the host name, which fqdn describes, %u is the caller, and %% is a percent sign. The default is \*\*\* SECURITY information for %h \*\*\*.
 
 - **`logfile`**\
   A file for a second record of each command, and of each that sudo refuses, with the time, the caller, the directory, the target, and the command as the caller or the rule names it, as RECORDS in [sudo(8)](sudo.md) says. sudo creates it with mode 0600. If it cannot be written, sudo says so, and `ignore_logfile_errors` says whether it goes on. The first record is that in the authentication log, which no setting turns off. White space in a word is put in quotes, and a control character becomes # and three octal digits, as a semicolon does in the reason of a refusal, so nothing that a caller types looks like another field or record. None by default.

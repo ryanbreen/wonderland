@@ -203,7 +203,7 @@ impl Call<'_> {
         let name = &self.caller.person.name;
         // The caller of -l can name any host, and a line break in it would
         // start another line of the head.
-        let host = self.short().iter().filter(|b| !b.is_ascii_control());
+        let host = self.host.iter().filter(|b| !b.is_ascii_control());
         let host: Vec<u8> = host.copied().collect();
         let mut subject = Vec::new();
         let mut rest = self.defaults.mailsub.iter();
