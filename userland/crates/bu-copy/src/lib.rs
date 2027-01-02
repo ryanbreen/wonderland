@@ -10,6 +10,8 @@ mod attributes;
 mod backup;
 mod beside;
 mod caught;
+#[cfg(test)]
+mod changing;
 mod failure;
 mod replacing;
 mod source;
@@ -1733,7 +1735,55 @@ fn hand_over(
     }
 }
 
-// Only seek over blocks that were read and are zero, so that holes are kept
+/// How many bytes at the start are blocks of zeros, or are blocks that are not.
+fn run(bytes: &[u8], zeros: bool) -> usize {
+    let blocks = bytes.chunks(4096);
+    blocks
+        .take_while(|block| block.iter().all(|b| *b == 0) == zeros)
+        .map(<[u8]>::len)
+        .sum()
+}
+
+/// What a test does to the source ahead of each call that asks it or reads it.
+fn step() {
+    #[cfg(test)]
+    changing::step();
+}
+
+/// Where the data behind a hole begin, which need not be read. It is AT where the system knows of none.
+/// The source can change at any time, so only what it is at this moment counts.
+fn next_data(file: &File, at: u64) -> u64 {
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
+    {
+        let ask = || {
+            step();
+            bu_sys::seek_extent(file, at, false)
+        };
+        let state = || {
+            step();
+            let m = file.metadata().ok()?;
+            let times = (m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec());
+            Some((m.len(), times))
+        };
+        match ask() {
+            // Blocks are compared with zero as they lie in the file.
+            Ok(Some(data)) => return (data / 4096 * 4096).max(at),
+            // A hole at the end and no more file have the same answer, and the size comes from
+            // another call. Both hold together only if nothing has changed the file around them.
+            Ok(None) => {
+                let before = state();
+                if matches!(ask(), Ok(None)) && state() == before {
+                    return before.map_or(at, |(size, _)| size.max(at));
+                }
+            }
+            Err(_) => {}
+        }
+    }
+    let _ = file;
+    at
+}
+
+// Only seek over holes, and over blocks that were read and are zero, so that holes are kept
 // on every file system, and a hole that was full of data can become one. A seek
 // beyond EOF does not extend a file, so explicitly size a trailing hole.
 // An error says whether it came from reading.
@@ -1758,16 +1808,38 @@ fn transfer(
             return Ok(());
         }
     }
+    // Zeros that the output is still to be moved over, and whether the source may have a hole here.
+    let mut skip = 0;
+    let mut ask = holes && input.stream_position().is_ok_and(|at| at == 0);
+    let known = ask;
+    // Where the last read ended.
+    let mut met = length;
     loop {
         go_on().map_err(|e| (true, e))?;
+        if ask {
+            let data = next_data(input, length);
+            skip += data - length;
+            length = data;
+            step();
+            input.seek(SeekFrom::Start(length)).map_err(|e| (true, e))?;
+        }
+        step();
         let count = match input.read(buffer) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             result => result.map_err(|e| (true, e))?,
         };
         if count == 0 {
+            // The source can have become shorter since. The data that were read stay, but no zeros behind
+            // both them and its end do. In /proc and of a device, the size says nothing.
+            if skip > 0 && (length > met || size >= Some(length)) {
+                step();
+                let now = input.metadata().map_err(|e| (true, e))?.len();
+                length = now.clamp(length - skip, length);
+            }
             break;
         }
         length += count as u64;
+        met = length;
         let bytes = &buffer[..count];
         let last = Some(length) == size && count < buffer.len();
         if !holes {
@@ -1777,17 +1849,25 @@ fn transfer(
             }
             continue;
         }
-        let mut start = 0;
-        for (index, block) in bytes.chunks(4096).enumerate() {
-            if block.iter().all(|b| *b == 0) {
-                let end = index * 4096;
-                output.write_all(&bytes[start..end]).map_err(writing)?;
-                let skip = SeekFrom::Current(block.len() as i64);
-                output.seek(skip).map_err(writing)?;
-                start = end + block.len();
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let zeros = run(rest, true);
+            skip += zeros as u64;
+            rest = &rest[zeros..];
+            let data = run(rest, false);
+            if data > 0 {
+                if skip > 0 {
+                    output
+                        .seek(SeekFrom::Current(skip as i64))
+                        .map_err(writing)?;
+                    skip = 0;
+                }
+                output.write_all(&rest[..data]).map_err(writing)?;
+                rest = &rest[data..];
             }
         }
-        output.write_all(&bytes[start..]).map_err(writing)?;
+        // A whole piece of zeros can be the start of a hole.
+        ask = known && skip >= count as u64;
         if last {
             break;
         }

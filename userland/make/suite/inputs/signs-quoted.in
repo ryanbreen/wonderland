@@ -1,0 +1,19 @@
+cat > Makefile <<'E'
+SHOW = @printf '<%s>' '$@' '$^' '|' '$|'; echo
+bar = |
+rest = a \| b
+bar: \| a | \| b ; $(SHOW)
+bar-of-a-value: $(rest) | c ; $(SHOW)
+slashes: a\\\;b c\\ d ; $(SHOW)
+x1.o x2.o: x%.o: a% b\% \% | \| c% ; $(SHOW)
+.SECONDEXPANSION:
+later: \| $$(rest) | $$(rest) ; $(SHOW)
+wild: w\*x w\[1] [w]?y w\?y ; $(SHOW)
+colon: a\:b $(subst x,\:,cxd) ; $(SHOW)
+include part\ one $(wildcard part*two)
+E
+echo '$(info one)' > 'part one'
+echo '$(info two)' > 'part-two'
+touch '|' a 'a | b' b c d 'a\;b' 'c\' a1 a2 'b\%' '\%' c1 c2 'w*x' 'w[1]' wzy 'w?y' a:b c:d '\|'
+for goal in bar bar-of-a-value slashes x1.o later wild colon; do echo "== $goal"; make -rs $goal 2>&1; done
+printf 'a\\%%b c%%: ; @echo pattern\nsecond: ; @echo $@\n' > second; make -rsf second 2>&1

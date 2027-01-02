@@ -1,0 +1,21 @@
+{
+  "entries": [
+    {
+      "path": "d",
+      "kind": "directory"
+    },
+    {
+      "path": "d/old",
+      "kind": "directory"
+    },
+    {
+      "path": "d/old/sub",
+      "kind": "directory"
+    },
+    {
+      "path": "d/old/sub/kept",
+      "kind": "file",
+      "text": "kept\n"
+    }
+  ]
+}

@@ -352,9 +352,6 @@ impl Make {
         self.plan_directory();
         self.starting = false;
         self.read_makefiles()?;
-        if !self.options.debug.basic {
-            self.out.enter();
-        }
         self.after_reading()?;
         if self.options.no_builtin_variables && !self.vars.contains_key(&b"GNUMAKEFLAGS"[..]) {
             self.warn_undefined(b"GNUMAKEFLAGS");
@@ -861,7 +858,10 @@ impl Make {
         if given.is_empty() {
             let text = self.expand_name(b".DEFAULT_GOAL")?;
             let mut names = words(&text);
-            if let Some(name) = names.next() {
+            if let Some(&goal) = self.names.get(&text[..]).filter(|&&goal| self.files[goal].flags.target) {
+                // The name of the first target can hold blanks.
+                goals.push(goal);
+            } else if let Some(name) = names.next() {
                 if names.next().is_some() {
                     return Err(self.fail(tr!(".DEFAULT_GOAL contains more than one target")));
                 }

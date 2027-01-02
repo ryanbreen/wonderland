@@ -676,17 +676,18 @@ impl PartialOrd for Number<'_> {
 impl Make {
     fn wildcard(&mut self, patterns: &[u8], out: &mut Vec<u8>) {
         let mut first = true;
-        for word in words(patterns) {
-            if let Some(found) = self.tree.glob_members(word) {
+        // As in a rule, a backslash makes a blank a part of a name.
+        for word in crate::reader::names(patterns) {
+            if let Some(found) = self.tree.glob_members(&word) {
                 // GNU make names the archive alone where the member was a pattern.
-                let all = crate::archive::parts(word).is_some_and(|(_, member)| crate::tree::is_pattern(member));
+                let all = crate::archive::parts(&word).is_some_and(|(_, member)| crate::tree::is_pattern(member));
                 for (library, member) in found {
                     let name = if all { library } else { [&library[..], b"(", &member, b")"].concat() };
                     push_word(out, &mut first, &name);
                 }
                 continue;
             }
-            for name in self.tree.glob(word) {
+            for name in self.tree.glob(&word) {
                 push_word(out, &mut first, &name);
             }
         }

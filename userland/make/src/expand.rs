@@ -57,7 +57,12 @@ impl Make {
         let close = if open == b'(' { b')' } else { b'}' };
         let first = bu_bytes::find_byte(text, close).filter(|&at| bu_bytes::find_byte(&text[..at], b'$').is_none());
         let Some(end) = first.or_else(|| closing(text, open)) else {
-            return Err(self.fail(tr!("unterminated variable reference")));
+            if bu_bytes::find_byte(text, close).is_none() {
+                return Err(self.fail(tr!("unterminated variable reference")));
+            }
+            // In $($(A) only the inner one has its end. It and the rest of the text count for nothing.
+            self.depth -= 1;
+            return Ok(text.len());
         };
         let inside = &text[..end];
         if bu_bytes::find_byte(inside, b'$').is_some() {

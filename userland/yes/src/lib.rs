@@ -42,7 +42,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let written = match parsed.options.first() {
         Some(option) if option.name == "help" => bu_sys::Stdout.write_all(HELP.as_bytes()),
         Some(_) => {
-            let version = bu_diag::version_line("yes", env!("CARGO_PKG_VERSION"));
+            let version = bu_diag::version_text("yes", env!("CARGO_PKG_VERSION"));
             bu_sys::Stdout.write_all(format!("{version}\n").as_bytes())
         }
         None => Err(repeat(line(&parsed.operands))),

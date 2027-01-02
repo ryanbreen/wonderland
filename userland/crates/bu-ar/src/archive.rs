@@ -175,14 +175,18 @@ impl Archive {
                 m.attrs.date = now;
             }
         }
-        format::write::<true>(
+        let damaged = format::write::<true>(
             out,
             &mut None,
             &self.members,
             false,
             self.indexed,
             !deterministic,
-        )
-        .map_err(invalid)
+        );
+        let damaged = damaged.map_err(invalid)?;
+        damaged
+            .into_iter()
+            .next()
+            .map_or(Ok(()), |e| Err(invalid(e)))
     }
 }

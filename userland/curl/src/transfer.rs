@@ -521,6 +521,15 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         }
         // Another try would only meet the same end.
         let why = Some(()).filter(|()| left > 0 && info.failure != Some(STOPPED));
+        let again = why.is_some() && transient(opts, &info).is_some();
+        if let Some(method) = info.taken.as_ref().filter(|_| again) {
+            // An order must not be there twice.
+            let method = String::from_utf8_lossy(method);
+            console::warn(&format!(
+                "A server has accepted the {method} request, so there is no other try."
+            ));
+            break;
+        }
         let spent = || body.is_some_and(|body| body.bytes.flow().is_some_and(Flow::spent));
         if why.is_some() && transient(opts, &info).is_some() && spent() {
             // The original sends an empty body then, which can replace the file at the server.
@@ -824,7 +833,8 @@ fn transient(opts: &Options, info: &Report) -> Option<&'static str> {
     let http = matches!(info.scheme, Some("http" | "https"));
     let code = info.failure.map(|(code, _)| code);
     match (code, info.status) {
-        (Some(28), _) => Some(": timeout"),
+        // A name server that did not know the name now can know it in a moment.
+        (Some(5 | 6 | 28), _) => Some(": timeout"),
         (Some(7), _) if info.refused && opts.has("retry-connrefused") => {
             Some(": connection refused")
         }
@@ -1892,6 +1902,7 @@ impl Try<'_, '_> {
         // As in the reference, a reply of HTTP/0.9 has neither.
         let old = reply.version == "0.9";
         info.status = if old { 0 } else { reply.status };
+        info.accept();
         info.version = if old { "0" } else { reply.version };
         info.content_type = reply.header(b"content-type").map(<[u8]>::to_vec);
         info.modified = reply.header(b"last-modified").and_then(date::parse);
@@ -1931,6 +1942,7 @@ impl Try<'_, '_> {
         info.status = status.unwrap_or(0);
         if let Some(Ok(own)) = bu_http::arrived(&info.header) {
             (info.version, info.status) = own;
+            info.accept();
         }
         info.answered += headers.len() as u64;
         self.tell(headers, &Fate::default());

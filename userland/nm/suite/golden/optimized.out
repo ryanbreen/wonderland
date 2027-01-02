@@ -1,0 +1,11 @@
+
+optimized.o:
+00000000 T code
+00000000 D data
+         U elsewhere
+00000000 W loose
+         U other
+00000000 B zero
+
+common.o:
+00000000 C shared_

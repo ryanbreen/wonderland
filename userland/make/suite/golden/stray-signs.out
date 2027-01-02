@@ -1,0 +1,12 @@
+said one
+said two
+Makefile:10: extraneous text after 'ifeq' directive
+last
+pairs
+x\ [ bc
+[]
+[end ]
+echo a\
+
+a
+end:1: *** missing rule before recipe.  Stop.
