@@ -94,7 +94,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 
     use std::{
         fs::{self, OpenOptions},
-        io,
         os::unix::fs::MetadataExt,
         os::unix::fs::OpenOptionsExt,
     };

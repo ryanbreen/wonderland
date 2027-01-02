@@ -1,7 +1,7 @@
 Reset signal INT (2) to DEFAULT
 Reset signal PIPE (13) to IGNORE
 signal INT (2) mask set to UNBLOCK
-signal USR1 (10) mask set to BLOCK
+signal TERM (15) mask set to BLOCK
 chdir:    '/'
 argv0:     'zero'
 executing: /bin/sh
