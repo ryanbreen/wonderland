@@ -18,7 +18,7 @@ use std::{
     io::{self, Write},
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
-        fs::{FileTypeExt, OpenOptionsExt},
+        fs::OpenOptionsExt,
     },
     path::Path,
     process::ExitCode,
@@ -75,10 +75,22 @@ pub fn long(flags: u32) -> String {
 /// Open a file only to query or change it: never block on a FIFO or device
 /// and never write, as the flag requests need no access mode beyond reading.
 pub fn open_for_flags(path: &Path) -> io::Result<File> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| !keeps_flags(&m)) {
+        return Err(no_flags());
+    }
     std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(bu_sys::OpenFlags::NONBLOCK as i32)
         .open(path)
+}
+
+/// Only files and folders have flags. Links, pipes, sockets, and devices have none.
+pub fn keeps_flags(meta: &std::fs::Metadata) -> bool {
+    meta.is_file() || meta.is_dir()
+}
+pub fn no_flags() -> io::Error {
+    // EOPNOTSUPP of Linux and Breenix, and ENOTSUP of macOS and FreeBSD.
+    io::Error::from_raw_os_error(if cfg!(any(target_os = "linux", target_os = "breenix")) { 95 } else { 45 })
 }
 
 /// The e2fsprogs diagnostic layout: `NAME: REASON while DOING NAME`.
@@ -178,7 +190,7 @@ impl<W: Write> Lister<W> {
 
     /// List one operand: a file's own line, or a directory's entries.
     fn operand(&mut self, path: &OsStr) -> io::Result<()> {
-        let meta = match std::fs::metadata(path) {
+        let meta = match std::fs::symlink_metadata(path) {
             Ok(m) => m,
             Err(e) => return self.fail(&e, "while trying to stat", path),
         };
@@ -216,14 +228,14 @@ impl<W: Write> Lister<W> {
                     continue;
                 }
             };
-            let kind = meta.file_type();
-            // Links, devices, FIFOs, and sockets have no flags of their own
-            // to show; only regular files and directories are listed.
-            if !(kind.is_file() || kind.is_dir()) || kind.is_symlink() || kind.is_fifo() {
+            if !keeps_flags(&meta) {
+                // Named, but no reason to fail.
+                self.out.flush()?;
+                report("lsattr", &no_flags(), "While reading flags on", &path);
                 continue;
             }
             self.line(&path)?;
-            if self.settings.recursive && kind.is_dir() && name != "." && name != ".." {
+            if self.settings.recursive && meta.is_dir() && name != "." && name != ".." {
                 self.out.write_all(b"\n")?;
                 self.out.write_all(path.as_bytes())?;
                 self.out.write_all(b":\n")?;

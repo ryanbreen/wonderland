@@ -4,7 +4,7 @@
 
 List files' inode flags.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [8 test cases](../../userland/lsattr/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 8 of its [11 test cases](../../userland/lsattr/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -23,6 +23,8 @@ lsattr [-RVadlpv] [FILE ...]
 ```
 
 Print each FILE's inode flags, one line per file: a column of letters, a dash for each flag that is clear, then the name. A directory operand lists the files in it unless `-d` is given. Without operands, list the current directory. The letters are those [chattr(1)](chattr.md) sets.
+
+Links, pipes, sockets, and devices have no flags. lsattr names each one on standard error. That is a failure only for an operand.
 
 ## Options
 

@@ -14,6 +14,9 @@
     {"id":"no-mode","argv":["f"],"source":"gnu","fixture":"files"},
     {"id":"conflict","argv":["=d","+i","f"],"source":"gnu","fixture":"files"},
     {"id":"both","argv":["+d","-d","f"],"source":"gnu","fixture":"files"},
-    {"id":"generation","argv":["-v","7","f"],"source":"gnu","fixture":"files"}
+    {"id":"generation","argv":["-v","7","f"],"source":"gnu","fixture":"files"},
+    {"id": "device", "argv": ["+d", "/dev/null"], "source": "gnu"},
+    {"id": "link", "argv": ["+d", "d/l"], "source": "gnu", "fixture": "link"},
+    {"id": "link-in-a-folder", "argv": ["-R", "-d", "d"], "source": "gnu", "fixture": "link"}
   ]
 }

@@ -6,3 +6,6 @@ all	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 lsat
 recursive	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 lsattr	e2fsprogs 1.47.2-3+b12
 project	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 lsattr	e2fsprogs 1.47.2-3+b12
 missing	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 lsattr	e2fsprogs 1.47.2-3+b12
+device	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 lsattr	e2fsprogs 1.47.2-3+b12
+link-in-a-folder	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 lsattr	e2fsprogs 1.47.2-3+b12
+link	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 lsattr	e2fsprogs 1.47.2-3+b12

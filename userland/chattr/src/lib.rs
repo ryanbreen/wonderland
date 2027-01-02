@@ -201,8 +201,8 @@ impl Changer {
                 return Ok(());
             }
         };
-        if meta.file_type().is_symlink() {
-            // A link has no flags; the reference leaves named links alone.
+        if !lsattr::keeps_flags(&meta) {
+            self.fail(&lsattr::no_flags(), "while reading flags on", path);
             return Ok(());
         }
         let top = bu_sys::Entry { parent: None, name: Path::new(path) };
@@ -213,12 +213,14 @@ impl Changer {
     /// entries under it. -R walks by open directory, never by path, so a
     /// directory swapped for a link mid-walk cannot lead it out of the tree.
     fn entry(&mut self, entry: &bu_sys::Entry<'_>, shown: &OsStr) -> io::Result<()> {
+        // A device or a pipe is not even opened.
+        let kept = |mode: u32| matches!(mode & 0o170000, 0o100000 | 0o040000);
+        if entry.status().is_ok_and(|s| !kept(s.st_mode as u32)) {
+            self.fail(&lsattr::no_flags(), "while reading flags on", shown);
+            return Ok(());
+        }
         let file = match entry.open_read_nofollow() {
             Ok(f) => f,
-            // An entry that is (or has become) a link is left alone.
-            Err(_) if entry.status().is_ok_and(|s| s.st_mode & 0o170000 == 0o120000) => {
-                return Ok(());
-            }
             Err(e) => {
                 self.fail(&e, "while trying to open", shown);
                 return Ok(());

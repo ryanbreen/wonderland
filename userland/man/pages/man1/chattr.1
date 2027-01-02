@@ -16,6 +16,9 @@ hierarchy), s (secure deletion), S (synchronous updates), t (no tail
 merging), T (top of a directory hierarchy), u (undeletable), and
 x (direct access). The filesystem decides which it keeps; setting i or
 a needs privilege.
+.PP
+Links, pipes, sockets, and devices have no flags. chattr names each one, also
+below a directory with \-R, and its exit status is then 1.
 .SH OPTIONS
 .TP
 .B \-R

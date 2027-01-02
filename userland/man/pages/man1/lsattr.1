@@ -8,6 +8,9 @@ Print each FILE's inode flags, one line per file: a column of letters,
 a dash for each flag that is clear, then the name. A directory operand
 lists the files in it unless \-d is given. Without operands, list the
 current directory. The letters are those chattr(1) sets.
+.PP
+Links, pipes, sockets, and devices have no flags. lsattr names each one on
+standard error. That is a failure only for an operand.
 .SH OPTIONS
 .TP
 .B \-R

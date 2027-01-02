@@ -10,6 +10,9 @@
     {"id":"all","argv":["-a","e"],"source":"gnu","fixture":"files"},
     {"id":"recursive","argv":["-R","d"],"source":"gnu","fixture":"files"},
     {"id":"project","argv":["-p","f"],"source":"gnu","fixture":"files"},
-    {"id":"missing","argv":["missing"],"source":"gnu","fixture":"files"}
+    {"id":"missing","argv":["missing"],"source":"gnu","fixture":"files"},
+    {"id": "device", "argv": ["/dev/null"], "source": "gnu"},
+    {"id": "link-in-a-folder", "argv": ["d"], "source": "gnu", "fixture": "link"},
+    {"id": "link", "argv": ["d/l"], "source": "gnu", "fixture": "link"}
   ]
 }
