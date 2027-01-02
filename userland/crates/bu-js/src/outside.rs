@@ -196,6 +196,11 @@ impl Vm {
         self.tag(proto, name.name);
         (f, proto)
     }
+    /// Take a property away, even one that a script could not delete.
+    pub fn forget(&mut self, o: ObjId, name: &str) {
+        let key = self.key_for(name);
+        self.heap.remove_prop(o, key);
+    }
     pub fn define_constant(&mut self, o: ObjId, name: &str, v: Value) {
         self.constant(o, name, v, E);
     }
