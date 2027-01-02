@@ -8,7 +8,7 @@ use crate::{
     lexer::SyntaxError,
     module::Modules,
     names,
-    outside::Answers,
+    outside::{Answers, Name},
     promise::Job,
     stack::Stack,
     string::JsStr,
@@ -130,6 +130,10 @@ pub struct Vm {
     /// What the host wants to find again, and who answers for the properties of its classes.
     pub(crate) data: Option<Rc<dyn Any>>,
     pub(crate) answers: Vec<Option<Rc<dyn Answers>>>,
+    pub(crate) on_missing: Option<Rc<dyn Fn(Name, &str)>>,
+    /// How many of the values that Rust code holds on to belong to a loop of the host.
+    pub(crate) floor: usize,
+    refuses_eval: bool,
     /// The host takes `import()` over.
     pub(crate) importer: Option<Rc<ImportFn>>,
     /// Where the last value was thrown by a statement of the program.
@@ -184,12 +188,29 @@ impl Vm {
             dropped: None,
             data: None,
             answers: vec![],
+            on_missing: None,
+            floor: 0,
+            refuses_eval: false,
             importer: None,
             thrown: None,
         };
         vm.new_realm();
         vm.restart_clock();
         vm
+    }
+    /// Whether `eval` and the constructors of functions refuse every text, as a page can wish.
+    pub fn refuse_eval(&mut self, yes: bool) {
+        self.refuses_eval = yes;
+    }
+    pub(crate) fn may_eval(&mut self) -> Res<()> {
+        if self.refuses_eval {
+            return self.throw(ErrorKind::Eval, "the page allows no code from a text");
+        }
+        Ok(())
+    }
+    /// Whether the script that runs now has used up its time or its memory, and is ending.
+    pub fn is_over(&self) -> bool {
+        self.ending
     }
     /// Give the script its whole time again, before a new one begins.
     pub fn restart_clock(&mut self) {
@@ -482,7 +503,7 @@ impl Vm {
     /// the first values.
     pub(crate) fn forget_temps(&mut self, but: usize) {
         if self.depth == 0 {
-            self.heap.temps.truncate(but);
+            self.heap.temps.truncate(self.floor + but);
         }
     }
     /// Whether there is time left.

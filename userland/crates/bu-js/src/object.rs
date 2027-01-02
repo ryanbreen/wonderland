@@ -297,11 +297,14 @@ impl Vm {
             }
             at = self.heap.proto(at);
             if at == ObjId::NONE {
-                let Some(last) = last else {
-                    return Ok(Value::Undefined);
+                let found = match last {
+                    Some(last) => self.ask(last, key)?,
+                    None => None,
                 };
-                let p = self.ask(last, key)?;
-                return Ok(p.map_or(Value::Undefined, |p| p.value));
+                if found.is_none() && self.on_missing.is_some() {
+                    self.tell_missing(o, key);
+                }
+                return Ok(found.map_or(Value::Undefined, |p| p.value));
             }
         }
     }
@@ -449,11 +452,14 @@ impl Vm {
             }
             at = self.heap.proto(at);
             if at == ObjId::NONE {
-                let Some(last) = last else {
-                    return Ok(Value::Undefined);
+                let found = match last {
+                    Some(last) => self.ask(last, key)?,
+                    None => None,
                 };
-                let p = self.ask(last, key)?;
-                return Ok(p.map_or(Value::Undefined, |p| p.value));
+                if found.is_none() && self.on_missing.is_some() {
+                    self.tell_missing(first, key);
+                }
+                return Ok(found.map_or(Value::Undefined, |p| p.value));
             }
         }
     }

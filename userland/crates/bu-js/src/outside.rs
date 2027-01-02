@@ -237,6 +237,13 @@ impl Vm {
     pub fn remembered(&self, c: &Call, i: usize) -> Value {
         self.held(c, i)
     }
+    /// How many values a function remembers.
+    pub fn memories(&self, c: &Call) -> usize {
+        match &self.heap.o(c.func).kind {
+            Kind::Closure(f) => f.data.len(),
+            _ => 0,
+        }
+    }
 
     // What functions of the host need of the engine's own.
 
@@ -336,11 +343,16 @@ impl Vm {
         self.mark()
     }
     pub fn let_go(&mut self, from: usize) {
-        self.sweep_to(from)
+        self.sweep_to(from);
+        self.floor = self.floor.min(from);
     }
-    /// Hold a value until the function of the host is over, or until `let_go`.
+    /// Hold a value until the function of the host is over, or until `let_go`. Outside of any
+    /// script it stays also when the host runs something.
     pub fn hold_on(&mut self, v: Value) {
-        self.hold_value(v)
+        self.hold_value(v);
+        if self.open_calls() == 0 {
+            self.floor = self.heap.temps.len();
+        }
     }
     /// Count memory of the host that its objects stand for, so that the collector comes in time.
     pub fn count_memory(&mut self, bytes: usize) {
@@ -401,6 +413,19 @@ impl Vm {
             None => return false,
         }
         true
+    }
+    /// Whom to tell when a script asks an object of the host for a name that is nowhere.
+    pub fn on_missing(&mut self, f: impl Fn(Name, &str) + 'static) {
+        self.on_missing = Some(Rc::new(f));
+    }
+    pub(crate) fn tell_missing(&mut self, o: ObjId, key: Key) {
+        let Some(name) = self.name_of(Value::Obj(o)) else {
+            return;
+        };
+        let (Some(f), Some(text)) = (self.on_missing.clone(), self.key_name(key)) else {
+            return;
+        };
+        f(name, &text);
     }
     /// The name of the constructor of a typed array.
     pub fn typed_name(&self, v: Value) -> Option<&'static str> {

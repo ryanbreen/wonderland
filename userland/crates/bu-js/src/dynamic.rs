@@ -109,6 +109,10 @@ impl Vm {
         self.forget_temps(0);
         self.run_text(name, text)
     }
+    /// Run a script while another one waits for it, as a page does for one that a script adds.
+    pub fn run_text_inside(&mut self, name: &str, text: &str) -> Res {
+        self.run_text(name, text)
+    }
     /// Run a script that may use `await` outside its functions. With `again` it is a line of a
     /// prompt, which may declare what an earlier line declared with `let`, `const`, or `class`,
     /// and may import. The names of an import are constants with what the module exports by then.
@@ -266,6 +270,7 @@ impl Vm {
         let Value::Str(s) = text else {
             return Ok(text);
         };
+        self.may_eval()?;
         let source = Source::new("eval", self.heap.str(s));
         let ctx = Ctx {
             strict: info.strict,
@@ -765,6 +770,7 @@ impl Vm {
 
     /// A function from texts (section 20.2.1.1.1).
     pub(crate) fn function_from(&mut self, c: &Call, is_async: bool, generator: bool) -> Res {
+        self.may_eval()?;
         let mut params = Builder::new();
         let count = c.argc.saturating_sub(1);
         for i in 0..count {
