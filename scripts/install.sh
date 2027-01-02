@@ -73,14 +73,17 @@ for folder in "$dir"/.wonderland-new.*; do
     [ ! -d "$folder" ] || echo "$folder is from a run that was cut off, and you can remove it."
 done
 
-# A line as in the list for each of the names $2 that is in the folder $1 now.
+# A line as in the list for each of the names $2 that is in the folder $1 now. What a link for a folder
+# leads to is another thing, and so is a link with a line end in its target, which no list has.
 state() (
     cd "$1"
     set -f
     files=
     for name in $2; do
-        if [ -L "$name" ]; then
-            echo "link $(readlink "$name") $name"
+        if case $name in */*) [ -L "${name%/*}" ] ;; *) false ;; esac; then
+            echo "other thing $name"
+        elif [ -L "$name" ]; then
+            [ $(readlink -n "$name" | wc -l) -eq 0 ] && echo "link $(readlink "$name") $name" || echo "other thing $name"
         elif [ -f "$name" ]; then
             files="$files $name"
         elif [ -e "$name" ]; then
