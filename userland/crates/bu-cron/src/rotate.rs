@@ -598,18 +598,17 @@ impl Runner<'_> {
                 .report
                 .fail(&format!("log name {name} holds a newline -- skipping"));
         }
+        // The state keeps the day of a log from its first look, there or not.
         let meta = match fs::symlink_metadata(path) {
-            Ok(m) => Some(m),
+            Ok(m) => Ok(Some(m)),
             Err(e) if rule.missing && e.kind() == io::ErrorKind::NotFound => {
                 self.report
                     .tell(&format!("  log {name} does not exist -- skipping"));
-                None
+                Ok(None)
             }
-            Err(e) => {
-                return self
-                    .report
-                    .fail(&format!("stat of {name} failed: {}", why(&e)))
-            }
+            Err(e) => self
+                .report
+                .fail(&format!("stat of {name} failed: {}", why(&e))),
         };
         let last = match state.get(path.as_os_str()) {
             Some(s) => *s,
@@ -620,7 +619,7 @@ impl Runner<'_> {
                 s
             }
         };
-        let Some(meta) = meta else { return Ok(None) };
+        let Some(meta) = meta? else { return Ok(None) };
         // Whoever can write to the folder can replace the log while root works on it.
         if rule.user.is_none() && bu_sys::user_ids().1 == 0 {
             let open = fs::metadata(parent(path)).map_or(true, |m| {
@@ -1303,8 +1302,7 @@ impl Runner<'_> {
         }
     }
     /// The steps of the logs that share their scripts, or of one log with its own.
-    /// The second value tells whether a log was rotated.
-    fn batch(&mut self, set: &Set, logs: &mut [Log], state: &mut State) -> (Step, bool) {
+    fn batch(&mut self, set: &Set, logs: &mut [Log], state: &mut State) -> Step {
         let rule = &set.rule;
         let pattern = String::from_utf8_lossy(&set.pattern).into_owned();
         let of = |kind: &str, logs: &[Log]| {
@@ -1326,7 +1324,7 @@ impl Runner<'_> {
             };
             if !self.script(rule, text, &[first]) {
                 let message = of("prerotate", logs);
-                return (self.report.fail(&message), false);
+                return self.report.fail(&message);
             }
         }
         // Every log is looked at, but one that fails stops the rest of the block.
@@ -1337,7 +1335,7 @@ impl Runner<'_> {
             }
         }
         if result.is_err() {
-            return (result, false);
+            return result;
         }
         for log in logs.iter_mut() {
             if self.rotate(log, rule).is_err() {
@@ -1349,9 +1347,8 @@ impl Runner<'_> {
         }
         // One that failed must not strand the others: their programs still write
         // to the old files until the script runs, and those are not done yet.
-        let moved = logs.iter().any(|log| log.moved);
-        if !moved {
-            return (result, false);
+        if !logs.iter().any(|log| log.moved) {
+            return result;
         }
         if let Some(text) = &rule.scripts.after {
             self.report.tell("running postrotate script");
@@ -1363,7 +1360,7 @@ impl Runner<'_> {
             };
             if !self.script(rule, text, args) {
                 let message = of("postrotate", logs);
-                return (self.report.fail(&message), moved);
+                return self.report.fail(&message);
             }
         }
         for log in logs.iter().filter(|log| log.moved) {
@@ -1371,7 +1368,7 @@ impl Runner<'_> {
                 result = Err(Failed);
             }
         }
-        (result, moved)
+        result
     }
     fn set(&mut self, set: &Set, state: &mut State) -> Step {
         let rule = &set.rule;
@@ -1409,15 +1406,13 @@ impl Runner<'_> {
             }
         }
         let size = if rule.shared { due.len() } else { 1 };
-        let mut moved = false;
         for logs in due.chunks_mut(size) {
-            let (step, any) = self.batch(set, logs, state);
-            moved |= any;
-            if step.is_err() {
+            if self.batch(set, logs, state).is_err() {
                 result = Err(Failed);
             }
         }
-        if let Some(text) = rule.scripts.last.as_ref().filter(|_| moved) {
+        // Also when no log moved: it may start again what the first one stopped.
+        if let Some(text) = &rule.scripts.last {
             self.report.tell("running last action script");
             if !self.script(rule, text, &[&set.pattern]) {
                 return self
@@ -1754,6 +1749,18 @@ mod tests {
             .map(|tail| fs::read_to_string(root.join(format!("state.damaged{tail}"))).unwrap());
         fs::remove_dir_all(root).unwrap();
         assert_eq!(kept, ["one", "two", "three"]);
+    }
+
+    #[test]
+    fn a_log_that_cannot_be_read_is_noted() {
+        let root = folder("noted");
+        let (config, state) = (root.join("config"), root.join("state"));
+        let log = root.join("nosuch");
+        fs::write(&config, format!("\"{}\" {{\n}}\n", log.display())).unwrap();
+        assert_eq!(options(&state).execute(&[config.as_os_str()]), 1);
+        let text = fs::read_to_string(&state).unwrap();
+        fs::remove_dir_all(root).unwrap();
+        assert!(text.contains(&format!("\"{}\" ", log.display())), "{text}");
     }
 
     #[test]

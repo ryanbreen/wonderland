@@ -4,7 +4,7 @@
 
 Rotate, compress, and mail logs.
 
-Compared with **logrotate 3.22.0**, the version in Debian 13, in 12 of its [17 test cases](../../userland/logrotate/suite).
+Compared with **logrotate 3.22.0**, the version in Debian 13, in 12 of its [18 test cases](../../userland/logrotate/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -124,7 +124,7 @@ Most of these directives have an opposite that starts with no, such as nocreate 
 
 `prerotate, postrotate, firstaction, lastaction,` and `preremove` start a script, which ends at a line that starts with endscript. After that word, the same line can have another directive or the brace that ends the block. `/bin/sh` runs it with the caller's rights.
 
-prerotate and postrotate run for each log, with its name as `$1`. For postrotate, `$2` is the name of the archive. With sharedscripts, they run once for the block, and `$1` is the text before the brace. firstaction and lastaction run once, before and after everything else, if a log is rotated. preremove runs before an archive is removed, with its name as `$1`.
+prerotate and postrotate run for each log, with its name as `$1`. For postrotate, `$2` is the name of the archive. With sharedscripts, they run once for the block, and `$1` is the text before the brace. firstaction and lastaction run once, before and after everything else, if a log is due. lastaction also runs when none of them could be moved. preremove runs before an archive is removed, with its name as `$1`.
 
 A prerotate or firstaction script that fails keeps the logs as they are. An archive whose preremove script fails is kept, like one that cannot be mailed. With sharedscripts, one log that fails a check stops the block before any log is moved. One that fails later is reported, and the scripts and the other steps still run for the logs that were moved.
 

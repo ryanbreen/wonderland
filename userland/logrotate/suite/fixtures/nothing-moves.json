@@ -1,0 +1,5 @@
+{"entries": [
+  {"kind": "directory", "path": "logs", "mode": "0700"},
+  {"kind": "file", "path": "logs/a", "text": "a\n", "mode": "0600"},
+  {"kind": "file", "path": "config", "text": "\"logs/a\" {\n rotate 2\n firstaction\n  echo first\n endscript\n prerotate\n  exit 1\n endscript\n postrotate\n  echo post\n endscript\n lastaction\n  echo last\n endscript\n}\n", "mode": "0600"}
+]}

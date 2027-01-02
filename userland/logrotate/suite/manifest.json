@@ -255,6 +255,7 @@
     },
     {"id": "a-file-with-a-mistake", "argv": ["-f", "-s", "/dev/null", "bad", "good"], "source": "gnu", "fixture": "mistake", "tree": ["logs/a", "logs/b", "logs/a.1", "logs/b.1"]},
     {"id": "tabooext-in-a-block", "argv": ["-f", "-s", "/dev/null", "taboo"], "source": "gnu", "fixture": "mistake", "tree": ["logs/b", "logs/b.1"]},
-    {"id": "state-of-the-future", "argv": ["-s", "state", "config"], "source": "gnu", "fixture": "ahead", "tree": ["a.log", "a.log.1", "b.log", "b.log.1"]}
+    {"id": "state-of-the-future", "argv": ["-s", "state", "config"], "source": "gnu", "fixture": "ahead", "tree": ["a.log", "a.log.1", "b.log", "b.log.1"]},
+    {"id": "last-action-when-nothing-moves", "argv": ["-f", "-s", "/dev/null", "config"], "source": "gnu", "fixture": "nothing-moves", "tree": ["logs/a", "logs/a.1"]}
   ]
 }
