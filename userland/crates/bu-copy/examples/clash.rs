@@ -541,8 +541,12 @@ fn main() {
                 lab.fresh(&source, &dest);
                 let other = lab.run(Path::new(others), &order, None);
                 // APFS takes the two forms of an accent for one name also where it goes by case.
-                let refused = cfg!(target_os = "macos") && said.contains("just-created");
-                if !refused && ((status, &said) != (other.0, &other.1) || after != lab.all()) {
+                let accents = |tree: &Tree| {
+                    tree.iter()
+                        .any(|(path, _)| path.to_string_lossy().contains('\u{301}'))
+                };
+                let one = cfg!(target_os = "macos") && (accents(&source) || accents(&dest));
+                if !one && ((status, &said) != (other.0, &other.1) || after != lab.all()) {
                     result = Err(format!("another result: {} {}", other.0, other.1));
                 }
             }
