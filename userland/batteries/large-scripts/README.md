@@ -14,6 +14,8 @@ result is not the same. Scripts of projects with a license that asks more than a
 
 The forty are not a sample: they are those that exercise the most, and seven of them showed a fault that is now
 fixed. `results.tsv` has their first run here, with the repaired programs, and the last one since.
+All forty do the same with our programs on Debian, and 39 on Breenix. There, the fortieth, pure-bash-bible, opens a pipe
+that has only an end for reading to read and to write, which Breenix refuses.
 
 ## How a script runs
 
