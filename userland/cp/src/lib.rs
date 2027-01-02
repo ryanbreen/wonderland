@@ -915,12 +915,14 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             }
             Ok(_) => (),
             Err(e) => {
-                let reason = bu_diag::reason(ownership(&e).unwrap_or(&e));
+                let whole = bu_copy::message(&e);
+                let reason = || bu_diag::reason(ownership(&e).unwrap_or(&e));
+                let reason = whole.cloned().unwrap_or_else(reason);
                 let msg = match () {
                     _ if NAMES_OWNERSHIP && ownership(&e).is_some() => {
                         text!("%s: %s", tr!("cannot change ownership of %s", engine.shown(&dst)), reason)
                     }
-                    _ if bu_copy::message(&e).is_some() => reason,
+                    _ if whole.is_some() => reason,
                     _ if e.kind() == io::ErrorKind::IsADirectory
                         && e.get_ref().is_none()
                         && src.is_dir() =>

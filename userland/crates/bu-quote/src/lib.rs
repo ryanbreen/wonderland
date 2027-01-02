@@ -53,18 +53,13 @@ impl Style {
         }
     }
     pub fn quote(self, text: &str) -> String {
-        String::from_utf8(self.as_text(text.as_bytes())).expect("quoting preserves UTF-8")
+        String::from_utf8(self.quote_bytes(text.as_bytes())).expect("quoting preserves UTF-8")
     }
 
     pub fn quote_bytes(self, text: &[u8]) -> Vec<u8> {
         self.write(text, Charset::of_locale(), plain_marks(), false)
     }
 
-    /// The same where only UTF-8 will do. The marks of a language in another character set stay out.
-    fn as_text(self, text: &[u8]) -> Vec<u8> {
-        let own = own_marks().is_some_and(|(open, close)| open.text().and(close.text()).is_none());
-        self.write_with(text, Charset::of_locale(), plain_marks(), false, !own)
-    }
 
     /// Quote the name of a directory that ls puts before a colon, so that no
     /// colon of the name is taken for that one.
@@ -78,16 +73,7 @@ impl Style {
     }
 
     fn write(self, text: &[u8], charset: Charset, plain: bool, heading: bool) -> Vec<u8> {
-        self.write_with(text, charset, plain, heading, true)
-    }
-
-    /// `own` says whether the marks can be those of the user's language.
-    fn write_with(self, text: &[u8], charset: Charset, plain: bool, heading: bool, own: bool) -> Vec<u8> {
         let colon = heading && text.contains(&b':');
-        let own = (own && matches!(self, Self::Locale | Self::CLocale)).then(own_marks).flatten();
-        if let Some((open, close)) = own {
-            return [&open[..], &self.inside(text, charset, close, heading), close].concat();
-        }
         let (open, close) = match self {
             Self::Literal => return text.to_vec(),
             Self::Shell | Self::ShellEscape => return shell(text, self, colon, false, charset),
@@ -331,8 +317,8 @@ fn the_c_locale_quotes_each_byte_of_an_accent() {
     }
 }
 
-/// The quotation marks of the user's language. The originals' catalogs have them as translations of
-/// these two.
+/// The quotation marks of messages in the user's language. The names in a listing have no others than in
+/// English, as those of the originals.
 fn own_marks() -> Option<&'static (Message, Message)> {
     static MARKS: OnceLock<Option<(Message, Message)>> = OnceLock::new();
     let read = || Some((bu_messages::known("`")?, bu_messages::known("'")?));
@@ -402,6 +388,6 @@ fn message_quotes() -> (Message, Message) {
 
 /// The same as text, for a program that does not speak the user's language.
 pub fn locale(value: impl AsRef<OsStr>) -> String {
-    String::from_utf8(Style::Locale.as_text(value.as_ref().as_bytes()))
+    String::from_utf8(Style::Locale.quote_bytes(value.as_ref().as_bytes()))
         .expect("locale quoting escapes malformed bytes")
 }

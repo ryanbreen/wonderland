@@ -324,7 +324,7 @@ pub fn system_or_known(words: &str) -> Message {
 }
 
 /// The message that an error was made of, as by `io::Error::other(tr!(..))`.
-pub fn carried(error: &io::Error) -> Option<&Message> {
+fn carried(error: &io::Error) -> Option<&Message> {
     Some(&error.get_ref()?.downcast_ref::<message::Said>()?.0)
 }
 

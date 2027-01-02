@@ -590,8 +590,7 @@ impl Engine {
                 tr!("cannot change permissions of %s", self.shown(to.path))
             }
             _ => {
-                let name = bu_quote::locale(&*self.name(to.path));
-                tr!("preserving permissions for %s", name)
+                tr!("preserving permissions for %s", bu_quote::marked(&*self.name(to.path)))
             }
         })
     }

@@ -1,11 +1,24 @@
 //! Errors that say what failed, such as "cannot open 'a' for reading: ...".
 use super::*;
 
-pub use bu_messages::carried as message;
+/// The text is the whole message, with the name of the file. That of `io::Error::other(tr!(..))` is only
+/// the reason.
+#[derive(Debug)]
+struct Said(Message);
+impl std::fmt::Display for Said {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.lossy())
+    }
+}
+impl std::error::Error for Said {}
 
-/// `text` is the whole message.
+/// The whole message of an error that has one. Its `Display` is only for programs that speak English.
+pub fn message(error: &io::Error) -> Option<&Message> {
+    Some(&error.get_ref()?.downcast_ref::<Said>()?.0)
+}
+
 pub(crate) fn said(kind: io::ErrorKind, text: Message) -> io::Error {
-    io::Error::new(kind, text)
+    io::Error::new(kind, Said(text))
 }
 
 /// Add what failed, unless the error says it already.
