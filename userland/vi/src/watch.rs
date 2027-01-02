@@ -332,6 +332,7 @@ impl Visual {
         );
         if ran {
             self.take_prompt();
+            self.type_waiting(out);
             self.watch_key(out);
         }
         ran
@@ -360,6 +361,8 @@ impl Visual {
             self.watch.safe = false;
             self.fire(event, out);
         }
+        // The keys of feedkeys() come right after the timer that called it.
+        self.type_waiting(out);
         self.watch_key(out);
         true
     }

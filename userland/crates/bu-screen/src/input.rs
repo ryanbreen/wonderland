@@ -98,7 +98,7 @@ impl Terminal {
         };
         let signals = screen::signal_mask()?;
         // FreeBSD signal(3) assigns 32 to SIGTHR. sigfillset includes it,
-        // but sigaction rejects a handler for it (foreground_restore).
+        // but sigaction rejects a handler for it (tests/foreground.rs).
         #[cfg(target_os = "freebsd")]
         let signals = signals & !sigmask(32);
         if OWNED.swap(true, Ordering::AcqRel) {

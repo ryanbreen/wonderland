@@ -44,6 +44,8 @@ pub(crate) struct Behind {
     pub cursor: Option<usize>,
     /// It is one of columns, which has no ends of lines.
     pub block: bool,
+    /// The last column of a block that shows also where no text is: the option virtualedit.
+    pub free: Option<usize>,
     pub special: Look,
     pub nothing: Look,
     pub concealed: Look,

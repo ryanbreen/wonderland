@@ -73,7 +73,7 @@ pub struct Context<'a> {
     pub cursor: Place,
     pub mark: &'a dyn Fn(u8) -> Option<Place>,
     pub area: Option<Area>,
-    pub tabstop: usize,
+    pub tabstop: crate::Stops,
     pub outer: Outer,
 }
 
@@ -221,7 +221,7 @@ pub struct Pattern {
     lines: bool,
     /// A pattern that matches wherever this one does, and perhaps elsewhere.
     quick: Option<Regex>,
-    tabstop: usize,
+    tabstop: crate::Stops,
     /// How many steps are left for what the screen shows, which must not keep the keys
     /// waiting.
     left: Cell<usize>,
@@ -338,7 +338,10 @@ fn keyword(c: char) -> bool {
     class(c) > 1
 }
 fn file_name(c: char) -> bool {
-    c.is_ascii_alphanumeric() || "/.-_+,#$%~=".contains(c) || c >= '\u{a0}'
+    match u8::try_from(c) {
+        Ok(b) if b.is_ascii() => crate::in_name(&b),
+        _ => c >= '\u{a0}',
+    }
 }
 fn printable(c: char) -> bool {
     !c.is_control()

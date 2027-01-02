@@ -54,7 +54,7 @@ Keep what BETWEEN SESSIONS describes in the file VIMINFO, and not in ~/.viminfo.
 Write no file until the option \fBwrite\fR is set, and with \-M change no text until \fBmodifiable\fR is set.
 .TP
 .B \-n
-Keep no copy of the edits for \-r, as with \fB:set noswapfile\fR.
+Keep no copy of the edits for \-r, as with \fB:set updatecount=0\fR.
 .TP
 .B \-N
 A line of the file of \-u that starts with \fB\e\fR continues the one before from the start, as in the other startup files.
@@ -275,7 +275,7 @@ Stop vi and return to the shell. The shell's \fBfg\fR continues it.
 After an operator or in a selection, \fBi\fR takes the inside of an object and \fBa\fR takes all of it, with
 the blanks or the quotes around it: \fBw\fR and \fBW\fR are words, \fBs\fR a sentence, \fBp\fR a paragraph, \fBb\fR or \fB(\fR, \fBB\fR
 or \fB{\fR, \fB[\fR, and \fB<\fR a pair of brackets, \fBt\fR a pair of XML tags, and \fB"\fR, \fB\(aq\fR, and \fB\(ga\fR a quoted
-string. \fBciw\fR changes a word, and \fBda(\fR deletes a pair of parentheses with its text.
+string. \fBciw\fR changes a word, and \fBda(\fR deletes a pair of parentheses with its text. In a selection an object adds the next one, or the one before when the cursor is at the start of the selection.
 .SS Selecting
 \fBv\fR selects characters, \fBV\fR lines, and Ctrl-V a block of columns. Motions extend the selection, \fBo\fR
 goes to its other end, and \fBgv\fR selects the same text again, or after \fBp\fR over a selection the text that
@@ -290,7 +290,7 @@ In Select mode the next character that you type takes the place of what is selec
 extend the selection if the option \fBkeymodel\fR (km) has \fBstartsel\fR, and those without it end it with \fBstopsel\fR. Ctrl-O runs one command with the selection.
 .TP
 .B gh, gH, g Ctrl-H
-Select a character, a line, or a block in this way.
+Select a character, a line, or a block in this way, or make the selection one of this kind.
 .TP
 .B Ctrl-G
 Change between the two ways to select.
@@ -383,8 +383,8 @@ The pairs hold where text is typed: in insert mode, for the character after \fBr
 .PP
 \fBlangmap\fR (lmap) is for the other way around: a keyboard that types other letters gives commands. It has pairs, as in \fBaA,bB\fR, or two lists with a semicolon between them, as in \fBab;AB\fR. With \fBlangremap\fR (lrm) it also changes what mappings type.
 .SS Indenting by the type of a file
-The option \fBindentexpr\fR (inde) names a type of files whose rules the lines get: css, dart, go, groovy, html, javascript, javascriptreact, json, jsonc, kotlin, less, lua, make, perl,
-php, python, rust, scala, scss, sh, svg, swift, typescript, typescriptreact, xml, yaml, zig, or zsh. A new line then gets its indent from what the lines above leave open,
+The option \fBindentexpr\fR (inde) names a type of files whose rules the lines get: awk, cmake, css, dart, go, groovy, html, javascript, javascriptreact, json, jsonc, kotlin, less, lua, make, nginx, perl,
+php, python, rust, scala, scss, sh, sql, svg, swift, terraform, typescript, typescriptreact, vim, xml, yaml, zig, or zsh. A new line then gets its indent from what the lines above leave open,
 and a line gets another one when its first word or bracket ends a block. Ctrl-F in insert mode and \fB=\fR do the same for lines that are there. :filet indent on sets it for these
 types, and cindent for others that are like C. Any other value is an expression of the script language, as in Vim, whose value is the indent of the line \fBv:lnum\fR, and \fB\-1\fR keeps the one that it has.
 \fBindentkeys\fR (indk) names the keys after which the expression is asked again, in the way of \fBcinkeys\fR.
@@ -550,10 +550,13 @@ The option \fBpreviewwindow\fR (pvw) marks this window, and with :setl another o
 .SH LISTS OF ERRORS
 A list has places in files, each with a line, a column, and a text, which come from the output of a compiler, from a search, or from a script.
 vi keeps the last ten lists for all windows, the quickfix lists, and ten more for each window, its location lists. The commands for these start with
-\fBl\fR where the others start with \fBc\fR: :lnext for :cnext, :lopen for :copen, and :lmake, :lgrep, and :lvimgrep.
+\fBl\fR where the others start with \fBc\fR: :lnext for :cnext, :lopen for :copen, and :lmake, :lgrep, and :lvimgrep. :ltag NAME makes one of all places of a tag.
 .TP
 .B :make [ARGS], :grep [ARGS]
 Run the program of the option \fBmakeprg\fR or \fBgrepprg\fR, read what it prints into a new list, and go to the first error. With \fB!\fR the cursor stays. :grepadd adds to the list.
+.TP
+.B :comp NAME
+Set makeprg and errorformat for a compiler: bash, cargo, gcc, go, javac, perl, python, rustc, shellcheck, or tsc. With cargo and go, \fB:make build\fR and \fB:make test\fR run their commands of that name. A file compiler/NAME.vim in a folder of runtimepath goes first. Without a name the command lists them all, and with \fB!\fR it is for every text.
 .TP
 .B :vimgrep /PATTERN/[g][j][f] FILE...
 Search files for a pattern of vi, without a program. With \fBg\fR all matches of a line count, with \fBj\fR the cursor stays, and with \fBf\fR the letters of the pattern only have to come
@@ -563,7 +566,7 @@ in that order. A number in front is how many matches are enough. :vimgrepadd add
 Read a list from a file, which is that of the option \fBerrorfile\fR without a name, from a buffer or some of its lines, or from a text or a list of lines. :cgetfile, :cgetbuffer, and :cgetexpr leave the cursor where it
 is, and :caddfile, :caddbuffer, and :caddexpr add to the list.
 .TP
-.B :cc [N], :cn, :cp, :cfir, :cla, :cnf, :cpf
+.B :cc [N], :cn, :cp, :cfir, :cla, :cnf, :cpf, :cNf
 Go to an error by its number, to the next one, the one before, the first, or the last one, and to the first one of the next file or the last one of the file before. A number in front or behind says how many to pass.
 :cbelow, :cabove, :cafter, and :cbefore go to those that are next to the cursor.
 .TP
@@ -580,7 +583,7 @@ Go back to an older list or on to a newer one, and show all of them.
 .B :cdo COMMAND, :cfdo COMMAND
 Run a command at each error, or once in each file that has one: \fB:cdo s/old/new/ | update\fR.
 .PP
-The option \fBerrorformat\fR says how a line of output looks, in patterns with a comma between them, where \fB%f\fR is the name of the file, \fB%l\fR the line, \fB%c\fR the column, and \fB%m\fR the text. The value from the start knows gcc, make, and
+The option \fBerrorformat\fR says how a line of output looks, in patterns with a comma between them, where \fB%f\fR is the name of the file, \fB%l\fR the line, \fB%c\fR the column, and \fB%m\fR the text. The value from the start knows gcc, make with the folders that it enters and leaves, and
 others that write FILE:LINE:COLUMN: TEXT. All items of Vim are known: %b, %o, %e, %k, %n, %t, %r, %p, %v, %s, %#, and %*, with the prefixes for messages of several lines, for names of files that hold for later lines, and for folders, %D and %X.
 \fBgrepformat\fR is the same for :grep. \fBswitchbuf\fR says which window shows the error.
 .PP
@@ -599,7 +602,7 @@ Get the change at the cursor from the other text, or put it there. With more tha
 .B :difft
 Compare the text of this window with the others of this page that are compared. \fB:windo diffthis\fR does it for all.
 .TP
-.B :vert diffs FILE
+.B :diffs FILE, :vert diffs FILE
 Open a file in a new window and compare it with this one. Without \fB:vert\fR the new window is above, unless \fBdiffopt\fR has \fBvertical\fR.
 .TP
 .B :diffp FILE
@@ -622,7 +625,7 @@ do. \fBalgorithm:NAME\fR is \fBmyers\fR, \fBminimal\fR, \fBpatience\fR, or \fBhi
 \fBlinematch:N\fR puts lines beside those that are most like them in changes of up to N lines.
 \fBdiffexpr\fR (dex) is an expression that finds the changes: it compares the files v:fname_in and v:fname_new, and writes a listing of diff to v:fname_out.
 .PP
-In a script, \fB&diff\fR says whether the text is compared, also in a vimrc for \fBvi \-d\fR. The event DiffUpdated comes when the changes are known. An alias, \fBalias vimdiff=\(aqvi \-d\(aq\fR, gives the command its usual name.
+In a script, \fB&diff\fR says whether the text is compared, also in a vimrc for \fBvi \-d\fR. The event DiffUpdated comes when the changes are known. \fBvimdiff\fR is the same as \fBvi \-d\fR.
 .SH SPELLING
 \fB:set spell\fR marks the words that no list has, those that need a capital at the start of a sentence, rare words, and words of another region, each with a color of its own.
 In a text with colors of its type, only comments and strings are looked at, and in prose all of it. The word that is being typed gets no mark.
@@ -825,7 +828,7 @@ Add a file to the list, take a buffer off it, forget its text but keep it listed
 changes. They take numbers, names, and a range.
 .TP
 .B :sp, :vs, :new, :vne, :sv, :sb
-Divide the window, one above the other or side by side, and open the file that is named, with :sv read-only.
+Divide the window, one above the other or side by side, and open the file that is named, with :sv read-only. :vie FILE opens it read-only in this window.
 :new and :vne start an empty text, and :sb shows a buffer. A count is the size. :vert, :abo, :bel, :to, and :bo in
 front say where the new window goes.
 .TP
@@ -1036,8 +1039,8 @@ with it, and with indent those of indentation. With plugin and indent the files 
 .B :fini, :ru FILE
 Read no more of this file, and read a file below the folders of \fBruntimepath\fR, with ! each one of that name. The files that come with Vim are not here, and :ru for one of them does nothing.
 .TP
-.B :com[piler] NAME, :colo NAME
-Read the file compiler/NAME.vim or colors/NAME.vim of these folders.
+.B :colo NAME
+Read the file colors/NAME.vim of these folders, or take one of vi's own. :scripte NAME says which encoding a script is in.
 .PP
 These events have commands of their own to run:
 .IP \(bu 2
@@ -1086,9 +1089,9 @@ endfunction
 nnoremap <silent> gs :set operatorfunc=SortText<CR>g@
 .EE
 .SS Colors
-Code of about 30 kinds is colored by what its words are, and so are messages, matches, and the other parts of the screen. The type of the file decides
+Code of about 35 kinds is colored by what its words are, and so are messages, matches, and the other parts of the screen. The type of the file decides
 how, and without a startup file, or after :syntax on in one, the colors are on. The languages are those of shells, Python, C, C++, JSON, YAML, JavaScript, TypeScript, HTML, CSS, Markdown,
-make, Rust, Go, Java, SQL, diffs, commit messages of Git, INI and other files of settings, TOML, Dockerfiles, Vim scripts, Perl, Ruby, and PHP. HTML has CSS and JavaScript in it, and PHP has HTML.
+make, CMake, Rust, Go, Java, SQL, Lua, awk, diffs, commit messages of Git, INI and other files of settings, those of systemd and nginx, Terraform, TOML, Dockerfiles, Vim scripts, Perl, Ruby, PHP, and the windows of :copen and :lopen. HTML has CSS and JavaScript in it, and PHP has HTML.
 .TP
 .B :sy on, :sy enable, :sy off
 Color the text by its type, or no longer. on gives the groups below the looks of the color scheme again, and enable leaves those that you gave them. :set syntax=TYPE colors one text as if it had another type, and
@@ -1225,7 +1228,9 @@ Short names are in parentheses.
 .SS Indentation
 \fBautoindent\fR (ai), \fBcopyindent\fR (ci), \fBpreserveindent\fR (pi), \fBcindent\fR (cin), \fBcinkeys\fR (cink), \fBcinoptions\fR (cino), \fBcinscopedecls\fR (cinsd), \fBcinwords\fR (cinw),
 \fBequalprg\fR (ep), \fBexpandtab\fR (et), \fBindentexpr\fR (inde), \fBlisp\fR, \fBlispoptions\fR (lop), \fBlispwords\fR (lw), \fBshiftround\fR (sr), \fBshiftwidth\fR (sw), \fBsmartindent\fR (si), \fBsmarttab\fR (sta),
-\fBsofttabstop\fR (sts), and \fBtabstop\fR (ts)
+\fBsofttabstop\fR (sts), \fBtabstop\fR (ts), \fBvarsofttabstop\fR (vsts), and \fBvartabstop\fR (vts)
+.IP \(bu 2
+\fBvartabstop\fR has the widths of the columns that tabs go to, one after the other, as in \fB:set vts=4,20,8\fR, and the last one goes on to the end of the line. \fBvarsofttabstop\fR does so for the Tab key and Backspace. They come before tabstop and softtabstop, and :ret takes such a list too.
 .SS Searching
 \fBgdefault\fR (gd), \fBhlsearch\fR (hls), \fBignorecase\fR (ic), \fBincsearch\fR (is), \fBmagic\fR, \fBsmartcase\fR (scs), and \fBwrapscan\fR (ws)
 .SS Screen
@@ -1289,7 +1294,9 @@ The other letters of Vim change nothing.
 \fBwhichwrap\fR (ww) names the keys that go on to the next line or the one before: \fBb\fR and \fBs\fR for Backspace and
 the space bar, \fBh\fR, \fBl\fR, \fB<\fR, and \fB>\fR for the arrows, \fB~\fR, and \fB[\fR and \fB]\fR for the arrows while text is inserted.
 .IP \(bu 2
-\fBvirtualedit=onemore\fR (ve) lets the cursor go to the place after the last character of a line.
+\fBvirtualedit\fR (ve) is a list. With \fBonemore\fR the cursor can go to the place after the last character of a line. With
+\fBblock\fR the corners of a selection of a block can be after the end of a line and inside a tab. Each line of its copy is as
+wide as the block then, and \fBc\fR, \fBr\fR, and \fBA\fR put blanks into a line that ends before the block.
 .IP \(bu 2
 \fBtildeop\fR (top) makes \fB~\fR wait for a motion, as \fBg~\fR does.
 .SS Saving
@@ -1397,6 +1404,7 @@ A file with an end of \fBsuffixes\fR (su) comes last.
 \fBsections\fR (sect), \fBtextwidth\fR (tw), and \fBwrapmargin\fR (wm)
 .IP \(bu 2
 \fBiskeyword\fR (isk) has the characters of a word besides letters, as in \fB@,48\-57,_,\-\fR. \fBw\fR, \fB*\fR, \fB\e<\fR, Ctrl-N, and abbreviations follow it.
+\fBisfname\fR (isf) has those of the name of a file in the same way, for gf, <cfile>, and \fB\ef\fR in a pattern.
 .IP \(bu 2
 \fBformatexpr\fR is an expression that \fBgq\fR runs in the place of filling, for \fBv:count\fR lines from \fBv:lnum\fR on, and \fBincludeexpr\fR (inex) one that makes another name of \fBv:fname\fR when \fBgf\fR finds no file.
 .IP \(bu 2
@@ -1404,7 +1412,10 @@ A file with an end of \fBsuffixes\fR (su) comes last.
 .IP \(bu 2
 \fBformatoptions\fR (fo) has letters for what happens to lines as they are typed and filled: \fBt\fR and \fBc\fR fill text and comments at textwidth, \fBr\fR and \fBo\fR
 go on with a comment after Enter and after \fBo\fR, \fB/\fR does so with // only where it starts the line, \fBq\fR lets gq fill comments, \fBn\fR keeps the indent of a numbered list, \fB2\fR takes the indent of the second
-line of a paragraph, \fBl\fR leaves lines alone that were long already, \fB1\fR breaks before a word of one letter, and \fBj\fR takes the marks of a comment away as lines are joined.
+line of a paragraph, \fBl\fR leaves lines alone that were long already, \fB1\fR breaks before a word of one letter, and \fBj\fR takes the marks of a comment away as lines are joined. With \fBw\fR a blank at
+the end of a line says that the paragraph goes on in the next one, \fBp\fR keeps a line whole at one space after a period, \fBv\fR breaks
+only at blanks that this insertion typed, \fBM\fR joins lines without a space next to a character after the first 256, and \fBB\fR
+without one between two of them.
 .SS Undoing
 .IP \(bu 2
 \fBundolevels\fR (ul) is how many changes can be undone. With 0 a second \fBu\fR takes the first one back, and with \fB\-1\fR nothing can be
@@ -1452,7 +1463,7 @@ Checking the spelling
 mkspellmem.
 .TP
 Editing text
-delcombine, formatlistpat, insertmode, isfname, isident, jumpoptions, quoteescape, varsofttabstop, vartabstop.
+delcombine, formatlistpat, insertmode, isident, jumpoptions, quoteescape.
 .TP
 The screen
 aleph, highlight, isprint, messagesopt, redrawtime, showcmdloc, smoothscroll, titlelen, titleold, wincolor.
@@ -1488,7 +1499,7 @@ antialias, ballooneval, browsedir, clipboard, guifont, guifontset, guifontwide, 
 .PP
 These options have one value here, and another one is taken and changes nothing: \fBbackspace\fR (indent,eol,start), \fBcpoptions\fR (aABceFs), \fBsplitkeep\fR (cursor), \fBambiwidth\fR (single), \fBtermencoding\fR (utf-8), \fBregexpengine\fR (0), \fBwildoptions\fR (empty), \fBwinminheight\fR and \fBwinminwidth\fR (1), \fBemoji\fR, \fBesckeys\fR, \fBtagbsearch\fR, \fBtagrelative\fR, and \fBtagstack\fR (on), and \fBfileignorecase\fR (off). \fB:set OPTION?\fR shows it. Only \fBnocompatible\fR and \fBencoding=utf-8\fR say so when they get another value.
 .PP
-In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: \fBblock\fR, \fBinsert\fR, and \fBall\fR of \fBvirtualedit\fR, \fBfuzzy\fR, \fBnosort\fR, and \fBpreinsert\fR of \fBcompleteopt\fR, \fBuhex\fR of \fBdisplay\fR, \fBlist\fR of \fBbreakindentopt\fR, \fBscreenline\fR of \fBcursorlineopt\fR, \fBnumber\fR of \fBsigncolumn\fR, \fBdiff\fR of \fBfoldmethod\fR, \fBstl\fR, \fBstlnc\fR, and \fBdiff\fR of \fBfillchars\fR, \fBconceal\fR of \fBlistchars\fR, a folder with \fB;\fR of \fBpath\fR, \fBlastused\fR of \fBwildmode\fR, the letters a, b, m, p, v, w, B, M, and ] of \fBformatoptions\fR, and the single bells of \fBbelloff\fR, which can be empty or \fBall\fR.
+In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: \fBinsert\fR and \fBall\fR of \fBvirtualedit\fR, \fBfuzzy\fR, \fBnosort\fR, and \fBpreinsert\fR of \fBcompleteopt\fR, \fBuhex\fR of \fBdisplay\fR, \fBlist\fR of \fBbreakindentopt\fR, \fBscreenline\fR of \fBcursorlineopt\fR, \fBnumber\fR of \fBsigncolumn\fR, \fBstl\fR and \fBstlnc\fR of \fBfillchars\fR, \fBconceal\fR of \fBlistchars\fR, a folder with \fB;\fR of \fBpath\fR, \fBlastused\fR of \fBwildmode\fR, the letters a, b, m, and ] of \fBformatoptions\fR, and the single bells of \fBbelloff\fR, which can be empty or \fBall\fR.
 .PP
 \fBlazyredraw\fR and \fBttyfast\fR can have any value, and it changes nothing that you see. \fBsecure\fR changes nothing either, because an \fB.exrc\fR of another user is never read. \fBnrformats\fR takes only the kinds above.
 .SH STATUS LINE
@@ -1541,7 +1552,7 @@ Your settings, one command on a line. The first that there is of these is read: 
 variable VIMINIT, the first two files, the third one, where the variable XDG_CONFIG_HOME can name another
 folder than ~/.config, the commands in the variable EXINIT, and ~/.exrc. Without any of them, vi has the
 settings of Debian's: incsearch, showcmd, wildmenu, scrolloff=5, history=200, nrformats=bin,hex, Q for gq, and
-a Ctrl-U that is a step of undo by itself.
+a Ctrl-U that is a step of undo by itself. The variable \fB$MYVIMRC\fR has the name of the file, as in \fB:e $MYVIMRC\fR, and \fB$MYVIMDIR\fR its folder ~/.vim or ~/.config/vim.
 .TP
 .B .exrc
 With the option exrc, the one of the current directory runs too.
@@ -1601,7 +1612,7 @@ mappings of windows and files, \fBoptions\fR all of them, \fBskiprtp\fR that but
 With Session.vim, a file Sessionx.vim is read after it. The variable v:this_session has the name of the session, g:SessionLoad is there while it is read, and then the event SessionLoadPost comes.
 .TP
 .B :mkvie [N], :lo [N]
-Write a view of the file in this window, and bring it back: its folds, options, mappings, and the place in it. Up to ten views have a number.
+Write a view of the file in this window, and bring it back: its folds, options, mappings, and the place in it. Up to nine views have a number.
 They are in the folder of the option \fBviewdir\fR (vdir), and \fBviewoptions\fR (vop) has the words for what is in one: cursor, curdir, folds, and options. These two lines in a startup file do it for all C files:
 .RS
 .nf
@@ -1645,7 +1656,7 @@ endif
 .EE
 .SH LIMITS
 .IP \(bu 2
-In COMPARING TEXTS, the changes of three or more texts can be split at other lines than in Vim where they touch each other, and \fBlinematch\fR chooses another pair in a few cases where two fit equally well. The cursor of the other window can be some lines away from where Vim has it after a jump.
+In COMPARING TEXTS, the changes of three or more texts can be split at other lines than in Vim where they touch each other, and \fBlinematch\fR chooses another pair in a few cases where two fit equally well. After changes of the texts, a fold can be open where it is closed in Vim, and the other way around.
 .IP \(bu 2
 What is missing of the script language is in the LIMITS of vimscript(5), among it other languages.
 .IP \(bu 2
@@ -1662,12 +1673,12 @@ In an error that nobody catches, the number in <SNR>12_Name can be another one t
 About 200 types of files are known, and Vim knows more. A type sets only the options that are named above, and has no keys or commands of its own but those of your ftplugin files.
 .IP \(bu 2
 Vim colors some hundred more kinds of files, among them
-configurations of nginx, systemd, and Git, XML, Lua, and assembler. The schemes of Vim that are not named above are missing. Of its groups, those of single languages, such as cComment and pythonString, are not here, so that a look for one of them
+XML and assembler. The schemes of Vim that are not named above are missing. Of its groups, those of single languages, such as cComment and pythonString, are not here, so that a look for one of them
 shows nowhere, and :syntax lists only your own rules. A rule that names such a group in \fBcontainedin\fR is taken into what vi has for it: a comment, a string, or the like. :ownsyntax is missing. :hi takes ctermul and ctermfont without an effect. Markdown shows the code in a block without the colors of its language, also with g:markdown_fenced_languages. An empty :set syntax= gives the colors of the type and not none.
 .IP \(bu 2
 On code as it is written, of 100 letters 98 to 100 have the color that they have in Vim. These differ. In shell scripts: options such as \-n and variables in some commands that are in others, signs in (( )), the word after = in test,
 patterns after == in [[ ]], and the names after alias. In CSS: all after transition, functions of grid, and commas and points in the numbers of a color. In SQL: the names of rights after GRANT. In TypeScript: names after a
-colon that stand for values of an object. In a makefile: variables in the later lines of a recipe. In Perl: code in the text after <<. In PHP: names of classes with \e in front. In Markdown: links to a name, and signs such as * between blanks. In Rust,
+colon that stand for values of an object. In a makefile: variables in the later lines of a recipe. In Lua: an end or a bracket too many, which Vim marks as an error. In awk: a / after a name that divides it. In the configuration of nginx: words in a value that are names of directives too. In Perl: code in the text after <<. In PHP: names of classes with \e in front. In Markdown: links to a name, and signs such as * between blanks. In Rust,
 C++, YAML, TOML, Ruby, and a Dockerfile it is single words. A word that is not complete yet, or a text whose end is missing, can look different while it is typed.
 .IP \(bu 2
 No line has colors after its first 10,000 bytes, also with a synmaxcol of 0, and nothing after them starts or ends a comment or a text for the lines below. A word that ends a text in a later line, as after << in a shell script, counts only if it has no more than 255 bytes. Code that is more than 100 deep in other code has no colors, and neither has the rest of its line. A modeline can make synmaxcol smaller,
@@ -1675,11 +1686,15 @@ and not larger, which vi leaves out without a word, because a file could make th
 .IP \(bu 2
 Of other lists than :hi, only titles and texts of the file have colors, and the names of keys such as ^[ in them do not.
 .IP \(bu 2
-The rules of indentexpr are vi's own. For what is common they give the indents of Vim, and they can give others for chains of calls, lists in YAML, pipes in a shell script, and cells of tables. In a makefile, = leaves every line as it is. Below a rule, a typed line with one target before the colon loses the tab, as in test:, and so does one that only make knows, such as X = 1, X := 1, ifeq, and include.
+The rules of indentexpr are vi's own. For what is common they give the indents of Vim, and they can give others for chains of calls, lists in YAML, pipes in a shell script, and cells of tables. In SQL, CMake, awk, and Terraform, what is in a block goes deeper than its first line however deep that is. In a makefile, = leaves every line as it is. Below a rule, a typed line with one target before the colon loses the tab, as in test:, and so does one that only make knows, such as X = 1, X := 1, ifeq, and include.
 Vim leaves most of them the tab, and make takes them for commands of the rule above then. What can be a command of a shell keeps its tab: curl http://x, X=1, X+=1, several targets before a colon, and an else or endif without an ifeq above. Ctrl-D takes the tab away.
-\fB=\fR leaves each line of YAML and Python in the block that it is in, and the texts after << in a shell script as they are, where Vim can change what the file says. An entry at the top level of a YAML file
+\fB=\fR leaves each line of YAML and Python in the block that it is in, where Vim can change what the file says. An entry at the top level of a YAML file
 that would say something else with new indents, or that vi cannot read for certain, keeps those that it has. In Java,
 a line that starts with throws, extends, or implements can too. A type that is not named under indentexpr, and is not like C, keeps the indent of the line above, also where Vim has rules for it.
+.IP \(bu 2
+In all languages with rules of indentexpr, and in C++, Java, C#, Lisp, and TOML, a line that starts within a string, a text that ends with a word, as after << or python3 <<, or a comment in brackets such as /* or #[==[ keeps its blanks byte for byte, and so does the line that ends it where blanks in front count.
+Vim moves most of them, which changes what the text says. The code of a function between two $$ in SQL is such a text too. In a comment of /* */, a line that starts with a * goes along with the first line. In C, C++, Java, and C#, all lines of such a comment move as in Vim. In C, a string that goes on after a \e at the end of its line moves as in Vim. A text has to end: where no end is found up to the end of the file, what looked like its start is taken for code, and the lines after it get their indents. While you type, a text that began in the last 50 lines needs no end yet. In SQL, a backslash in a string is a character or takes the next one, by what gives a statement whose strings end, and a comment can have others in it.
+A line of more than 10,000 bytes keeps its indent too.
 .IP \(bu 2
 Ctrl-W T, q:, and :sball run fewer or other events than in Vim.
 .IP \(bu 2
@@ -1799,8 +1814,7 @@ the command wrote.
 .PP
 In a few places vi does what the text shows and Vim does not:
 .IP \(bu 2
-A text object that extends a selection, or that starts in the blanks between words, can take a
-different amount of text.
+A text object that extends a selection can take a different amount of text at the start and the end of the file, and with a count at empty lines.
 .IP \(bu 2
 A case operator changes nothing when its motion goes nowhere. Vim changes a character.
 .IP \(bu 2

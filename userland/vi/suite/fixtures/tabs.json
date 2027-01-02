@@ -1,0 +1,80 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "stops"
+    },
+    {
+      "kind": "file",
+      "path": "stops/a",
+      "text": "\tx\ty\tz\n"
+    },
+    {
+      "kind": "file",
+      "path": "stops/after.vim",
+      "text": "func! T(what)\n  call Note(a:what, &vts, &vsts, &ts, &sts, map(range(1, strlen(getline('.')) + 1), 'virtcol([\".\", v:val])'), getline('.'))\nendfunc\nsetl vts=4,8,2 | call T('vts')\ncall append(1, \"a\\tb\\tc\\td\\te\") | 2 | call T('two')\nexe \"norm! o1\\t2\\t3\\<Esc>\" | call T('typed')\nsetl et | exe \"norm! o1\\t2\\t3\\<Esc>\" | call T('et')\nretab | call T('retab')\nsetl noet | 1 | call Try('retab! 4') | call T('retab 4') | call Note(&ts, &vts)\nsetl vts=4,8,2 | call Try('retab! 3,5') | call T('retab 3,5') | call Note(&ts, &vts)\nsetl vsts=3,5 | exe \"norm! o1\\t2\\t3\\<Esc>\" | call T('vsts') | exe \"norm! A\\<BS>\\<BS>\\<Esc>\" | call T('bs')\nsetl sw=0 | call Note(shiftwidth(), shiftwidth(1), shiftwidth(5), shiftwidth(9)) | norm! >>\ncall T('shift') | exe \"norm! >>>>\" | call T('shifts')\nsetl sw=2 | norm! <<\ncall T('back')\nfor v in ['4,', ',4', '0', '4,0', '4,x', 'x', '-1', '4,,4', '', '8', '10000'] | call Try('setl vts=' . v) | call Note(v, &vts) | endfor\nfor v in ['4,', ',4', '0', 'x', ''] | call Try('setl vsts=' . v) | call Note(v, &vsts) | endfor\ncall Note(strdisplaywidth(\"\\t\"), strdisplaywidth(\"\\t\\t\", 3), strdisplaywidth(\"\\t\", 5))\nsetl vts=2,6 | call Note(strdisplaywidth(\"\\t\"), strdisplaywidth(\"\\t\\t\", 1), strdisplaywidth(\"\\t\", 5))\nsetg vts=5 | new | call Note(&vts, &g:vts, &l:vts)\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "shifts"
+    },
+    {
+      "kind": "file",
+      "path": "shifts/a",
+      "text": "\tx\ty\tz\n"
+    },
+    {
+      "kind": "file",
+      "path": "shifts/after.vim",
+      "text": "func! T(what)\n  let w = map(range(1, strlen(getline('.'))), 'virtcol([line(\".\"), v:val])')\n  call Note(a:what, &vts, &vsts, &ts, &sts, w, getline('.'))\nendfunc\nfunc! Typed(how, keys)\n  exe a:how | call setline('$', '') | exe 'norm! G' | exe \"norm! A\" . a:keys . \"\\<Esc>\" | call T(a:how . ' ' . a:keys)\nendfunc\nsetl sw=0 vts=3,5,4\nfor c in range(0, 14) | call Note(c, shiftwidth(c)) | endfor\ncall append('$', ['one'])\nnorm! G\nfor i in range(5) | norm! >>\ncall T('right') | endfor\nfor i in range(5) | norm! <<\ncall T('left') | endfor\nsetl et\nfor i in range(3) | norm! >>\ncall T('right et') | endfor\nexe \"norm! I  \\<Esc><<\" | call T('uneven left')\nexe \"norm! I  \\<Esc>>>\" | call T('uneven right')\nsetl shiftround | norm! I\nnorm! >>\ncall T('round right') | norm! I\nnorm! <<\ncall T('round left')\nsetl noshiftround noet\ncall append('$', '')\nfor o in ['setl vts=4,8 vsts= sts=0 noet sta&', 'setl vsts=2,4', 'setl vsts=2,4 et', 'setl vsts= sts=3 noet', 'setl vsts=5 sts=3', 'setl vts= vsts=3,2', 'setl vts=3,4 vsts= sts=0 sw=2 sta', 'setl sw=0', 'setl sts=-1 nosta', 'setl sts=-1 sw=3']\n  call Typed(o, \"\\<Tab>x\") | call Typed(o, \"a\\<Tab>b\\<Tab>\\<Tab>c\") | call Typed(o, \"a\\<Tab>\\<Tab>\\<BS>c\") | call Typed(o, \"\\<Tab>\\<Tab>\\<Tab>\\<BS>\\<BS>c\") | call Typed(o, \"ab   \\<Tab>\\<BS>c\")\n  call Typed(o, \"\\<C-T>x\") | call Typed(o, \"\\<C-T>\\<C-T>x\\<C-D>y\") | call Typed(o, \"abcdefghij\\<Tab>k\")\nendfor\nsetl vts= vsts= sts& sw& et& sta&\ncall Typed('setl vts=4,8', \"\\<Tab>a\\<Tab>b\") |\nfor r in ['retab', 'retab 5', 'retab 2,3', 'retab! 0', 'retab 4,', 'retab 3,x', 'retab ,4', 'retab 0,4', 'retab 3, 4', 'retab!3', 'retab 3 4', 'retab 7']\n  call Try(r) | call T(r)\nendfor\nsetl vts= | call Try('retab! 3,5') | call T('list on none')\nsetl vts= ts=8 | call Try('retab! 6') | call T('one on none')\nfor v in ['0,4', '4,0', '4,8x', '9999', '10000', '4,10000', ' 4', '4, 8', '+4'] | call Try('let &l:vts = ' . string(v)) | call Note(v, &vts) | endfor\nsetl vts=3,5 paste | call Note(&vts, &vsts, shiftwidth()) | setl nopaste | call Note(&vts)\ncall Note(has('vartabs'))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "columns"
+    },
+    {
+      "kind": "file",
+      "path": "columns/a",
+      "text": "\tx\ty\tz\n\ta\n\t\tb\n"
+    },
+    {
+      "kind": "file",
+      "path": "columns/after.vim",
+      "text": "setl vts=2,6,3\ncall Note(indent(1), indent(2), indent(3), virtcol('$'), match(getline(1), '\\%3v'), searchpos('\\%9v', 'n'))\ncall Note(winsaveview().curswant, strdisplaywidth(getline(1)))\nredir => p | silent 1,3p | redir END | call Note(p)\nredir => p | silent 1,3nu | redir END | call Note(p)\nsetl fdm=indent sw=0 | call Note(map(range(1, 3), 'foldlevel(v:val)')) | setl sw=2 fdm=indent | call Note(map(range(1, 3), 'foldlevel(v:val)'))\nnorm! zR2G$\ncall Note(virtcol('.'), wincol(), screenpos(0, 2, 2).col, screenpos(0, 1, 3).col)\n3 | norm! 0j$\ncenter 20 | call Note(getline('.')) | left 4 | call Note(getline('.')) | right 30 | call Note(getline('.'))\nsetl ai | exe \"norm! 3Gonew\\<Esc>\" | call Note(getline('.')) | setl cindent sw=0 | exe \"norm! ccif (x)\\<CR>y;\\<Esc>\" | call Note(getline('.'))\n%d | call setline(1, [\"\\tone two three four\", 'a']) | setl tw=14 | norm! gggqq\ncall Note(getline(1, '$')) | setl et | norm! gggqG\ncall Note(getline(1, '$'))\ncall setline(1, [\"\\tab\", \"abcdefgh\", \"\\tcd\"]) | setl noet | exe \"norm! gg0l\\<C-V>jjd\" | call Note(getline(1, '$'))\ncall setline(1, [\"\\tab\", \"abcdefgh\", \"\\tcd\"]) | exe \"norm! gg0l\\<C-V>jj>\" | call Note(getline(1, '$'))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "names"
+    },
+    {
+      "kind": "file",
+      "path": "names/a",
+      "text": "foo/bar.txt:12 see [x+y=z] {q} a@b ~/c,d #e #1 $HOME/x x%y é.txt c:d\n"
+    },
+    {
+      "kind": "file",
+      "path": "names/bar.txt",
+      "text": "bar\n"
+    },
+    {
+      "kind": "file",
+      "path": "names/x+y=z",
+      "text": "\n"
+    },
+    {
+      "kind": "file",
+      "path": "names/a@b",
+      "text": "\n"
+    },
+    {
+      "kind": "file",
+      "path": "names/after.vim",
+      "text": "call Note(&isf)\nfunc! F(what)\n  let o = []\n  for i in range(1, strlen(getline(1)))\n    call cursor(1, i) | call add(o, expand('<cfile>'))\n  endfor\n  call Note(a:what, join(uniq(copy(o)), ' | '))\nendfunc\ncall F('default')\nset isf-=/ | call F('no slash')\nset isf& isf+={,} | call F('braces')\nset isf+=@-@ | call F('at')\nset isf-=@-@ isf-=@ | call Note(&isf) | call F('no letters')\nset isf=97-122 | call F('small')\nset isf=@,^a-f | call F('not a-f')\nset isf=@,48-57,: | call F('colon')\ncall Try('set isf=@,') | call Try('set isf=300') | call Try('set isf=a-') | call Try('set isf=^') | call Note(&isf)\nset isf& | call Note(matchstr('foo/bar x', '\\f\\+'), matchstr('123abc', '\\F\\+'), 'a+b' =~ '^\\f*$', fnameescape('a b'))\nset isf+=32 | call F('blank') | call Note(matchstr('foo bar,x', '\\f\\+'))\n\ncall Done()\n"
+    }
+  ]
+}

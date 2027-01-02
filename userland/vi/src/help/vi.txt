@@ -104,7 +104,7 @@ OPTIONS                                                           *vi-options*
 
                                                                           *-n*
 -n
-    Keep no copy of the edits for -r, as with :set noswapfile.
+    Keep no copy of the edits for -r, as with :set updatecount=0.
 
                                                                           *-N*
 -N
@@ -142,7 +142,7 @@ OPTIONS                                                           *vi-options*
     No other file can be named. If the list cannot be read, the exit status is
     3.
 
-                                                                          *-u*
+                                                    *-u* *'compatible'* *'cp'*
 -u VIMRC
     Read the settings in the file VIMRC, and none of the files that FILES
     lists. NONE and NORC read none, and with NONE no plug-ins are read either.
@@ -188,7 +188,8 @@ OPTIONS                                                           *vi-options*
 ==============================================================================
 MOVING                                                             *vi-moving*
 
-                                                               *h* *j* *k* *l*
+                        *h* *<BS>* *<Left>* *j* *CTRL-J* *CTRL-N* *<Down>* *k*
+                                                 *CTRL-P* *<Up>* *l* *<Right>*
 h, j, k, l
     Left, down, up, and right. The arrow keys, Home, End, Page Up, and Page
     Down work too. Ctrl or Shift with the left and right arrow goes a word
@@ -197,7 +198,7 @@ h, j, k, l
     keys that a terminal sends do nothing. |vi-the-mouse| tells what a click
     does.
 
-                                                        *0* *^* *$* *g_* *bar*
+                                       *0* *<Home>* *^* *$* *<End>* *g_* *bar*
 0, ^, $, g_, |
     The start of the line, its first character that is not blank, its end, its
     last character that is not blank, and the column that the count names.
@@ -220,7 +221,7 @@ f, F, t, T
     capital. t and T stop one short. ; and , repeat the last one, the same way
     or back.
 
-                                                            *+* *-* *_* *<CR>*
+                                                   *+* *CTRL-M* *-* *_* *<CR>*
 +, -, _, Return
     The first character that is not blank of a line below, above, or here.
 
@@ -429,7 +430,8 @@ After an operator or in a selection, i takes the inside of an object and a
 takes all of it, with the blanks or the quotes around it: w and W are words, s
 a sentence, p a paragraph, b or (, B or {, [, and < a pair of brackets, t a
 pair of XML tags, and ", ', and ` a quoted string. ciw changes a word, and da(
-deletes a pair of parentheses with its text.
+deletes a pair of parentheses with its text. In a selection an object adds the
+next one, or the one before when the cursor is at the start of the selection.
 
                                                                 *vi-selecting*
 Selecting ~
@@ -460,7 +462,8 @@ it with stopsel. Ctrl-O runs one command with the selection.
 
                                                           *gh* *gH* *g_CTRL-H*
 gh, gH, g Ctrl-H
-    Select a character, a line, or a block in this way.
+    Select a character, a line, or a block in this way, or make the selection
+    one of this kind.
 
 Ctrl-G
     Change between the two ways to select.
@@ -470,7 +473,8 @@ gV
     Do not select the same text again after a mapping that started with a
     selection in this mode.
 
-                                                        *'selectmode'* *'slm'*
+                            *'selectmode'* *'slm'* *:smap* *:snoremap* *:xmap*
+                                                                       *:vmap*
 selectmode (slm) says when a selection is of this kind: key for one that
 starts with Shift and an arrow, mouse, and cmd for v, V, and Ctrl-V. :smap and
 :snoremap are for this mode, :xmap for the other one, and :vmap for both.
@@ -525,8 +529,8 @@ after it, as they come, also until Ctrl-C.
                                               *vi-files-declarations-and-tags*
 Files, declarations, and tags ~
 
-                         *gf* *gF* *]f* *[f* *CTRL-W_f* *CTRL-W_F* *CTRL-W_gf*
-                                                                   *CTRL-W_gF*
+                                *gf* *gF* *]f* *[f* *CTRL-W_f* *CTRL-W_CTRL-F*
+                                            *CTRL-W_F* *CTRL-W_gf* *CTRL-W_gF*
 gf, gF, ]f, [f, Ctrl-W f, Ctrl-W F, Ctrl-W gf, Ctrl-W gF
     Open the file whose name is at the cursor, here, in a new window, or in a
     new tab page. With F the cursor goes to the line that the number after the
@@ -548,6 +552,7 @@ gd, gD
     there in a new window. Comments count only with a count.
 
                           *[d* *[D* *[_CTRL-D* *]d* *]D* *]_CTRL-D* *CTRL-W_d*
+                                                               *CTRL-W_CTRL-D*
 [d, [D, [ Ctrl-D, ]d, ]D, ] Ctrl-D, Ctrl-W d
     Do the same for the definition of a macro.
 
@@ -562,7 +567,7 @@ K
 F1
     Open the help, as :h does.
 
-                                                  *CTRL-]* *CTRL-T* *CTRL-W_]*
+                                  *CTRL-]* *CTRL-T* *CTRL-W_]* *CTRL-W_CTRL-]*
 Ctrl-], Ctrl-T, Ctrl-W ]
     Go to the definition of the word at the cursor or of the selection, which
     a file of the option tags names, and back to where Ctrl-] was typed.
@@ -600,7 +605,7 @@ and another make one too.
                                                *vi-letters-of-other-languages*
 Letters of other languages ~
 
-                                     *'keymap'* *'kmp'* *:loadkeymap* *:loadk*
+                          *'keymap'* *'kmp'* *<Char-N>* *:loadkeymap* *:loadk*
 With the option keymap (kmp), the keys of one keyboard type the letters of
 another. :set keymap=NAME reads NAME_utf-8.vim or NAME.vim in a folder keymap
 below those of runtimepath. vi comes with none. Such a file ends with a list
@@ -609,7 +614,8 @@ after that a comment. A letter can be <Char-N> there, with its number. The
 variable b:keymap_name is what the line for the mode and %k in a status line
 show for it.
 
-                                     *'iminsert'* *'imi'* *'imsearch'* *'ims'*
+                             *'iminsert'* *'imi'* *'imsearch'* *'ims'* *:lmap*
+                                            *:lnoremap* *:lunmap* *:lmapclear*
 The pairs hold where text is typed: in insert mode, for the character after r,
 f, and t, and in a search. Ctrl-^ turns them off and on there, and in a
 command line, where they are off at first. iminsert (imi) and imsearch (ims)
@@ -627,16 +633,17 @@ Indenting by the type of a file ~
 
                                                        *'indentkeys'* *'indk'*
 The option indentexpr (inde) names a type of files whose rules the lines get:
-css, dart, go, groovy, html, javascript, javascriptreact, json, jsonc, kotlin,
-less, lua, make, perl, php, python, rust, scala, scss, sh, svg, swift,
-typescript, typescriptreact, xml, yaml, zig, or zsh. A new line then gets its
-indent from what the lines above leave open, and a line gets another one when
-its first word or bracket ends a block. Ctrl-F in insert mode and = do the
-same for lines that are there. :filet indent on sets it for these types, and
-cindent for others that are like C. Any other value is an expression of the
-script language, as in Vim, whose value is the indent of the line v:lnum, and
--1 keeps the one that it has. indentkeys (indk) names the keys after which the
-expression is asked again, in the way of cinkeys.
+awk, cmake, css, dart, go, groovy, html, javascript, javascriptreact, json,
+jsonc, kotlin, less, lua, make, nginx, perl, php, python, rust, scala, scss,
+sh, sql, svg, swift, terraform, typescript, typescriptreact, vim, xml, yaml,
+zig, or zsh. A new line then gets its indent from what the lines above leave
+open, and a line gets another one when its first word or bracket ends a block.
+Ctrl-F in insert mode and = do the same for lines that are there. :filet
+indent on sets it for these types, and cindent for others that are like C. Any
+other value is an expression of the script language, as in Vim, whose value is
+the indent of the line v:lnum, and -1 keeps the one that it has. indentkeys
+(indk) names the keys after which the expression is asked again, in the way of
+cinkeys.
 
                                                          *vi-indenting-c-code*
 Indenting C code ~
@@ -788,6 +795,7 @@ zd, zD, zE
     Run a command for each line that is in no closed fold, or for each that is
     in one.
 
+                                                          *'foldopen'* *'fdo'*
 A closed fold is one line for the other commands: j and k go over it, dd, yy,
 >>, and a selection of lines take all of it, p and o put text below it, and so
 do the commands of the command line, such as :s and :d. So do h, b, and the
@@ -822,6 +830,7 @@ is hidden, - one that is read-only, and + one with changes. The option hidden,
 or :hide in front of a command, lets a text with changes wait without a
 window. Otherwise vi asks to save it first.
 
+                                                                  *:setglobal*
 A window shows one buffer, and several can show the same one. Each has its own
 cursor, and its own values of list, number, wrap, and the other options that
 say how text is shown. Options such as shiftwidth belong to a buffer. :set
@@ -842,31 +851,37 @@ one. :cd changes no file: a buffer with a relative name still saves where it
 did. :lcd goes to a folder only in this window, and :tcd in the windows of
 this page. A window that divides this one starts there too.
 
-                                   *CTRL-W_s* *CTRL-W_v* *CTRL-W_n* *CTRL-W_^*
+                         *CTRL-W_s* *CTRL-W_CTRL-S* *CTRL-W_v* *CTRL-W_CTRL-V*
+                         *CTRL-W_n* *CTRL-W_CTRL-N* *CTRL-W_^* *CTRL-W_CTRL-^*
 Ctrl-W s, v, n, ^
     Divide the window into one above the other or side by side, or open one
     with an empty text or the file before.
 
-                        *CTRL-W_h* *CTRL-W_j* *CTRL-W_k* *CTRL-W_l* *CTRL-W_w*
-                                   *CTRL-W_W* *CTRL-W_t* *CTRL-W_b* *CTRL-W_p*
+                         *CTRL-W_h* *CTRL-W_CTRL-H* *CTRL-W_<Left>* *CTRL-W_j*
+                                    *CTRL-W_CTRL-J* *CTRL-W_<Down>* *CTRL-W_k*
+                                      *CTRL-W_CTRL-K* *CTRL-W_<Up>* *CTRL-W_l*
+                                   *CTRL-W_CTRL-L* *CTRL-W_<Right>* *CTRL-W_w*
+                         *CTRL-W_CTRL-W* *CTRL-W_W* *CTRL-W_t* *CTRL-W_CTRL-T*
+                         *CTRL-W_b* *CTRL-W_CTRL-B* *CTRL-W_p* *CTRL-W_CTRL-P*
 Ctrl-W h, j, k, l, w, W, t, b, p
     Go to the window on the left, below, above, or on the right, to the next
     one or the one before, the first one, the last one, and the one where you
     were.
 
-                                              *CTRL-W_q* *CTRL-W_c* *CTRL-W_o*
+                              *CTRL-W_q* *CTRL-W_CTRL-Q* *CTRL-W_c* *CTRL-W_o*
+                                                               *CTRL-W_CTRL-O*
 Ctrl-W q, c, o
     Leave the window, close it, or close all others. Leaving the last one
     leaves vi.
 
-                        *CTRL-W_+* *CTRL-W_-* *CTRL-W__* *CTRL-W_<* *CTRL-W_>*
-                                                       *CTRL-W_bar* *CTRL-W_=*
+                              *CTRL-W_+* *CTRL-W_-* *CTRL-W__* *CTRL-W_CTRL-_*
+                                 *CTRL-W_<* *CTRL-W_>* *CTRL-W_bar* *CTRL-W_=*
 Ctrl-W +, -, _, <, >, |, =
     Make the window taller, shorter, or as tall as the count, narrower, wider,
     or as wide as the count, and give all windows the same size.
 
-                        *CTRL-W_x* *CTRL-W_r* *CTRL-W_R* *CTRL-W_H* *CTRL-W_J*
-                                                         *CTRL-W_K* *CTRL-W_L*
+                         *CTRL-W_x* *CTRL-W_CTRL-X* *CTRL-W_r* *CTRL-W_CTRL-R*
+                        *CTRL-W_R* *CTRL-W_H* *CTRL-W_J* *CTRL-W_K* *CTRL-W_L*
 Ctrl-W x, r, R, H, J, K, L
     Exchange two windows, move them around, and move this one to an edge of
     the screen.
@@ -903,7 +918,9 @@ where it is. It is previewheight (pvh) lines tall, 12 at first.
     Show a file there, as in :pedit +/main prog.c, a buffer, or the place of a
     word in this text and in the files that it includes.
 
-                                          *:pt* *:ptag* *CTRL-W_}* *CTRL-W_g}*
+                              *:pt* *:ptag* *CTRL-W_}* *CTRL-W_g}* *:ptselect*
+                                  *:ptnext* *:ptprevious* *:ptNext* *:ptfirst*
+                                                 *:ptrewind* *:ptlast* *:ppop*
 :pt[ag] NAME, Ctrl-W }, Ctrl-W g }
                                                               *:ptjump* *:ptj*
     Show the definition of a name, or that of the word at the cursor. With g,
@@ -911,7 +928,7 @@ where it is. It is previewheight (pvh) lines tall, 12 at first.
     :ptnext, :ptprevious, :ptfirst, and :ptlast go through them, and :ppop
     goes back.
 
-                                         *:pc* *:pclose* *CTRL-W_z* *CTRL-W_P*
+                         *:pc* *:pclose* *CTRL-W_z* *CTRL-W_CTRL-Z* *CTRL-W_P*
 :pc[lose], Ctrl-W z, Ctrl-W P
     Close the window, and go to it. :pclose! also closes it with changes,
     which stay in a hidden buffer.
@@ -925,20 +942,31 @@ colors, and border:off.
 ==============================================================================
 LISTS OF ERRORS                                           *vi-lists-of-errors*
 
+                               *:lnext* *:lopen* *:lmake* *:lgrep* *:lvimgrep*
+                                                                       *:ltag*
 A list has places in files, each with a line, a column, and a text, which come
 from the output of a compiler, from a search, or from a script. vi keeps the
 last ten lists for all windows, the quickfix lists, and ten more for each
 window, its location lists. The commands for these start with l where the
 others start with c: :lnext for :cnext, :lopen for :copen, and :lmake, :lgrep,
-and :lvimgrep.
+and :lvimgrep. :ltag NAME makes one of all places of a tag.
 
-                                                  *:make* *:mak* *:grep* *:gr*
+                           *:make* *:mak* *:grep* *:gr* *:grepadd* *:lgrepadd*
 :make [ARGS], :grep [ARGS]
     Run the program of the option makeprg or grepprg, read what it prints into
     a new list, and go to the first error. With ! the cursor stays. :grepadd
     adds to the list.
 
-                                                             *:vimgrep* *:vim*
+                                                           *:comp* *:compiler*
+:comp NAME
+    Set makeprg and errorformat for a compiler: bash, cargo, gcc, go, javac,
+    perl, python, rustc, shellcheck, or tsc. With cargo and go, :make build
+    and :make test run their commands of that name. A file compiler/NAME.vim
+    in a folder of runtimepath goes first. Without a name the command lists
+    them all, and with ! it is for every text.
+
+                                *:vimgrep* *:vim* *:vimgrepadd* *:lvimgrepadd*
+                                                      *:helpgrep* *:lhelpgrep*
 :vimgrep /PATTERN/[g][j][f] FILE...
     Search files for a pattern of vi, without a program. With g all matches of
     a line count, with j the cursor stays, and with f the letters of the
@@ -946,53 +974,62 @@ and :lvimgrep.
     matches are enough. :vimgrepadd adds to the list. ** in a name is for all
     folders below. :helpgrep PATTERN searches the help.
 
-                               *:cfile* *:cf* *:cbuffer* *:cb* *:cexpr* *:cex*
+                           *:cfile* *:lfile* *:cf* *:cbuffer* *:lbuffer* *:cb*
+                              *:cexpr* *:lexpr* *:cex* *:cgetfile* *:lgetfile*
+                           *:cgetbuffer* *:lgetbuffer* *:cgetexpr* *:lgetexpr*
+                           *:caddfile* *:laddfile* *:caddbuffer* *:laddbuffer*
+                                                       *:caddexpr* *:laddexpr*
 :cfile [FILE], :cbuffer [N], :cexpr EXPRESSION
     Read a list from a file, which is that of the option errorfile without a
     name, from a buffer or some of its lines, or from a text or a list of
     lines. :cgetfile, :cgetbuffer, and :cgetexpr leave the cursor where it is,
     and :caddfile, :caddbuffer, and :caddexpr add to the list.
 
-                               *:cc* *:cn* *:cnext* *:cp* *:cprevious* *:cfir*
-                             *:cfirst* *:cla* *:clast* *:cnf* *:cnfile* *:cpf*
-                                                                     *:cpfile*
-:cc [N], :cn, :cp, :cfir, :cla, :cnf, :cpf
+                        *:cc* *:ll* *:cn* *:cnext* *:cp* *:cprevious* *:cNext*
+                            *:lprevious* *:lNext* *:cfir* *:cfirst* *:crewind*
+                          *:lfirst* *:lrewind* *:cla* *:clast* *:llast* *:cnf*
+                                *:cnfile* *:lnfile* *:cpf* *:cpfile* *:lpfile*
+                                *:lNfile* *:cNf* *:cNfile* *:cbelow* *:lbelow*
+                            *:cabove* *:labove* *:cafter* *:lafter* *:cbefore*
+                                                                    *:lbefore*
+:cc [N], :cn, :cp, :cfir, :cla, :cnf, :cpf, :cNf
     Go to an error by its number, to the next one, the one before, the first,
     or the last one, and to the first one of the next file or the last one of
     the file before. A number in front or behind says how many to pass.
     :cbelow, :cabove, :cafter, and :cbefore go to those that are next to the
     cursor.
 
-                            *:cope* *:copen* *:ccl* *:cclose* *:cw* *:cwindow*
-                                                             *:cbo* *:cbottom*
+                             *:cope* *:copen* *:ccl* *:cclose* *:lclose* *:cw*
+                            *:cwindow* *:lwindow* *:cbo* *:cbottom* *:lbottom*
 :cope [HEIGHT], :ccl, :cw, :cbo
     Open the window with the list, close it, open it only if there are errors,
     and go to its last line. In the window, Enter goes to the error in the
     line of the cursor, as a double click does, and Ctrl-W Enter shows it in a
     new window.
 
-                                                          *:cl* *:clist* *TO]*
+                                                 *:cl* *:clist* *:llist* *TO]*
 :cl [FROM][, TO]
     List the errors. With ! the lines without a place show too. +N and -N
     count from the current one.
 
-                         *:col* *:colder* *:cnew* *:cnewer* *:chi* *:chistory*
+                        *:col* *:colder* *:lolder* *:cnew* *:cnewer* *:lnewer*
+                                                *:chi* *:chistory* *:lhistory*
 :col [N], :cnew [N], :chi
     Go back to an older list or on to a newer one, and show all of them.
 
-                                                         *:cdo* *:cfdo* *:cfd*
+                                          *:cdo* *:ldo* *:cfdo* *:lfdo* *:cfd*
 :cdo COMMAND, :cfdo COMMAND
     Run a command at each error, or once in each file that has one: :cdo
     s/old/new/ | update.
 
 The option errorformat says how a line of output looks, in patterns with a
 comma between them, where %f is the name of the file, %l the line, %c the
-column, and %m the text. The value from the start knows gcc, make, and others
-that write FILE:LINE:COLUMN: TEXT. All items of Vim are known: %b, %o, %e, %k,
-%n, %t, %r, %p, %v, %s, %#, and %*, with the prefixes for messages of several
-lines, for names of files that hold for later lines, and for folders, %D and
-%X. grepformat is the same for :grep. switchbuf says which window shows the
-error.
+column, and %m the text. The value from the start knows gcc, make with the
+folders that it enters and leaves, and others that write FILE:LINE:COLUMN:
+TEXT. All items of Vim are known: %b, %o, %e, %k, %n, %t, %r, %p, %v, %s, %#,
+and %*, with the prefixes for messages of several lines, for names of files
+that hold for later lines, and for folders, %D and %X. grepformat is the same
+for :grep. switchbuf says which window shows the error.
 
 The entries of a file that is open move with its lines while you edit it. A
 list that vi reads from a program or a file stays a text: nothing in it is
@@ -1026,8 +1063,8 @@ do, dp
     Compare the text of this window with the others of this page that are
     compared. :windo diffthis does it for all.
 
-                                                           *:vert* *:vertical*
-:vert diffs FILE
+                                     *:diffs* *:diffsplit* *:vert* *:vertical*
+:diffs FILE, :vert diffs FILE
     Open a file in a new window and compare it with this one. Without :vert
     the new window is above, unless diffopt has vertical.
 
@@ -1067,9 +1104,10 @@ to N lines. diffexpr (dex) is an expression that finds the changes: it
 compares the files v:fname_in and v:fname_new, and writes a listing of diff to
 v:fname_out.
 
+                                                                 *DiffUpdated*
 In a script, &diff says whether the text is compared, also in a vimrc for vi
--d. The event DiffUpdated comes when the changes are known. An alias, alias
-vimdiff='vi -d', gives the command its usual name.
+-d. The event DiffUpdated comes when the changes are known. vimdiff is the
+same as vi -d.
 
 ==============================================================================
 SPELLING                                                         *vi-spelling*
@@ -1181,6 +1219,7 @@ Ctrl-W N, Ctrl-\ Ctrl-N
 Ctrl-W , Ctrl-W ., Ctrl-W Ctrl-\, Ctrl-W Ctrl-C
     Give the program what a register has, a Ctrl-W, or a Ctrl-\, and end it.
 
+                                                           *:tmap* *:tnoremap*
 When the program ends, its text stays and can be changed like any other.
 termwinscroll (twsl) is how many lines that left the screen stay, 10,000
 unless it says something else, and termwinsize (tws) sets the size: 24x80 for
@@ -1211,7 +1250,11 @@ A menu has items, which type keys, and other menus. vi comes with none. There
 is no row of menus at the top, as in a terminal with Vim. What you make shows
 at the pointer, in the first line of a window, or below the command line.
 
-                                                        *:me* *:menu* *'icon'*
+                            *:me* *:menu* *:anoremenu* *:cnoremenu* *:cunmenu*
+                                *:inoremenu* *:iunmenu* *:noremenu* *:nunmenu*
+                               *:onoremenu* *:ounmenu* *:snoremenu* *:sunmenu*
+                             *:tlnoremenu* *:tlunmenu* *:vnoremenu* *:vunmenu*
+                                  *:xnoremenu* *:xunmenu* *'icon'* *<special>*
 :me[nu] PATH KEYS
                                                                          *:10*
     Make an item, as in :menu File.Save :w<CR>. A dot divides the names of
@@ -1314,6 +1357,8 @@ Names of pages
     goes to the next page. Two clicks open a new page there, and X closes this
     one.
 
+                                    *<LeftMouse>* *<LeftDrag>* *<LeftRelease>*
+                              *<RightMouse>* *<MiddleMouse>* *<ScrollWheelUp>*
 In a command line, a click moves the cursor. The clicks have names for :map,
 such as <LeftMouse>, <2-LeftMouse>, <LeftDrag>, <LeftRelease>, <RightMouse>,
 <MiddleMouse>, and <ScrollWheelUp>.
@@ -1355,7 +1400,7 @@ line at the cursor. These keys work in a search too, except for those that
 complete.
 
                           *:w* *:write* *:sav* *:saveas* *:up* *:update* *:wq*
-                                                              *:x* *:xit* *ZZ*
+                                                      *:x* *:xit* *:exit* *ZZ*
 :w, :w!, :w FILE, :w >>FILE, :w !COMMAND, :sav FILE, :up, :wq, :x, ZZ
     Save, also over a read-only file, to another file, at the end of one that
     exists, or as the input of a command, save under a new name, save if
@@ -1369,7 +1414,7 @@ complete.
     user's, a file of your own takes its place where you may write in its
     folder, except for a file with several names and a symbolic link.
 
-                                               *:q* *:quit* *:qa* *:qall* *ZQ*
+                                    *:q* *:quit* *:qa* *:qall* *:quitall* *ZQ*
 :q, :q!, :qa, ZQ
     Leave, and leave without saving.
 
@@ -1378,7 +1423,7 @@ complete.
     Leave without saving with status 1, or N, so that the program that started
     vi, such as git, knows that you gave up.
 
-                                                     *:e* *:edit* *:r* *:read*
+                                               *:e* *:edit* *:ex* *:r* *:read*
 :e FILE, :e!, :e #, :r FILE, :r !COMMAND
     Edit another file, read this one again, go back to the last file, and read
     a file or the output of a command into the text. u takes back :e!, in a
@@ -1398,13 +1443,14 @@ File names
     Names can have the patterns *, ?, [abc], and **, and % and # with changes
     such as %:h, which |ex| describes under FILE NAMES.
 
-                        *:n* *:next* *:N* *:fir* *:first* *:la* *:last* *:rew*
-                                                       *:rewind* *:args* *:ar*
+                         *:n* *:next* *:Next* *:previous* *:N* *:fir* *:first*
+                                  *:la* *:last* *:rew* *:rewind* *:args* *:ar*
 :n, :N, :fir, :la, :rew, :args
     Go to the next file, the one before, the first one, or the last one, and
     list the files. :args NAMES makes a new list.
 
-                                      *:argl* *:arglocal* *:argg* *:argglobal*
+                             *:argl* *:arglocal* *:argg* *:argglobal* *:wnext*
+                                                         *:wNext* *:wprevious*
 :argl [NAMES], :argg [NAMES]
     Give this window a list of its own, or take the one that windows share
     again. :wn and :wN save this file first.
@@ -1417,8 +1463,9 @@ File names
     :Narga, add one and go to it, take names off the list, also by number as
     in :2,3argd, take off names that are there twice, and go to number N.
 
-                        *:ls* *:b* *:buffer* *:bn* *:bnext* *:bp* *:bprevious*
-                             *:bf* *:bfirst* *:bl* *:blast* *:bm* *:bmodified*
+                                *:ls* *:buffers* *:files* *:b* *:buffer* *:bn*
+                          *:bnext* *:bp* *:bprevious* *:bNext* *:bf* *:bfirst*
+                                  *:brewind* *:bl* *:blast* *:bm* *:bmodified*
 :ls, :b, :bn, :bp, :bf, :bl, :bm
     List the buffers, and go to one by its number or a part of its name, the
     next one, the one before, the first one, the last one, or the next with
@@ -1431,23 +1478,27 @@ File names
     listed, and forget all of it. With ! they drop changes. They take numbers,
     names, and a range.
 
-                          *:sp* *:split* *:vs* *:vsplit* *:new* *:vne* *:vnew*
-                                               *:sv* *:sview* *:sb* *:sbuffer*
+                           *:sp* *:split* *:horizontal* *:vs* *:vsplit* *:new*
+                                *:sunhide* *:vne* *:vnew* *:sv* *:sview* *:sb*
+                                  *:sbuffer* *:view* *:aboveleft* *:leftabove*
+                            *:belowright* *:rightbelow* *:topleft* *:botright*
 :sp, :vs, :new, :vne, :sv, :sb
     Divide the window, one above the other or side by side, and open the file
-    that is named, with :sv read-only. :new and :vne start an empty text, and
-    :sb shows a buffer. A count is the size. :vert, :abo, :bel, :to, and :bo
-    in front say where the new window goes.
+    that is named, with :sv read-only. :vie FILE opens it read-only in this
+    window. :new and :vne start an empty text, and :sb shows a buffer. A count
+    is the size. :vert, :abo, :bel, :to, and :bo in front say where the new
+    window goes.
 
-                              *:sn* *:snext* *:sN* *:sNext* *:sa* *:sargument*
-                            *:sfir* *:sfirst* *:sla* *:slast* *:sbn* *:sbnext*
-                                 *:sbp* *:sbprevious* *:sbf* *:sbfirst* *:sbl*
+                              *:sn* *:snext* *:sN* *:sNext* *:sprevious* *:sa*
+                              *:sargument* *:sfir* *:sfirst* *:srewind* *:sla*
+                                *:slast* *:sbn* *:sbnext* *:sbp* *:sbprevious*
+                                *:sbNext* *:sbf* *:sbfirst* *:sbrewind* *:sbl*
                                                 *:sblast* *:sbm* *:sbmodified*
 :sn, :sN, :sa, :sfir, :sla, :sbn, :sbp, :sbf, :sbl, :sbm
     Divide the window for a file of the argument list or for a buffer. These
     go where :n, :N, :argu, :fir, :la, :bn, :bp, :bf, :bl, and :bm go.
 
-                                   *:al* *:all* *:ba* *:ball* *:unh* *:unhide*
+                           *:al* *:all* *:sall* *:ba* *:ball* *:unh* *:unhide*
 :al, :ba, :unh
     Show each file of the argument list, each buffer, or each buffer whose
     text is here in a window of its own, and close the other windows. A
@@ -1473,9 +1524,9 @@ File names
     window that COMMAND opens on one, as in :tab sp and :tab sb 2. A number in
     front is the page that the new one comes after, 0 for the first place.
 
-                           *:tabn* *:tabnext* *:tabp* *:tabprevious* *:tabfir*
-                             *:tabfirst* *:tabl* *:tablast* *:tabm* *:tabmove*
-                                                                       *:tabs*
+                          *:tabn* *:tabnext* *:tabp* *:tabprevious* *:tabNext*
+                         *:tabfir* *:tabfirst* *:tabrewind* *:tabl* *:tablast*
+                                                    *:tabm* *:tabmove* *:tabs*
 :tabn, :tabp, :tabfir, :tabl, :tabm, :tabs
     Go to the next page or to page N, back by N, to the first, and to the
     last, move the page after page N or by +N or -N, and list the pages with
@@ -1535,7 +1586,7 @@ File names
                           *:keeppatterns* *:keepalt* *:keepa* *:keepma* *:kee*
                               *:keepmarks* *:lockm* *:loc* *:lockmarks* *:nos*
                             *:noswapfile* *:noa* *:noautocmd* *:leg* *:legacy*
-                                          *:filt* *:filter* *:verb* *:verbose*
+                              *:filt* *:filter* *:verb* *:verbose* *:unsilent*
 :sil, :keepj, :keepp, :keepalt, :keepma, :lockm, :nos, :noa, :leg, :filt /PATTERN/, :verb
     In front of another command: say nothing, note no jump, keep the last
     pattern, keep the file that # names, keep the marks in their rows, make no
@@ -1605,8 +1656,8 @@ File names
     place again, and have the key Delete work where the terminal and the
     option t_kb disagree on it.
 
-                        *:reg* *:registers* *:marks* *:ju* *:jumps* *:changes*
-                                                            *:mes* *:messages*
+                        *:reg* *:registers* *:display* *:marks* *:ju* *:jumps*
+                                                 *:changes* *:mes* *:messages*
 :reg, :marks, :ju, :changes, :mes
     List the registers, the marks, the jumps, the changes, and the messages so
     far.
@@ -1628,8 +1679,20 @@ File names
 :!COMMAND, :RANGE!COMMAND
     Run a command, or pass lines through one.
 
-                             *:map* *:unmap* *:unm* *:ab* *:abbreviate* *:una*
-                                                               *:unabbreviate*
+                             *:map* *:cmap* *:cmapclear* *:cnoremap* *:cunmap*
+                        *:imap* *:imapclear* *:inoremap* *:iunmap* *:mapclear*
+                         *:nmap* *:nmapclear* *:nnoremap* *:noremap* *:nunmap*
+                                    *:omap* *:omapclear* *:onoremap* *:ounmap*
+                                 *:smapclear* *:sunmap* *:tmapclear* *:tunmap*
+                               *:vmapclear* *:vnoremap* *:vunmap* *:xmapclear*
+                                   *:xnoremap* *:xunmap* *:unmap* *:unm* *:ab*
+                               *:abbreviate* *:abclear* *:cabbrev* *:cabclear*
+                            *:cnoreabbrev* *:cunabbrev* *:iabbrev* *:iabclear*
+                              *:inoreabbrev* *:iunabbrev* *:noreabbrev* *:una*
+                              *:unabbreviate* *<silent>* *<buffer>* *<unique>*
+                        *<nowait>* *<Esc>* *<Space>* *<C-W>* *<C-Left>* *<F2>*
+                              *<F3>* *<F4>* *<F5>* *<F6>* *<F7>* *<F8>* *<F9>*
+                                            *<F10>* *<F11>* *<F12>* *<Leader>*
 :map, :map!, :unmap, :ab, :una
     Map keys in command mode or insert mode, and define abbreviations. :nmap,
     :vmap, :omap, :imap, and :cmap do so for one mode, as do :xmap and :smap
@@ -1666,8 +1729,8 @@ File names
     left, and :Tex[plore] on a new page.
 
                         *:tag* *:ta* *:stag* *:sta* *:pop* *:po* *:tags* *:tn*
-                          *:tnext* *:tp* *:tprevious* *:tfirst* *:tf* *:tlast*
-                                                                         *:tl*
+                          *:tnext* *:tp* *:tprevious* *:tNext* *:tfirst* *:tf*
+                                                                *:tlast* *:tl*
 :tag NAME, :tag /PATTERN, :stag NAME, :pop, :tags, :tn, :tp, :tfirst, :tlast
     Go to the definition of a tag, or of the first one that a pattern matches
     in any case, here or in a new window, go back, list the way back, and go
@@ -1739,7 +1802,7 @@ File names
     List the command lines, the searches, both, or only some of them, by their
     numbers or from the newest back.
 
-                                                             *:redr* *:redraw*
+                            *:redr* *:redraw* *:redrawstatus* *:redrawtabline*
 :redr, :redr!
     Draw the screen now, or draw all of it again.
 
@@ -1790,7 +1853,9 @@ explains with its expressions and functions.
     all stands for each of them.
 
                                *:com* *:command* *:delc* *:delcommand* *:comc*
-                                                                   *:comclear*
+                           *:comclear* *<args>* *<q-args>* *<f-args>* *<bang>*
+                               *<count>* *<line1>* *<line2>* *<range>* *<reg>*
+                                                                      *<mods>*
 :com NAME COMMAND, :delc NAME, :comc
     Make a command of your own, whose name starts with a capital letter, take
     it away, and take all away. In COMMAND, <args>, <q-args>, <f-args>,
@@ -1820,12 +1885,22 @@ explains with its expressions and functions.
     runtimepath, with ! each one of that name. The files that come with Vim
     are not here, and :ru for one of them does nothing.
 
-                                            *:compiler* *:colo* *:colorscheme*
-:com[piler] NAME, :colo NAME
-    Read the file compiler/NAME.vim or colors/NAME.vim of these folders.
+                                      *:colo* *:colorscheme* *:scriptencoding*
+:colo NAME
+    Read the file colors/NAME.vim of these folders, or take one of vi's own.
+    :scripte NAME says which encoding a script is in.
 
 These events have commands of their own to run:
 
+                         *BufWritePre* *BufWritePost* *BufReadPost* *BufLeave*
+                                 *BufEnter* *BufWinEnter* *BufAdd* *BufDelete*
+                               *BufFilePre* *BufFilePost* *BufHidden* *BufNew*
+                              *BufNewFile* *BufReadPre* *BufRead* *BufReadCmd*
+                             *BufUnload* *BufWinLeave* *BufWipeout* *BufWrite*
+                         *BufWriteCmd* *FileType* *FileReadPre* *FileReadPost*
+                                  *FileReadCmd* *FileWritePre* *FileWritePost*
+                               *FileWriteCmd* *FileAppendPre* *FileAppendPost*
+                                      *FileAppendCmd* *FileChangedRO* *Syntax*
 - for buffers and files, BufAdd, BufDelete, BufEnter, BufFilePre, BufFilePost,
   BufHidden, BufLeave, BufNew, BufNewFile, BufReadPre, BufRead, which is
   BufReadPost, BufReadCmd, BufUnload, BufWinEnter, BufWinLeave, BufWipeout,
@@ -1834,24 +1909,44 @@ These events have commands of their own to run:
   FileWriteCmd, FileAppendPre, FileAppendPost, FileAppendCmd, FileChangedRO,
   and Syntax;
 
+                        *TerminalOpen* *TerminalWinOpen* *WinLeave* *WinEnter*
+                                 *WinNew* *WinNewPre* *WinClosed* *WinResized*
+                                  *WinScrolled* *TabNew* *TabEnter* *TabLeave*
+                                                    *TabClosed* *TabClosedPre*
 - for windows and pages, WinNew, WinNewPre, WinEnter, WinLeave, WinClosed,
   WinResized, WinScrolled, TerminalOpen, TerminalWinOpen, TabNew, TabEnter,
   TabLeave, TabClosed, and TabClosedPre;
 
+                                      *CursorHold* *CursorHoldI* *CursorMoved*
+                                    *CursorMovedI* *InsertEnter* *InsertLeave*
+                               *InsertLeavePre* *InsertChange* *InsertCharPre*
+                                    *ModeChanged* *TextChanged* *TextChangedI*
+                               *TextChangedP* *TextYankPost* *CompleteChanged*
+                                              *CompleteDone* *CompleteDonePre*
 - for the text and the cursor, CursorHold, CursorHoldI, CursorMoved,
   CursorMovedI, InsertEnter, InsertLeave, InsertLeavePre, InsertChange,
   InsertCharPre, ModeChanged, TextChanged, TextChangedI, TextChangedP,
   TextYankPost, CompleteChanged, CompleteDone, and CompleteDonePre;
 
+                                *CmdlineEnter* *CmdlineLeave* *CmdlineChanged*
+                                    *CursorMovedC* *CmdwinEnter* *CmdwinLeave*
+                                    *CmdUndefined* *FuncUndefined* *SourcePre*
+                                       *SourcePost* *SourceCmd* *ShellCmdPost*
+                                                             *ShellFilterPost*
 - for the command line, CmdlineEnter, CmdlineLeave, CmdlineChanged,
   CursorMovedC, CmdwinEnter, CmdwinLeave, CmdUndefined, FuncUndefined,
   SourcePre, SourcePost, SourceCmd, ShellCmdPost, and ShellFilterPost;
 
+                              *VimEnter* *VimLeavePre* *VimLeave* *VimResized*
+                                  *VimSuspend* *VimResume* *QuitPre* *ExitPre*
+                                      *DirChangedPre* *DirChanged* *OptionSet*
+                             *ColorSchemePre* *ColorScheme* *SafeState* *User*
 - and for the editor, VimEnter, VimLeavePre, VimLeave, VimResized, VimSuspend,
   VimResume, QuitPre, ExitPre, DirChangedPre, DirChanged, OptionSet,
   ColorSchemePre, ColorScheme, SafeState, and User NAME, which comes only from
   :do User NAME.
 
+                                                             *<expr>* *<Plug>*
 An expression also stands in a mapping with <expr>, whose keys are its value,
 in \= at the start of a replacement of :s, in :put =, and in the register =,
 as in "= and Ctrl-R =. While vi looks for the value of a mapping or of a
@@ -1862,6 +1957,9 @@ run programs with system(), but a command or a function that would change the
 text, a file, an option, a mark, or a window is an error. In a mapping, <SID>
 is the s: of the file that made it, and <Plug> starts keys that nobody types.
 
+                            *<script>* *<cword>* *<cWORD>* *<cexpr>* *<cfile>*
+                             *<afile>* *<abuf>* *<amatch>* *<sfile>* *<slnum>*
+                                                                    *<sflnum>*
 Besides % and #, these names stand for something in expand(), in the name of a
 file, and in a command for the shell: <cword> and <cWORD> for the word at the
 cursor, <cexpr> for the name of a variable with what is in front of it, and
@@ -1910,14 +2008,15 @@ an operator is one like this, after which gsip sorts a paragraph:
 
                                                                    *vi-colors*
 Colors ~
-Code of about 30 kinds is colored by what its words are, and so are messages,
+Code of about 35 kinds is colored by what its words are, and so are messages,
 matches, and the other parts of the screen. The type of the file decides how,
 and without a startup file, or after :syntax on in one, the colors are on. The
 languages are those of shells, Python, C, C++, JSON, YAML, JavaScript,
-TypeScript, HTML, CSS, Markdown, make, Rust, Go, Java, SQL, diffs, commit
-messages of Git, INI and other files of settings, TOML, Dockerfiles, Vim
-scripts, Perl, Ruby, and PHP. HTML has CSS and JavaScript in it, and PHP has
-HTML.
+TypeScript, HTML, CSS, Markdown, make, CMake, Rust, Go, Java, SQL, Lua, awk,
+diffs, commit messages of Git, INI and other files of settings, those of
+systemd and nginx, Terraform, TOML, Dockerfiles, Vim scripts, Perl, Ruby, PHP,
+and the windows of :copen and :lopen. HTML has CSS and JavaScript in it, and
+PHP has HTML.
 
                                                                *:sy* *:syntax*
 :sy on, :sy enable, :sy off
@@ -2156,7 +2255,13 @@ autoindent (ai), copyindent (ci), preserveindent (pi), cindent (cin), cinkeys
 (cink), cinoptions (cino), cinscopedecls (cinsd), cinwords (cinw), equalprg
 (ep), expandtab (et), indentexpr (inde), lisp, lispoptions (lop), lispwords
 (lw), shiftround (sr), shiftwidth (sw), smartindent (si), smarttab (sta),
-softtabstop (sts), and tabstop (ts)
+softtabstop (sts), tabstop (ts), varsofttabstop (vsts), and vartabstop (vts)
+
+                            *'varsofttabstop'* *'vsts'* *'vartabstop'* *'vts'*
+- vartabstop has the widths of the columns that tabs go to, one after the
+  other, as in :set vts=4,20,8, and the last one goes on to the end of the
+  line. varsofttabstop does so for the Tab key and Backspace. They come before
+  tabstop and softtabstop, and :ret takes such a list too.
 
                                                                 *vi-searching*
 Searching ~
@@ -2274,8 +2379,11 @@ Moving the cursor ~
   and [ and ] for the arrows while text is inserted.
 
                                                         *'virtualedit'* *'ve'*
-- virtualedit=onemore (ve) lets the cursor go to the place after the last
-  character of a line.
+- virtualedit (ve) is a list. With onemore the cursor can go to the place
+  after the last character of a line. With block the corners of a selection of
+  a block can be after the end of a line and inside a tab. Each line of its
+  copy is as wide as the block then, and c, r, and A put blanks into a line
+  that ends before the block.
 
                                                            *'tildeop'* *'top'*
 - tildeop (top) makes ~ wait for a motion, as g~ does.
@@ -2496,6 +2604,7 @@ Completing on the command line ~
   here and where a pattern stands for files. With wildignorecase (wic) the
   case of names does not count.
 
+                                                           *'suffixes'* *'su'*
 - A file with an end of suffixes (su) comes last.
 
                                                                      *vi-text*
@@ -2503,20 +2612,24 @@ Text ~
 
                           *'formatprg'* *'fp'* *'digraph'* *'dg'* *'beautify'*
                           *'bf'* *'edcompatible'* *'ed'* *'joinspaces'* *'js'*
-                                   *'sections'* *'sect'* *'wrapmargin'* *'wm'*
+                                 *'paragraphs'* *'para'* *'sections'* *'sect'*
+                                                         *'wrapmargin'* *'wm'*
 beautify (bf), digraph (dg), edcompatible (ed), formatexpr (fex), formatprg
 (fp), joinspaces (js), nrformats (nf), paragraphs (para), paste, sections
 (sect), textwidth (tw), and wrapmargin (wm)
 
-                                                         *'iskeyword'* *'isk'*
+                                     *'iskeyword'* *'isk'* *'isfname'* *'isf'*
 - iskeyword (isk) has the characters of a word besides letters, as in
-  @,48-57,_,-. w, *, \<, Ctrl-N, and abbreviations follow it.
+  @,48-57,_,-. w, *, \<, Ctrl-N, and abbreviations follow it. isfname (isf)
+  has those of the name of a file in the same way, for gf, <cfile>, and \f in
+  a pattern.
 
                                *'includeexpr'* *'inex'* *'formatexpr'* *'fex'*
 - formatexpr is an expression that gq runs in the place of filling, for
   v:count lines from v:lnum on, and includeexpr (inex) one that makes another
   name of v:fname when gf finds no file.
 
+                                                          *'comments'* *'com'*
 - comments (com) has what comments start with, each part after its flags and a
   colon, as in b:#,://.
 
@@ -2527,7 +2640,11 @@ beautify (bf), digraph (dg), edcompatible (ed), formatexpr (fex), formatprg
   the line, q lets gq fill comments, n keeps the indent of a numbered list, 2
   takes the indent of the second line of a paragraph, l leaves lines alone
   that were long already, 1 breaks before a word of one letter, and j takes
-  the marks of a comment away as lines are joined.
+  the marks of a comment away as lines are joined. With w a blank at the end
+  of a line says that the paragraph goes on in the next one, p keeps a line
+  whole at one space after a period, v breaks only at blanks that this
+  insertion typed, M joins lines without a space next to a character after the
+  first 256, and B without one between two of them.
 
                                                                   *vi-undoing*
 Undoing ~
@@ -2549,22 +2666,22 @@ Undoing ~
 Files and commands ~
 
                             *'binary'* *'bin'* *'write'* *'modifiable'* *'ma'*
-                         *'path'* *'pa'* *'keywordprg'* *'kp'* *'suffixesadd'*
-                                *'sua'* *'autoread'* *'ar'* *'tagcase'* *'tc'*
-                            *'directory'* *'dir'* *'filetype'* *'ft'* *'term'*
-                                     *'modeline'* *'ml'* *'modelines'* *'mls'*
-                          *'bufhidden'* *'bh'* *'buftype'* *'bt'* *'swapfile'*
-                               *'swf'* *'autoprint'* *'ap'* *'belloff'* *'bo'*
-                           *'bomb'* *'buflisted'* *'bl'* *'endofline'* *'eol'*
-                               *'errorbells'* *'eb'* *'exrc'* *'fileencoding'*
-                        *'fenc'* *'fileformat'* *'ff'* *'fileformats'* *'ffs'*
+                         *'updatecount'* *'uc'* *'path'* *'pa'* *'keywordprg'*
+                            *'kp'* *'suffixesadd'* *'sua'* *'autoread'* *'ar'*
+                         *'tagcase'* *'tc'* *'directory'* *'dir'* *'filetype'*
+                             *'ft'* *'term'* *'modeline'* *'ml'* *'modelines'*
+                               *'mls'* *'bufhidden'* *'bh'* *'buftype'* *'bt'*
+                         *'swapfile'* *'swf'* *'autoprint'* *'ap'* *'belloff'*
+                            *'bo'* *'bomb'* *'buflisted'* *'bl'* *'endofline'*
+                                        *'eol'* *'errorbells'* *'eb'* *'exrc'*
+                         *'fileencoding'* *'fenc'* *'fileencodings'* *'fencs'*
+                                 *'fileformat'* *'ff'* *'fileformats'* *'ffs'*
                               *'fixendofline'* *'fixeol'* *'modified'* *'mod'*
                            *'history'* *'hi'* *'mesg'* *'prompt'* *'readonly'*
                                   *'ro'* *'redraw'* *'remap'* *'shell'* *'sh'*
                                     *'slowopen'* *'slow'* *'swapsync'* *'sws'*
-                         *'taglength'* *'tl'* *'terse'* *'updatecount'* *'uc'*
-                        *'updatetime'* *'ut'* *'viminfofile'* *'vif'* *'warn'*
-                                                           *'writeany'* *'wa'*
+                          *'taglength'* *'tl'* *'terse'* *'updatetime'* *'ut'*
+                          *'viminfofile'* *'vif'* *'warn'* *'writeany'* *'wa'*
 autoprint (ap), autoread (ar), belloff (bo), binary (bin), bomb, bufhidden
 (bh), buflisted (bl), buftype (bt), directory (dir), endofline (eol),
 errorbells (eb), exrc, filetype (ft), fileencoding (fenc), fileencodings
@@ -2591,9 +2708,10 @@ counts, taglength (tl), tags (tag), term, terse, updatecount (uc), updatetime
   file goes at once, where buftype says that nobody saves it.
 
                            *'errorfile'* *'ef'* *'grepprg'* *'gp'* *'makeprg'*
-                            *'mp'* *'grepformat'* *'gfm'* *'shellpipe'* *'sp'*
-                                  *'makeef'* *'mef'* *'makeencoding'* *'menc'*
-                                                 *'quickfixtextfunc'* *'qftf'*
+                         *'mp'* *'errorformat'* *'efm'* *'grepformat'* *'gfm'*
+                                       *'shellpipe'* *'sp'* *'makeef'* *'mef'*
+                                *'makeencoding'* *'menc'* *'quickfixtextfunc'*
+                                                                      *'qftf'*
 - errorfile (ef), errorformat (efm), grepformat (gfm), grepprg (gp), makeef
   (mef), makeencoding (menc), makeprg (mp), quickfixtextfunc (qftf), shellpipe
   (sp), and switchbuf (swb) are for the commands under |vi-lists-of-errors|.
@@ -2637,13 +2755,11 @@ Completing words
 Checking the spelling
     mkspellmem.
 
-                                 *'delcombine'* *'deco'* *'insertmode'* *'im'*
-                                       *'isfname'* *'isf'* *'isident'* *'isi'*
+                             *'delcombine'* *'deco'* *'formatlistpat'* *'flp'*
+                                     *'insertmode'* *'im'* *'isident'* *'isi'*
                                 *'jumpoptions'* *'jop'* *'quoteescape'* *'qe'*
-                            *'varsofttabstop'* *'vsts'* *'vartabstop'* *'vts'*
 Editing text
-    delcombine, formatlistpat, insertmode, isfname, isident, jumpoptions,
-    quoteescape, varsofttabstop, vartabstop.
+    delcombine, formatlistpat, insertmode, isident, jumpoptions, quoteescape.
 
                                   *'isprint'* *'isp'* *'messagesopt'* *'mopt'*
                                 *'redrawtime'* *'rdt'* *'showcmdloc'* *'sloc'*
@@ -2737,13 +2853,12 @@ OPTION? shows it. Only nocompatible and encoding=utf-8 say so when they get
 another value.
 
 In the options that vi has, a word that Vim knows and that means nothing here
-is left out, and the others count: block, insert, and all of virtualedit,
-fuzzy, nosort, and preinsert of completeopt, uhex of display, list of
-breakindentopt, screenline of cursorlineopt, number of signcolumn, diff of
-foldmethod, stl, stlnc, and diff of fillchars, conceal of listchars, a folder
-with ; of path, lastused of wildmode, the letters a, b, m, p, v, w, B, M, and
-] of formatoptions, and the single bells of belloff, which can be empty or
-all.
+is left out, and the others count: insert and all of virtualedit, fuzzy,
+nosort, and preinsert of completeopt, uhex of display, list of breakindentopt,
+screenline of cursorlineopt, number of signcolumn, stl and stlnc of fillchars,
+conceal of listchars, a folder with ; of path, lastused of wildmode, the
+letters a, b, m, and ] of formatoptions, and the single bells of belloff,
+which can be empty or all.
 
                         *'nrformats'* *'nf'* *'lazyredraw'* *'lz'* *'ttyfast'*
                                                              *'tf'* *'secure'*
@@ -2828,7 +2943,7 @@ FILES                                                               *vi-files*
     Settings for all users, which come first.
 
                                *~/.vimrc* *~/.vim/vimrc* *~/.config/vim/vimrc*
-                                                                     *~/.exrc*
+                                              *~/.exrc* *$MYVIMRC* *$MYVIMDIR*
 ~/.vimrc, ~/.vim/vimrc, ~/.config/vim/vimrc, ~/.exrc
     Your settings, one command on a line. The first that there is of these is
     read: the commands in the variable VIMINIT, the first two files, the third
@@ -2836,7 +2951,8 @@ FILES                                                               *vi-files*
     ~/.config, the commands in the variable EXINIT, and ~/.exrc. Without any
     of them, vi has the settings of Debian's: incsearch, showcmd, wildmenu,
     scrolloff=5, history=200, nrformats=bin,hex, Q for gq, and a Ctrl-U that
-    is a step of undo by itself.
+    is a step of undo by itself. The variable $MYVIMRC has the name of the
+    file, as in :e $MYVIMRC, and $MYVIMDIR its folder ~/.vim or ~/.config/vim.
 
                                                                        *.exrc*
 .exrc
@@ -2858,7 +2974,7 @@ also in the text of :append. With -u it does not, until :set nocompatible.
     Folders with files that vi reads by itself, as Plug-ins says, and with
     colors, compiler, and doc.
 
-                                                                    */var/tmp*
+                                                            */var/tmp* *$HOME*
 /var/tmp
     A copy of the edits is kept here for -r while a file has changes that are
     not saved. The option directory names other folders with commas between
@@ -2912,7 +3028,8 @@ back, and a view does that for one window. They have commands of the script
 language, so that you can read and change them, and Vim reads those of vi, and
 vi those of Vim.
 
-                                                           *:mks* *:mksession*
+                               *:mks* *:mksession* *'sessionoptions'* *'ssop'*
+                                                             *SessionLoadPost*
 :mks [FILE]
     Write a session, to Session.vim if there is no name. ! writes over a file
     that is there. vi -S Session.vim starts with it, and :source reads it
@@ -2932,7 +3049,7 @@ vi those of Vim.
                                               *'vdir'* *'viewoptions'* *'vop'*
 :mkvie [N], :lo [N]
     Write a view of the file in this window, and bring it back: its folds,
-    options, mappings, and the place in it. Up to ten views have a number.
+    options, mappings, and the place in it. Up to nine views have a number.
     They are in the folder of the option viewdir (vdir), and viewoptions (vop)
     has the words for what is in one: cursor, curdir, folds, and options.
     These two lines in a startup file do it for all C files:
@@ -2998,8 +3115,9 @@ LIMITS                                                             *vi-limits*
 
 - In |vi-comparing-texts|, the changes of three or more texts can be split at
   other lines than in Vim where they touch each other, and linematch chooses
-  another pair in a few cases where two fit equally well. The cursor of the
-  other window can be some lines away from where Vim has it after a jump.
+  another pair in a few cases where two fit equally well. After changes of the
+  texts, a fold can be open where it is closed in Vim, and the other way
+  around.
 
 - What is missing of the script language is in the |vi-limits| of |vimscript|,
   among it other languages.
@@ -3008,6 +3126,7 @@ LIMITS                                                             *vi-limits*
   vimball. The list of a folder is vi's own: it shows the files of this
   machine, and it does not sort them another way, rename them, or delete them.
 
+                                                                   *:helpfind*
 - The help is that of vi, and has no names of Vim's chapters beyond the common
   ones. :helpfind and help in other languages are missing. :packadd,
   :packloadall, and :runtime are refused where :sandbox and modelines have
@@ -3026,6 +3145,7 @@ LIMITS                                                             *vi-limits*
   ModeChanged for keys such as x, those of the command line for input() and
   around q:, and FileType when a file is read again.
 
+                                                                       *<SNR>*
 - In an error that nobody catches, the number in <SNR>12_Name can be another
   one than in Vim, and the functions that led there are not all named.
 
@@ -3033,16 +3153,17 @@ LIMITS                                                             *vi-limits*
   options that are named above, and has no keys or commands of its own but
   those of your ftplugin files.
 
-- Vim colors some hundred more kinds of files, among them configurations of
-  nginx, systemd, and Git, XML, Lua, and assembler. The schemes of Vim that
-  are not named above are missing. Of its groups, those of single languages,
-  such as cComment and pythonString, are not here, so that a look for one of
-  them shows nowhere, and :syntax lists only your own rules. A rule that names
-  such a group in containedin is taken into what vi has for it: a comment, a
-  string, or the like. :ownsyntax is missing. :hi takes ctermul and ctermfont
-  without an effect. Markdown shows the code in a block without the colors of
-  its language, also with g:markdown_fenced_languages. An empty :set syntax=
-  gives the colors of the type and not none.
+                                                                  *:ownsyntax*
+- Vim colors some hundred more kinds of files, among them XML and assembler.
+  The schemes of Vim that are not named above are missing. Of its groups,
+  those of single languages, such as cComment and pythonString, are not here,
+  so that a look for one of them shows nowhere, and :syntax lists only your
+  own rules. A rule that names such a group in containedin is taken into what
+  vi has for it: a comment, a string, or the like. :ownsyntax is missing. :hi
+  takes ctermul and ctermfont without an effect. Markdown shows the code in a
+  block without the colors of its language, also with
+  g:markdown_fenced_languages. An empty :set syntax= gives the colors of the
+  type and not none.
 
 - On code as it is written, of 100 letters 98 to 100 have the color that they
   have in Vim. These differ. In shell scripts: options such as -n and
@@ -3051,11 +3172,14 @@ LIMITS                                                             *vi-limits*
   CSS: all after transition, functions of grid, and commas and points in the
   numbers of a color. In SQL: the names of rights after GRANT. In TypeScript:
   names after a colon that stand for values of an object. In a makefile:
-  variables in the later lines of a recipe. In Perl: code in the text after
-  <<. In PHP: names of classes with \ in front. In Markdown: links to a name,
-  and signs such as * between blanks. In Rust, C++, YAML, TOML, Ruby, and a
-  Dockerfile it is single words. A word that is not complete yet, or a text
-  whose end is missing, can look different while it is typed.
+  variables in the later lines of a recipe. In Lua: an end or a bracket too
+  many, which Vim marks as an error. In awk: a / after a name that divides it.
+  In the configuration of nginx: words in a value that are names of directives
+  too. In Perl: code in the text after <<. In PHP: names of classes with \ in
+  front. In Markdown: links to a name, and signs such as * between blanks. In
+  Rust, C++, YAML, TOML, Ruby, and a Dockerfile it is single words. A word
+  that is not complete yet, or a text whose end is missing, can look different
+  while it is typed.
 
 - No line has colors after its first 10,000 bytes, also with a synmaxcol of 0,
   and nothing after them starts or ends a comment or a text for the lines
@@ -3071,27 +3195,46 @@ LIMITS                                                             *vi-limits*
 
 - The rules of indentexpr are vi's own. For what is common they give the
   indents of Vim, and they can give others for chains of calls, lists in YAML,
-  pipes in a shell script, and cells of tables. In a makefile, = leaves every
-  line as it is. Below a rule, a typed line with one target before the colon
-  loses the tab, as in test:, and so does one that only make knows, such as X
-  = 1, X := 1, ifeq, and include. Vim leaves most of them the tab, and make
-  takes them for commands of the rule above then. What can be a command of a
-  shell keeps its tab: curl http://x, X=1, X+=1, several targets before a
-  colon, and an else or endif without an ifeq above. Ctrl-D takes the tab
-  away. = leaves each line of YAML and Python in the block that it is in, and
-  the texts after << in a shell script as they are, where Vim can change what
-  the file says. An entry at the top level of a YAML file that would say
-  something else with new indents, or that vi cannot read for certain, keeps
-  those that it has. In Java, a line that starts with throws, extends, or
-  implements can too. A type that is not named under indentexpr, and is not
-  like C, keeps the indent of the line above, also where Vim has rules for it.
+  pipes in a shell script, and cells of tables. In SQL, CMake, awk, and
+  Terraform, what is in a block goes deeper than its first line however deep
+  that is. In a makefile, = leaves every line as it is. Below a rule, a typed
+  line with one target before the colon loses the tab, as in test:, and so
+  does one that only make knows, such as X = 1, X := 1, ifeq, and include. Vim
+  leaves most of them the tab, and make takes them for commands of the rule
+  above then. What can be a command of a shell keeps its tab: curl http://x,
+  X=1, X+=1, several targets before a colon, and an else or endif without an
+  ifeq above. Ctrl-D takes the tab away. = leaves each line of YAML and Python
+  in the block that it is in, where Vim can change what the file says. An
+  entry at the top level of a YAML file that would say something else with new
+  indents, or that vi cannot read for certain, keeps those that it has. In
+  Java, a line that starts with throws, extends, or implements can too. A type
+  that is not named under indentexpr, and is not like C, keeps the indent of
+  the line above, also where Vim has rules for it.
 
+- In all languages with rules of indentexpr, and in C++, Java, C#, Lisp, and
+  TOML, a line that starts within a string, a text that ends with a word, as
+  after << or python3 <<, or a comment in brackets such as /* or #[==[ keeps
+  its blanks byte for byte, and so does the line that ends it where blanks in
+  front count. Vim moves most of them, which changes what the text says. The
+  code of a function between two $$ in SQL is such a text too. In a comment of
+  /* */, a line that starts with a * goes along with the first line. In C,
+  C++, Java, and C#, all lines of such a comment move as in Vim. In C, a
+  string that goes on after a \ at the end of its line moves as in Vim. A text
+  has to end: where no end is found up to the end of the file, what looked
+  like its start is taken for code, and the lines after it get their indents.
+  While you type, a text that began in the last 50 lines needs no end yet. In
+  SQL, a backslash in a string is a character or takes the next one, by what
+  gives a statement whose strings end, and a comment can have others in it. A
+  line of more than 10,000 bytes keeps its indent too.
+
+                                                                      *:sball*
 - Ctrl-W T, q:, and :sball run fewer or other events than in Vim.
 
 - When a timer changes the text while :s with c waits for an answer, the
   question ends with the next key, and vi says so. win_execute() cannot open
   the window of q:.
 
+                                                             *:wundo* *:rundo*
 - A file for undo is not in the format of Vim, whose name for it is another
   one. :wundo and :rundo are missing. After such a file was read, U takes
   nothing back.
@@ -3107,6 +3250,7 @@ LIMITS                                                             *vi-limits*
   such a command goes to another file, nothing is written, and if it sets
   readonly, :w needs a !.
 
+                                              *:hardcopy* *:winpos* *:winsize*
 - These commands of Vim are missing too, and a line fails at one: :hardcopy,
   for which :w !lp prints a text, and :winpos and :winsize, which only a
   window of a desktop has.
@@ -3281,8 +3425,8 @@ LIMITS                                                             *vi-limits*
 
 In a few places vi does what the text shows and Vim does not:
 
-- A text object that extends a selection, or that starts in the blanks between
-  words, can take a different amount of text.
+- A text object that extends a selection can take a different amount of text
+  at the start and the end of the file, and with a count at empty lines.
 
 - A case operator changes nothing when its motion goes nowhere. Vim changes a
   character.

@@ -1,0 +1,122 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "fresh"
+    },
+    {
+      "kind": "file",
+      "path": "fresh/a",
+      "text": "x\n"
+    },
+    {
+      "kind": "file",
+      "path": "fresh/after.vim",
+      "text": "set hidden\nau BufNewFile *.txt 0put ='new'\nau BufRead *.rd 0put ='read'\ncall writefile(['a'], 'a.rd')\nfor f in ['a.txt', 'a.rd']\n  exe 'e ' . f\n  call Note(f, &mod, getline(1, '$'))\n  call setline(1, 'more')\n  call Note(f, &mod)\n  sil! undo\n  call Note(f, &mod, getline(1, '$'))\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "hidden"
+    },
+    {
+      "kind": "file",
+      "path": "hidden/a",
+      "text": "one\ntwo\n"
+    },
+    {
+      "kind": "file",
+      "path": "hidden/b",
+      "text": "three\n"
+    },
+    {
+      "kind": "file",
+      "path": "hidden/after.vim",
+      "text": "func! Ls(what)\n  call Note(a:what, map(getbufinfo(), {_, b -> [fnamemodify(bufname(b.bufnr), ':t'), b.loaded, b.listed, b.hidden, b.changed]}), &bh, &bt)\nendfunc\nfor h in ['', 'hide', 'unload', 'delete', 'wipe']\n  for hid in [0, 1]\n    let &hidden = hid\n    exe 'e a | let &l:bufhidden = h'\n    call cursor(2, 2)\n    e b\n    call Ls('bh=' . h . ' hid=' . hid)\n    silent! b a\n    call Ls('back')\n    call Note(getcurpos()[1:2], &bh)\n    silent! %bwipe!\n  endfor\nendfor\ne a | setl bh=wipe | split b | call Ls('split') | wincmd p | close | call Ls('closed')\n%bwipe!\ne a | setl bh=wipe | call setline(1, 'x') | call Try('e b') | call Ls('changed') | call Try('e! b') | call Ls('forced')\n%bwipe!\ne a | setl bh=delete | call setline(1, 'x') | call Try('hide e b') | call Ls('hide') | call Try('b 1') | call Ls('b1')\n%bwipe!\ne a | setl bh=unload | call setline(1, 'x') | set hidden | call Try('e b') | call Ls('hidden') | call Note(getbufline('a', 1, '$'))\n%bwipe!\ncall Try('setl bh=what') | call Try('setl bt=what') | call Note(&bh, &bt)\ne a | tabe b | setl bh=wipe | tabclose | call Ls('tab')\ncall Note(execute('ls!'))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "writecmd"
+    },
+    {
+      "kind": "file",
+      "path": "writecmd/a",
+      "text": "one\n"
+    },
+    {
+      "kind": "file",
+      "path": "writecmd/b",
+      "text": "two\n"
+    },
+    {
+      "kind": "file",
+      "path": "writecmd/after.vim",
+      "text": "au BufWriteCmd * call Note('write', expand('<afile>:t'), &bt) | set nomod\ncall Try('w b') | call Try('w! b') | call Try('1,1w b') | call Try('w >> b')\nsetl bt=acwrite | call Try('w b') | call Try('w! b')\nau FileWriteCmd,FileAppendCmd * call Note('part', expand('<afile>:t'), v:cmdbang)\ncall Try('1,1w b') | call Try('1,1w! b') | call Try('w >> b') | call Try('sav b')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "leave"
+    },
+    {
+      "kind": "file",
+      "path": "leave/a",
+      "text": "one\n"
+    },
+    {
+      "kind": "file",
+      "path": "leave/b",
+      "text": "two\n"
+    },
+    {
+      "kind": "file",
+      "path": "leave/after.vim",
+      "text": "au BufWinLeave,BufUnload * call Note('leave', expand('<afile>:t'), winnr('$'))\nau VimLeavePre * call Note('last', winnr('$'), winnr(), tabpagenr('$'), map(range(1, winnr('$')), 'bufname(winbufnr(v:val))')) | call writefile(g:log, 'out')\nsplit b | tabe b | vsplit a\n"
+    },
+    {
+      "kind": "file",
+      "path": "leave/keys",
+      "text": "\u001b:call Done()\r"
+    },
+    {
+      "kind": "directory",
+      "path": "view"
+    },
+    {
+      "kind": "file",
+      "path": "view/a.c",
+      "text": "int a;\n/* {{{ one */\nint b;\nint c;\n/* }}} */\nint d;\nint e;\nint f;\n"
+    },
+    {
+      "kind": "directory",
+      "path": "view/sub"
+    },
+    {
+      "kind": "file",
+      "path": "view/sub/b",
+      "text": "text\n"
+    },
+    {
+      "kind": "file",
+      "path": "view/after.vim",
+      "text": "set viewdir=~/v\nfunc! Show(what)\n  call Note(a:what, getcurpos()[1:2], map(range(1, line('$')), 'foldlevel(v:val)'), map(range(1, line('$')), 'foldclosed(v:val)'), &fdm, &ts, &nu, &wrap, &tw, &ft, maparg('x', 'n'), fnamemodify(getcwd(), ':t'), &syn, &tags)\nendfunc\nsetl fdm=manual ts=3 nu nowrap tw=33 | nmap <buffer> x dd\n2,3fold | 5,7fold | 5,8fold | norm! zR\n6foldclose\ncall cursor(4, 3) | call Show('made')\nredraw\nmkview\ncall Note(map(glob('~/v/*', 0, 1), {_, f -> fnamemodify(f, ':t')[-10:]}))\ne! sub/b | bwipe a.c | e a.c | call Show('again')\nloadview | call Show('loaded')\nsetl ts=5 | norm! zEgg\nmkview 1 | setl ts=6 | call cursor(5, 2) | redraw | mkview 2\n%bwipe | e a.c | loadview 1 | call Show('one') | loadview 2 | call Show('two') | loadview | call Show('none')\ncall Try('loadview 3') | call Try('mkview 10') | call Try('mkview x')\ncall Note(map(glob('~/v/*', 0, 1), {_, f -> fnamemodify(f, ':t')[-10:]}))\nset viewoptions=cursor | setl ts=7 | call cursor(7, 1) | mkview 4 | setl ts=2 | call cursor(1, 1) | loadview 4 | call Show('cursor only')\nset viewoptions=folds | 3,4fold | norm! zR\ncall cursor(7, 1) | mkview 5 | setl ts=2 | norm! zE\ncall cursor(1, 1) | loadview 5 | 1 | call Show('folds only')\nset viewoptions=options | setl ts=9 | norm! zE\nmkview 6 | setl ts=2 | call cursor(3, 1) | loadview 6 | call Show('options only')\nset viewoptions=options,localoptions | setl ts=9 | mkview 7 | setl ts=2 | loadview 7 | call Show('localoptions')\nset viewoptions& | cd sub | mkview 8 | cd .. | loadview 8 | call Show('curdir')\nenew | call Try('mkview') | call Try('loadview')\nmkview! ~/own.vim | call Note(filereadable(expand('~/own.vim'))) | call Try('mkview ~/own.vim')\ne a.c | mkview! ~/own.vim | setl ts=4 | so ~/own.vim | call Show('own')\nau BufWinLeave *.c mkview\nau BufWinEnter *.c silent! loadview\nset vop& | setl ts=11 | call cursor(6, 1) | e sub/b | e a.c | call Show('events')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "undo"
+    },
+    {
+      "kind": "file",
+      "path": "undo/a",
+      "text": "x\n"
+    },
+    {
+      "kind": "file",
+      "path": "undo/after.vim",
+      "text": "undo | call Note('after')\ncall Note('err', v:errmsg, v:statusmsg)\ntry | undo | call Note('no throw') | catch | call Note(v:exception) | endtry\nredo | call Note('after')\ncall Note('err', v:errmsg)\ncall Note(execute('undo'))\ncall Note(execute('redo'))\ncall Try('undo 7')\ncall Note(execute('undo 0')[:-3])\ncall setline(1, 'y')\nundo | undo | call Note('after')\ncall Note(execute('undo'))\ncall Note(execute('earlier 3')[:-15])\ncall Note(execute('later 3')[:-15])\ncall Note(execute('later 3')[:-15])\nnorm! uu\ncall Note('err', v:errmsg, getline(1))\n\ncall Done()\n"
+    }
+  ]
+}

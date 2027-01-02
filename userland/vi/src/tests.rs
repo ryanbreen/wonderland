@@ -885,7 +885,7 @@ fn a_folder_shows_what_is_in_it() {
 
 #[test]
 fn a_list_stays_with_its_folder_and_opens_only_files() {
-    let root = std::env::temp_dir().join(format!("vi-place-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("vi-list-{}", std::process::id()));
     for (folder, text) in [("a", "right\n"), ("b", "wrong\n")] {
         std::fs::create_dir_all(root.join(folder)).unwrap();
         std::fs::write(root.join(folder).join("report"), text).unwrap();
@@ -907,7 +907,8 @@ fn a_list_stays_with_its_folder_and_opens_only_files() {
         let text = String::from_utf8(vi.editor.buffer.bytes()).unwrap();
         (text, String::from_utf8(vi.message.clone()).unwrap())
     };
-    // The list is of a, by the name that a has in a.
+    // The list is of a, by the name that a has in a. Other tests have names in this folder too.
+    let _turn = super::random::took_turn();
     after(&format!(":cd {name}\r:e .\r:cd ../b\r"));
     let list = after("").0;
     for name in ["socket", "endless"] {
@@ -927,6 +928,7 @@ fn a_list_stays_with_its_folder_and_opens_only_files() {
     // As the original does it, the text of a device is empty.
     let (text, said) = after(":e /dev/zero\r");
     assert_eq!((&text[..], &said[..]), ("", "\"/dev/zero\" is not a file"));
+    std::env::set_current_dir("/").unwrap();
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -1376,7 +1378,7 @@ fn a_slash_in_another_line_is_no_end_of_a_comment() {
 }
 
 /// What = makes of a text of some type, and what keys make of a new one.
-fn reindented(kind: &str, text: &str) -> String {
+pub(crate) fn reindented(kind: &str, text: &str) -> String {
     let keys = format!(":set sw=4 et inde={kind}\rgg=G");
     let text = edit(text.trim_end().as_bytes(), keys.as_bytes());
     String::from_utf8(text.editor.buffer.bytes()).unwrap()
@@ -1410,6 +1412,42 @@ fn a_new_indent_leaves_each_line_in_its_block() {
         "for a in b:\n        if c:\n                d\n        e\n        return\n        f\ng\n";
     let want = "for a in b:\n    if c:\n        d\n    e\n    return\n    f\ng\n";
     assert_eq!(reindented("python", text), want);
+}
+
+/// Each of these has the indents that it should have, and gets them back.
+#[test]
+fn a_text_without_indents_gets_those_of_its_blocks() {
+    let texts = [
+        (
+            "sql",
+            "begin\n    if a then b; end if;\n    while c loop\n        case d\n        when 1 then\n            e;\n        \
+             else\n            f;\n        end case;\n    end loop;\nexception\n    when g then\n        h;\nend;\n\
+             begin;\nselect case when i then j else k end;\ncommit;\n",
+        ),
+        (
+            "awk",
+            "function f(a,\n           b) {\n    if (a) {\n        c\n    } else if (b)\n        d\n    else {\n        \
+             return a &&\n               b\n    }\n    switch (c) {\n        case /x{/:\n            d / 2\n    }\n}\n\
+             /a/ { e }\n",
+        ),
+        (
+            "terraform",
+            "a \"b\" {\n    c = { for k, v in d :\n        k => v # {\n    }\n    e = f(\n        g,\n        {\n            \
+             h = 1\n        }\n    )\n}\n",
+        ),
+        (
+            "cmake",
+            "IF(a)\n    Set(b [[ ( ]] \"(\"\n        if)\nELSE()\n    c() # (\nENDIF()\nset(else d)\n",
+        ),
+    ];
+    for (kind, text) in texts {
+        let flat: Vec<&str> = text.lines().map(str::trim_start).collect();
+        assert_eq!(reindented(kind, &flat.join("\n")), text, "{kind}");
+    }
+    // The lines of a text that ends with a word are not the language's own.
+    let text = "a {\nb = <<-C\n  d {\n  C\ne = 1\n}\n";
+    let want = "a {\n    b = <<-C\n  d {\n  C\n    e = 1\n}\n";
+    assert_eq!(reindented("terraform", text), want);
 }
 
 #[test]

@@ -1596,8 +1596,14 @@ impl Editor {
         let result = self.run_stored(boxed, |editor| {
             editor.set_value(&[scope, name].concat(), &value)
         });
+        if matches!(
+            result,
+            Err(super::settings::INVALID | super::status::ILLEGAL)
+        ) {
+            // Measured: these do not name the option.
+            self.detail.clear();
+        }
         result.map_err(|error| match error {
-            // Measured: this one does not name the option.
             "Expected positive number" => "E487: Argument must be positive",
             error => error,
         })

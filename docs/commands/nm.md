@@ -4,7 +4,7 @@
 
 List symbols in ELF objects.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in 37 of its [42 test cases](../../userland/nm/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in 40 of its [42 test cases](../../userland/nm/suite).
 
 ## Examples
 

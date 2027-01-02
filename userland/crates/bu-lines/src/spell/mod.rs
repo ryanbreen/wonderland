@@ -1436,7 +1436,7 @@ fn end_of(value: &[u8]) -> Option<Pattern> {
         cursor: Place { row: 1, col: 0 },
         mark: &|_| None,
         area: None,
-        tabstop: 8,
+        tabstop: crate::Stops::EIGHT,
         outer: Outer::No,
     };
     Pattern::new(value, None, &context).ok()

@@ -1,0 +1,37 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "letters"
+    },
+    {
+      "kind": "file",
+      "path": "letters/a",
+      "text": "one two three four five six seven eight nine ten\n"
+    },
+    {
+      "kind": "file",
+      "path": "letters/after.vim",
+      "text": "func! T(fo, tw, lines, keys)\n  enew! | let &fo = a:fo | let &tw = a:tw | set com=:#,fb:- js&vim\n  call setline(1, a:lines)\n  exe \"normal! \" . a:keys\n  call Note(a:fo, a:tw, strtrans(a:keys), getline(1, '$'), getcurpos()[1:2])\nendfunc\nlet s:p = ['one two three  four five.  six. seven e. nine ', 'ten eleven. twelve  ', 'thirteen', '', 'a. b. c. d. e. f. g. h. i. j.', '- item one two three. four five ', '  six seven ', 'eight', '# a comment that goes on ', '# and. on']\nfor f in ['tcq', 'tcqw', 'tcqp', 'tcqwp', 'tcqv', 'tcqvl', 'tqw', 'tcqw2', 'tcqw1', 'tcqnw']\n  for w in [8, 14, 30]\n    call T(f, w, s:p, 'gggqG')\n    call T(f, w, s:p, 'gggwG')\n    call T(f, w, ['x'], \"Aone two three  four five. six seven.  eight nine ten. eleven\")\n    call T(f, w, ['one two three four five six'], \"4wiNEW words here. and \")\n    call T(f, w, ['one two three four five six'], \"A seven eight. nine ten\")\n    call T(f, w, ['# one two three'], \"A four five. six seven eight nine  ten eleven\")\n  endfor\nendfor\nfor f in ['tcq', 'tcqM', 'tcqB', 'tcqMB', 'tcqw']\n  call T(f, 20, ['漢字', 'abc', '漢字', '漢字', 'é', 'é', 'abc', 'é漢', 'def ', 'ghi.', 'x', ') y'], 'ggJJJJJJJJJJJ')\n  call T(f, 20, ['漢字', 'abc', '漢字', '漢字', 'é', 'é', 'abc', 'é漢', 'def'], 'gggqG')\n  call T(f, 20, ['漢字', 'abc', '漢字', '漢字', 'é', 'é', 'abc', 'é漢', 'def'], \":%j\\<CR>\")\n  call T(f, 20, ['漢字', 'abc', '漢字', '漢字'], \"VGgJ\")\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "lone"
+    },
+    {
+      "kind": "file",
+      "path": "lone/a",
+      "text": "x\n"
+    },
+    {
+      "kind": "file",
+      "path": "lone/after.vim",
+      "text": "func! T(fo, tw, lines, keys)\n  enew! | let &fo = a:fo | let &tw = a:tw | set com=:# noai\n  call setline(1, a:lines)\n  call feedkeys(a:keys, 'xt')\n  call Note(a:fo, a:tw, strtrans(a:keys), getline(1, '$'), getcurpos()[1:2])\nendfunc\nfor f in ['tcq1', 'tcq1w']\n  for w in [5, 8, 12]\n    for l in ['a b c d e f g h i j k', 'one a b c d two a b c three', 'a comment', '# a comment', '# a b c comment goes', 'x longerword y longerword z', 'one x longerword y longerword z', 'some I am a word a']\n      call T(f, w, [l], 'gqq')\n      call T(f, w, [''], 'A' . l . \"\\<Esc>\")\n    endfor\n  endfor\nendfor\n\ncall Done()\n"
+    }
+  ]
+}
