@@ -4,7 +4,7 @@
 
 Rotate, compress, and mail logs.
 
-Compared with **logrotate 3.22.0**, the version in Debian 13, in 12 of its [18 test cases](../../userland/logrotate/suite).
+Compared with **logrotate 3.22.0**, the version in Debian 13, in 12 of its [19 test cases](../../userland/logrotate/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -19,7 +19,7 @@ logrotate [-dfv] [-s STATE] [-l LOG] [-m COMMAND] CONFIG ...
 
 Each CONFIG is a file, or a folder whose files are read in order. A block names logs before an opening brace, and holds the directives for them. A directive before the first block, or between blocks, sets the default for the blocks that follow. Start a name with a slash, or put it in double quotes. Patterns with \*, ?, and \[ ] match in every part of a path. A comment starts with # on a line of its own.
 
-A wrong line in a block is reported, and the block is skipped. Outside of a block, it drops the blocks of its file. An unknown directive is reported and ignored. A file that its group or others can write is refused when root runs the command, and so is one that is not root's.
+A wrong line in a block is reported, and the block is skipped. Outside of a block, it ends the file: the blocks before it count, and those after it do not. An unknown directive is reported and ignored. A file that its group or others can write is refused when root runs the command, and so is one that is not root's.
 
 ## Options
 
