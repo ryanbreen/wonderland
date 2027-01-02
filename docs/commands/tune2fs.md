@@ -4,7 +4,7 @@
 
 Show or change the settings of ext2, ext3, or ext4.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 34 of its [36 test cases](../../userland/tune2fs/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 34 of its [39 test cases](../../userland/tune2fs/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -57,6 +57,9 @@ Change what the superblock of a filesystem says, in every copy of it, and with t
 
 - **`-m PERCENT`**, **`-r BLOCKS`**\
   Reserve up to half of the filesystem.
+
+- **`-s 0|1`**\
+  With 1, say that the superblock has copies in few groups already. An old filesystem with a copy in every group stays as it is, and the exit status is 1. So does any filesystem with 0.
 
 - **`-M DIRECTORY`**\
   Record where the filesystem was last mounted.

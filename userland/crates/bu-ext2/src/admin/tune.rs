@@ -120,6 +120,8 @@ pub(super) struct Changes {
     interval: Option<usize>,
     percent: Option<f64>,
     reserved: Option<u64>,
+    /// Whether the copies of the superblock are to be few.
+    sparse: Option<bool>,
     checked: Option<Timestamp>,
     user: Option<usize>,
     label: Option<Vec<u8>>,
@@ -173,6 +175,16 @@ impl Changes {
                             .filter(|n| (-32768..=16000).contains(n))
                             .ok_or_else(|| bad("mounts count"))?,
                     );
+                }
+                // As atoi(3) reads it, and no other number means anything.
+                "s" => {
+                    let digits = text.trim_start().trim_start_matches('+');
+                    let end = digits.find(|c: char| !c.is_ascii_digit()).unwrap_or(digits.len());
+                    changes.sparse = match digits[..end].trim_start_matches('0') {
+                        "" if !digits.starts_with('-') => Some(false),
+                        "1" => Some(true),
+                        _ => None,
+                    };
                 }
                 "e" => {
                     let known = ["continue", "remount-ro", "panic"];
@@ -376,6 +388,17 @@ impl Changes {
         if let Some(user) = self.user {
             put(&mut disk.sb, 80, user);
             writeln!(out, "Setting reserved blocks uid to {user}")?;
+        }
+        match self.sparse {
+            Some(true) if disk.restrict() & 1 == 0 => {
+                return Err(refused("the copies of the superblock cannot be made fewer"));
+            }
+            Some(true) => writeln!(bu_sys::messages(), "\nThe filesystem already has sparse superblocks.")?,
+            Some(false) => {
+                let text = "\nClearing the sparse superblock flag not supported.\n";
+                return Err(super::reported(text.into(), 1));
+            }
+            None => {}
         }
         if let Some(label) = &self.label {
             if label.len() > 16 {

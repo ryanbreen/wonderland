@@ -92,6 +92,9 @@ Set the volume name, of up to 16 bytes.
 .BI \-m " PERCENT" "\fR, \fP\-r" " BLOCKS"
 Reserve up to half of the filesystem.
 .TP
+.BR \-s " 0|1"
+With 1, say that the superblock has copies in few groups already. An old filesystem with a copy in every group stays as it is, and the exit status is 1. So does any filesystem with 0.
+.TP
 .BI \-M " DIRECTORY"
 Record where the filesystem was last mounted.
 .TP

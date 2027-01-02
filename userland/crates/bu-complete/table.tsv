@@ -864,7 +864,7 @@ ts	-	--help -i --increment -m --monotonic -r -s --since --version
 tset	=reset
 tsort		--help --version
 tty	-	--help --quiet -s --silent --version
-tune2fs		-C:- -c: -E: -e: -f -g:group --help -I:- -i: -J: -j -L: -l -M:dir -m:- -O: -o: -Q: -r: -T:- -U:- -u:user --version -z:file
+tune2fs		-C:- -c: -E: -e: -f -g:group --help -I:- -i: -J: -j -L: -l -M:dir -m:- -O: -o: -Q: -r: -s:0,1 -T:- -U:- -u:user --version -z:file
 type	name	-a -f -P -p -t
 typeset	=declare
 tzselect		-c: --help -n:- --version

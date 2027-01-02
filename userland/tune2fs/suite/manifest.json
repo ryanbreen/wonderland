@@ -473,6 +473,9 @@
     {"id": "smaller-inodes", "argv": ["-I", "128", "disk"], "source": "gnu", "fixture": "ext4-whole", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
     {"id": "to-other-uses", "argv": ["-O", "casefold,encrypt,verity,ea_inode,stable_inodes", "disk"], "source": "gnu", "fixture": "plain", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
     {"id": "feature-not-there", "argv": ["-O", "^has_journal,^extent", "disk"], "source": "gnu", "fixture": "plain", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
-    {"id": "mount-protection", "argv": ["-E", "mmp_update_interval=7", "-O", "mmp", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}}
+    {"id": "mount-protection", "argv": ["-E", "mmp_update_interval=7", "-O", "mmp", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
+    {"id": "few-copies", "argv": ["-s", "1", "-L", "new", "disk"], "source": "gnu", "fixture": "plain", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
+    {"id": "many-copies", "argv": ["-L", "new", "-s", "0", "disk"], "source": "gnu", "fixture": "plain", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
+    {"id": "neither", "argv": ["-s", "2", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}}
   ]
 }

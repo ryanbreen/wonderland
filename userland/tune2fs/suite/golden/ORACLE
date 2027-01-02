@@ -34,3 +34,6 @@ smaller-inodes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935733
 to-other-uses	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tune2fs	e2fsprogs 1.47.2-3+b12
 feature-not-there	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tune2fs	e2fsprogs 1.47.2-3+b12
 mount-protection	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tune2fs	e2fsprogs 1.47.2-3+b12
+few-copies	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tune2fs	e2fsprogs 1.47.2-3+b12
+many-copies	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tune2fs	e2fsprogs 1.47.2-3+b12
+neither	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tune2fs	e2fsprogs 1.47.2-3+b12
