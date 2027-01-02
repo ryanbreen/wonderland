@@ -44,3 +44,4 @@ large-epoch	stdout	batteries/large-scripts/bash-utility	-?\d{7,}(-?\d{7,})*(?===
 large-pids	stdout,stderr	batteries/large-scripts/hbase,batteries/large-scripts/tomcat,batteries/large-scripts/zookeeper	(?<=kill: \()\d+(?=\))|(?<=PID[ =:])\d+|(?<=PID: )\d+|(?<=process )\d+	{pid}	The kernel numbers the processes that the script starts.
 large-host	stdout,stderr	batteries/large-scripts/hbase	(?<=hbase-user-master-)(test|breenix)\b	{host}	The name of the machine is in those of the server's files.
 large-ps	stdout	batteries/large-scripts/tomcat	^(user|tester) +\d+ +(\d+ +\d+) \d\d:\d\d	{user} {pid} \2 {now}	A line of ps about the server.
+large-snapshot	stdout,stderr	batteries/large-scripts/zfsnap	(?<=@)20\d\d-\d\d-\d\d_\d\d\.\d\d\.\d\d(?=--2w\b)	{now}	A new snapshot is named by the time.

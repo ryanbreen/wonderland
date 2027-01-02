@@ -110,12 +110,9 @@ tldr-sh	ours	e077913900a6	0	same	-	-	873.8	1099.2	0.79	0.79-0.96	-	-	-
 tmpmail	breenix	ce0fe6320e88	0	same	-	-	73.7	315.4	-	-	-	-	-
 tmpmail	debian	-	0	the reference	-	-	315.4	315.4	-	-	-	-	-
 tmpmail	ours	e077913900a6	0	same	-	-	232.9	315.4	0.74	0.61-0.93	-	-	-
+tomcat	breenix	ce0fe6320e88	0	same	-	-	2060.4	1199.6	-	-	-	-	-
+tomcat	debian	-	0	the reference	-	-	1199.6	1199.6	-	-	-	-	-
+tomcat	ours	cb5c377aa887	0	same	-	-	1275.8	1199.6	1.06	0.59-1.90	-	-	-
 tomdoc-sh	breenix	ce0fe6320e88	0	same	-	-	419.9	1720.1	-	-	-	-	-
 tomdoc-sh	debian	-	0	the reference	-	-	1720.1	1720.1	-	-	-	-	-
 tomdoc-sh	ours	e077913900a6	0	same	-	-	1449.0	1720.1	0.84	0.66-1.06	-	-	-
-zfsnap	breenix	ce0fe6320e88	0	differs: stdout, stderr	-	-	110.2	413.6	-	-	-	-	-
-zfsnap	debian	-	0	the reference	-	-	413.6	413.6	-	-	-	-	-
-zfsnap	ours	e077913900a6	0	same	-	-	352.5	413.6	0.85	0.79-1.02	-	-	-
-zookeeper	breenix	ce0fe6320e88	0	differs: stdout, files	-	-	2083.2	2352.3	-	-	-	-	-
-zookeeper	debian	-	0	the reference	-	-	2352.3	2352.3	-	-	-	-	-
-zookeeper	ours	e077913900a6	0	same	-	-	2211.5	2352.3	0.94	0.94-0.96	-	-	-
