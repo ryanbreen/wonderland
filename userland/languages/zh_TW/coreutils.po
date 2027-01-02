@@ -265,6 +265,9 @@ msgstr "沒有給 -r；略過目錄 %s"
 msgid "cannot move %s to %s"
 msgstr "無法把 %s 移動到 %s"
 
+msgid "cannot copy cyclic symbolic link %s"
+msgstr "無法複製循環的符號連結 %s"
+
 msgid "cannot copy %s to %s"
 msgstr "無法把 %s 複製到 %s"
 

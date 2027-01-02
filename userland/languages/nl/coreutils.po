@@ -265,6 +265,9 @@ msgstr "-r niet opgegeven; map %s wordt overgeslagen"
 msgid "cannot move %s to %s"
 msgstr "kan %s niet naar %s verplaatsen"
 
+msgid "cannot copy cyclic symbolic link %s"
+msgstr "kan cyclische symbolische koppeling %s niet kopiëren"
+
 msgid "cannot copy %s to %s"
 msgstr "kan %s niet naar %s kopiëren"
 

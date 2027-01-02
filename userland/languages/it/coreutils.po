@@ -265,6 +265,9 @@ msgstr "-r non indicato; directory %s omessa"
 msgid "cannot move %s to %s"
 msgstr "impossibile spostare %s in %s"
 
+msgid "cannot copy cyclic symbolic link %s"
+msgstr "impossibile copiare il collegamento simbolico ciclico %s"
+
 msgid "cannot copy %s to %s"
 msgstr "impossibile copiare %s in %s"
 

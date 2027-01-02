@@ -265,6 +265,9 @@ msgstr "не вказано -r; каталог %s пропущено"
 msgid "cannot move %s to %s"
 msgstr "не вдається перемістити %s в %s"
 
+msgid "cannot copy cyclic symbolic link %s"
+msgstr "не вдається скопіювати циклічне символьне посилання %s"
+
 msgid "cannot copy %s to %s"
 msgstr "не вдається скопіювати %s в %s"
 

@@ -265,6 +265,9 @@ msgstr "-r の指定がないのでディレクトリ %s を省きます"
 msgid "cannot move %s to %s"
 msgstr "%s を %s へ移動できません"
 
+msgid "cannot copy cyclic symbolic link %s"
+msgstr "循環しているシンボリックリンク %s をコピーできません"
+
 msgid "cannot copy %s to %s"
 msgstr "%s を %s へコピーできません"
 

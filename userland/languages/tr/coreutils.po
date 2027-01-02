@@ -265,6 +265,9 @@ msgstr "-r verilmedi; dizin %s atlanıyor"
 msgid "cannot move %s to %s"
 msgstr "%s, %s konumuna taşınamıyor"
 
+msgid "cannot copy cyclic symbolic link %s"
+msgstr "döngüsel sembolik bağ %s kopyalanamıyor"
+
 msgid "cannot copy %s to %s"
 msgstr "%s, %s konumuna kopyalanamıyor"
 

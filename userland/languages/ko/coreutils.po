@@ -265,6 +265,9 @@ msgstr "-r이 없어 디렉터리 %s 건너뜀"
 msgid "cannot move %s to %s"
 msgstr "%s 파일을 %s(으)로 옮길 수 없음"
 
+msgid "cannot copy cyclic symbolic link %s"
+msgstr "순환하는 심볼릭 링크 %s 파일을 복사할 수 없음"
+
 msgid "cannot copy %s to %s"
 msgstr "%s 파일을 %s(으)로 복사할 수 없음"
 
