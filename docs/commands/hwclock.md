@@ -6,6 +6,8 @@ Read and set the hardware clock.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in 15 of its [18 test cases](../../userland/hwclock/suite).
 
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
+
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 

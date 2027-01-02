@@ -37,6 +37,13 @@ pub(crate) fn just_created(src: &Path, dst: &Path) -> io::Error {
     said(io::ErrorKind::AlreadyExists, text)
 }
 
+/// The copy would go where a link leads that this command has made.
+pub(crate) fn through_own(src: &Path, dst: &Path) -> io::Error {
+    let (to, from) = (bu_quote::diagnostic(dst), bu_quote::diagnostic(src));
+    let text = tr!("will not copy %s through just-created symlink %s", from, to);
+    said(io::ErrorKind::AlreadyExists, text)
+}
+
 /// `what` is a message with the quoted name of `path`.
 pub(crate) fn cannot(path: &Path, what: fn(Quoted) -> Message) -> impl FnOnce(io::Error) -> io::Error + '_ {
     move |error| failed(error, || what(bu_quote::diagnostic(path)))

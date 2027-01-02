@@ -424,6 +424,9 @@ msgstr "soort reservekopie"
 msgid "interrupted"
 msgstr "onderbroken"
 
+msgid "cannot tell whether %s is just-created"
+msgstr "kan niet vaststellen of %s zojuist is gemaakt"
+
 msgid "will not overwrite just-created %s with %s"
 msgstr "het zojuist gemaakte %s wordt niet overschreven met %s"
 

@@ -109,9 +109,11 @@ Inside a directory that it made or entered, cp works on that directory itself an
 
 A backup that would replace a file that the same command just made, or an earlier backup of its own, is refused; the original replaces it. So is a backup that would replace or move a link through which SOURCE was named.
 
+Some file systems take two names for one, such as Case and case, or the two forms of an accented letter. cp asks the file system about that. When two files of one command would get one place there, the first copy stays, cp names the second file and leaves it out, and the exit status is 1. When the file system does not answer, cp leaves the second file out too, and says why. Linux also finds a file on a FAT disk by a short name such as LONGNA\~1.TXT, which ls does not show. A SOURCE with that name replaces a file that had it before, as if the name were given in full.
+
 When another program puts a file at DEST while cp makes a backup, cp fails, and leaves that file and the backup. Numbered backups that several programs make of one name at the same moment get a number each, and in the original one can replace another. An error or a signal can leave a part of the copy at DEST, as in the original, and with `-b` the old file then has the name of its backup. FreeBSD and some file systems, such as NFS, cannot rename a file only where the new name is free. There cp looks once more just before it makes the backup, which replaces a file that takes its name after that look.
 
-With several directories, a file of a later one is written through a link to a file that an earlier one brought, as in the original. `--remove-destination` puts the file in the link's place. Combining `--backup` with `--no-clobber`, or with an `--update` of none or none-fail, fails.
+With several directories, a file of a later one does not go through a link that an earlier one brought, and cp names it and fails. The original writes to the file that the link leads to. `--remove-destination` puts the file in the link's place. Combining `--backup` with `--no-clobber`, or with an `--update` of none or none-fail, fails.
 
 With `-l`, `-s`, `-f`, or `--remove-destination`, what takes the place of a file is made beside it, under a name that begins with `.bu-copy-`, and then gets its name. So a file is still there when the link to replace it cannot be made, as one to another file system. The original removes the file first. With `-al`, a symbolic link does not take the place of an existing file, and in the original it does: add `-f`.
 
@@ -120,6 +122,8 @@ With `-l`, `-s`, `-f`, or `--remove-destination`, what takes the place of a file
 On Linux, `-u` can copy a file that changed within a few milliseconds of DEST, where the original finds the two times the same and skips it.
 
 Wonderland sets no security labels. `-Z` has no effect and `--context=LABEL` gives a warning.
+
+As in GNU, cp `-R` DIR/ TO copies the folder DIR itself, where the cp of macOS copies what is in it: DIR/. means that in both. On macOS, `-c` is no option, and cp copies the data and does not clone it. The cp of macOS also copies extended attributes, and this one only with `--preserve=xattr`, or with `-a`.
 
 ## Related
 

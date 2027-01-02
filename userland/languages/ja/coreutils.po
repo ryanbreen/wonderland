@@ -424,6 +424,9 @@ msgstr "バックアップの種類"
 msgid "interrupted"
 msgstr "中断されました"
 
+msgid "cannot tell whether %s is just-created"
+msgstr "%s が作ったばかりのものかどうか判断できません"
+
 msgid "will not overwrite just-created %s with %s"
 msgstr "作ったばかりの %s を %s で上書きしません"
 

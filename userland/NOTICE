@@ -31,8 +31,8 @@ The text files in data/unicode come from the Unicode Character Database 17.0.0
 (https://www.unicode.org/Public/17.0.0/ucd/), and those whose names start with
 Idna from https://www.unicode.org/Public/17.0.0/idna/.
 crates/bu-locale/src/width.rs, crates/bu-pcre/src/folds.rs,
-crates/bu-pcre/src/properties.rs, and
-crates/bu-idn/src/tables.rs are generated from them.
+crates/bu-pcre/src/properties.rs,
+crates/bu-copy/src/forms.rs, and crates/bu-idn/src/tables.rs are generated from them.
 crates/bu-locale/src/tables.rs comes from the Unicode Consortium's mapping
 files at https://www.unicode.org/Public/MAPPINGS/.
 The other files in crates/bu-locale/src/east_asian,

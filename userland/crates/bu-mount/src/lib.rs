@@ -217,21 +217,14 @@ pub fn mounts() -> io::Result<Vec<Mount>> {
     }
 }
 /// macOS and FreeBSD list mounts through getfsstat(2), which gives each
-/// one's source, target, and type, and on FreeBSD the options. The fields it does
-/// not give stay empty, the root within the mounted file system included.
+/// one's source, target, type, and options. The fields it does not give stay empty, the root within the mounted file system included.
 #[cfg(not(any(target_os = "breenix", target_os = "linux")))]
 pub fn mounts() -> io::Result<Vec<Mount>> {
     Ok(bu_sys::mounts()?
         .into_iter()
         .map(|m| Mount {
-            #[cfg(target_os = "freebsd")]
             options: m.options.clone(),
-            #[cfg(target_os = "freebsd")]
             vfs: m.options,
-            #[cfg(not(target_os = "freebsd"))]
-            options: OsString::new(),
-            #[cfg(not(target_os = "freebsd"))]
-            vfs: OsString::new(),
             id: None,
             parent: None,
             device: None,

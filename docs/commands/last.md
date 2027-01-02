@@ -6,7 +6,7 @@ List past sessions.
 
 Compared with **util-linux 2.38.1** in 22 and with **wtmpdb 0.73.0** in 8 of its [30 test cases](../../userland/last/suite).
 
-[Where it works](#where-it-works) says how the systems differ.
+**[Where it works](#where-it-works):** Linux: yes · macOS: only files (`-f`) · FreeBSD: yes · Breenix: yes
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

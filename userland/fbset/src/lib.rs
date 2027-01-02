@@ -145,6 +145,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<OsString> = argv.skip(1).collect();
     let done = match work::parse(&args) {
         Ok(work) if cfg!(target_os = "breenix") && work.device.is_none() => breenix::run(&work),
+        Ok(work) if cfg!(target_os = "macos") && work.device.is_none() => {
+            Err("fbset: not supported on macOS".into())
+        }
         Ok(work) => device(&work),
         // The original answers a line that it cannot read in the same way.
         Err(Stop::Help) => output(HELP),

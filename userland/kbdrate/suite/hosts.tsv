@@ -3,3 +3,8 @@ rate	linux-unsupported	console
 rate-delay	linux-unsupported	console
 silent	linux-unsupported	console
 long	linux-unsupported	console
+defaults	stderr	macos
+rate	stderr	macos
+rate-delay	stderr	macos
+silent	stderr	macos
+long	stderr	macos

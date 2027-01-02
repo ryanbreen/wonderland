@@ -127,6 +127,8 @@ The offsets of `-D` are those of the names in what is written, also with `--colo
 
 An owner or a group whose name cannot be found is shown as its number. [id(1)](id.md) says which sources of names there are on Linux.
 
+On macOS, the + stands for a list of macOS's own kind, which [getfacl(1)](getfacl.md) does not read. The system's own `/bin/ls` `-le` shows it, and puts an @ where a file has extended attributes, which this ls does not mark. [getfattr(1)](getfattr.md) lists them with `-m` `-`.
+
 ## Related
 
 [dir(1)](dir.md), [vdir(1)](vdir.md), [stat(1)](stat.md), [dircolors(1)](dircolors.md)

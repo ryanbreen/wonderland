@@ -132,7 +132,7 @@ Redirect the result or the rejected changes, or remove empty files. A FILE of
 symbolic link, or a file that the patch names or that patch reads or writes. With \-E, an empty
 file that a Git patch renames goes too. A FILE that you
 may not write is an error, whatever \-\-read\-only says, and with \-o nothing is
-changed then. A result in a new file is readable by you alone. The rejects of
+changed then. When \-o names a FIFO that nobody reads, patch waits for a reader if there is text to write, and fails otherwise. A result in a new file is readable by you alone. The rejects of
 several patches for one file go into one reject file, one after another.
 .TP
 .B \-\-reject\-format=FORMAT

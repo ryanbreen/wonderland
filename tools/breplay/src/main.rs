@@ -1099,6 +1099,18 @@ fn run_case(
     Ok(diff.map_or(Outcome::Pass, Outcome::Fail))
 }
 
+/// How long a case may take. A limit that it names itself says something of the command, and stays.
+/// The general one is as many times longer as programs want each processor.
+fn limit(case: &Case) -> std::time::Duration {
+    if case.own_timeout {
+        return case.timeout;
+    }
+    let processors = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
+    let times = bu_sys::load_averages()
+        .map_or(1, |[minute, ..]| (minute / processors).ceil().clamp(1.0, 12.0) as u32);
+    case.timeout * times
+}
+
 fn stage(program: &str, binary: &Path, exe: &Path, installed: bool) -> Result<()> {
     // The guard has Cargo build a program that is missing or older than its source, so it comes before the copy.
     #[cfg(any(target_os = "macos", all(target_os = "freebsd", not(cross_freebsd))))]
@@ -1329,7 +1341,7 @@ fn replay(
                         budget,
                         case,
                         variant,
-                        Instant::now() + case.timeout,
+                        Instant::now() + limit(case),
                     )
                 };
                 if unprivileged {

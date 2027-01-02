@@ -471,3 +471,32 @@ fn a_list_of_macos_goes_with_the_mode() {
     assert!(!source.exists());
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// macOS sets the time of a file when its resource fork is written, as for its contents.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_resource_fork_leaves_the_times() {
+    use std::time::{Duration, UNIX_EPOCH};
+    let _alone = alone();
+    let dir = std::env::temp_dir().join(format!("bu-copy-fork-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let [source, dest] = ["source", "dest"].map(|n| dir.join(n));
+    let old = UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    let fork = b"com.apple.ResourceFork";
+    for moving in [false, true] {
+        fs::write(&source, "text").unwrap();
+        set(&source, false, fork, b"fork").unwrap();
+        let file = fs::File::options().write(true).open(&source).unwrap();
+        file.set_modified(old).unwrap();
+        if moving {
+            let mut engine = Engine::new(Options::moving());
+            engine.cross_device(&source, &dest, |_| Ok(true)).unwrap();
+        } else {
+            copy(&source, &dest, Preserve::ALL);
+        }
+        assert_eq!(attribute(&dest, fork).unwrap(), b"fork");
+        let now = fs::metadata(&dest).unwrap().modified().unwrap();
+        assert_eq!(now, old, "moving: {moving}");
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}

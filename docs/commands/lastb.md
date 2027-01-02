@@ -6,7 +6,7 @@ List failed logins.
 
 Compared with **util-linux 2.38.1** in all of its [9 test cases](../../userland/lastb/suite).
 
-[Where it works](#where-it-works) says how the systems differ.
+**[Where it works](#where-it-works):** Linux: yes · macOS: only files (`-f`) · FreeBSD: only files (`-f`) · Breenix: yes
 
 ## Examples
 

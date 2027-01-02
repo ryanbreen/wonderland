@@ -6,6 +6,8 @@ Set memory online or offline.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [39 test cases](../../userland/chmem/suite).
 
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: no
+
 ## Examples
 
 Put 1 GiB of memory into use.

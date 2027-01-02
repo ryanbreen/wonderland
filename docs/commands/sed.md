@@ -93,6 +93,8 @@ With `-i`, a file with other text loses its set-user-ID and set-group-ID bits. T
 
 \\b, \\B, \\\<, and \\> take no operator such as \*. The original accepts one in a basic expression, and then finds nothing.
 
+The options are those of GNU. So a script for the sed of macOS that has `-i` '' needs `-i` alone here.
+
 ## Related
 
 [grep(1)](grep.md), [awk(1)](awk.md)
