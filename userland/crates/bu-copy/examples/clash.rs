@@ -563,8 +563,15 @@ fn main() {
             _ if said.contains("just-created") => refused += 1,
             _ => {}
         }
-        if let Err(why) = result {
-            wrong += 1;
+        let why = match result {
+            Err(why) => {
+                wrong += 1;
+                Some(why)
+            }
+            // The run that was asked for is shown in any case.
+            Ok(()) => (count == 0).then(|| "nothing is wrong".to_owned()),
+        };
+        if let Some(why) = why {
             println!(
                 "{start}: {} {:?} {:?} to {:?}{}{}{}\n  {why}\n  status {status} {said}",
                 order.program,
