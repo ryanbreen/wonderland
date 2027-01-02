@@ -216,6 +216,8 @@ pub struct Stats {
     pub journal: usize,
     /// Whether the journal was left out for want of room.
     pub small: bool,
+    /// Whether a journal of a size that somebody asked for takes more than half of the room.
+    pub crowded: bool,
     /// Where the copies of the superblock are.
     pub backups: Vec<usize>,
     /// Blocks that it can grow to while it is mounted.
@@ -263,6 +265,7 @@ pub struct Plan<'a> {
     overhead: usize,
     written: usize,
     small: bool,
+    crowded: bool,
 }
 
 /// Where the blocks of a file are: its own, those of its map, and what its
@@ -511,6 +514,7 @@ impl<'a> Format<'a> {
             overhead: 0,
             written: 0,
             small: false,
+            crowded: false,
             opt: self,
         };
         for &at in &plan.opt.damaged {
@@ -654,6 +658,7 @@ impl Plan<'_> {
             per: self.per,
             journal: self.journal.len(),
             small: self.small,
+            crowded: self.crowded,
             backups: self.backups().map(|g| self.base(g)).collect(),
             most: (self.opt.compat & RESIZE != 0).then_some(entries * self.per),
         }
@@ -759,6 +764,7 @@ impl Plan<'_> {
         let mode = 0o40000 | self.opt.permissions;
         let owner = self.opt.owner;
         self.space.join(self.opt.cluster);
+        let room = self.room_at_first();
         self.make_directory(ROOT, 1, mode, owner)?;
         // The original keeps this one in its inode at first, and counts that as a block.
         let blocks = directory_blocks(size) - usize::from(self.has_inline());
@@ -771,7 +777,7 @@ impl Plan<'_> {
         }
         let mut data = 0;
         if self.opt.compat & JOURNAL != 0 && self.opt.apart.is_none() {
-            data += self.make_journal()?;
+            data += self.make_journal(room)?;
         }
         if self.opt.incompat & MMP != 0 {
             self.make_sign()?;
@@ -1009,8 +1015,18 @@ impl Plan<'_> {
         }
         best.1
     }
+    /// The free blocks when no file is there yet, with the damaged ones. With flex_bg the
+    /// original counts the bitmaps and the tables of inodes only later.
+    fn room_at_first(&self) -> usize {
+        let mut used = self.space.used(0..self.opt.blocks) - self.opt.damaged.len();
+        if self.opt.incompat & FLEX != 0 {
+            used -= self.groups * (2 + self.table);
+        }
+        (self.opt.blocks - used) / self.opt.cluster * self.opt.cluster
+    }
+
     /// Lay out the journal, and return the blocks that it adds to the overhead.
-    fn make_journal(&mut self) -> Result<usize> {
+    fn make_journal(&mut self, room: usize) -> Result<usize> {
         let size = self.opt.size;
         let mut fast = 0;
         let count = match self.opt.journal.or(journal_blocks(self.opt.blocks)) {
@@ -1018,6 +1034,8 @@ impl Plan<'_> {
                 if self.opt.compat & FAST_COMMIT != 0 {
                     fast = self.opt.fast.unwrap_or(count / 64);
                 }
+                let asked = self.opt.journal.is_some() || fast > 0 && self.opt.fast.is_some();
+                self.crowded = asked && count + fast > room / 2;
                 count + fast
             }
             None => {

@@ -4,7 +4,7 @@
 
 Create an ext2, ext3, or ext4 file system.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [59 test cases](../../userland/mke2fs/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 59 of its [61 test cases](../../userland/mke2fs/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -81,7 +81,7 @@ What a file system has comes from `/etc/mke2fs.conf`, by the type and by the usa
   Make one inode for this many bytes, from 1024 to 67108864
 
 - **`-J LIST`**\
-  Add a journal with these settings, separated by commas. `size=MIB` is its size, from 1024 to 10240000 blocks and at most half of the file system. `fast_commit_size=KIB` is the part for fast commits, on top of that, which `fast_commit` uses. `location=BLOCK` puts it at this block, or at a byte with a unit such as 512M. `device=NAME` uses the journal on another device, or in a file, that `-O` `journal_dev` made before with blocks of the same size. It must be empty, no other file system may use it, and it cannot be the device of the new file system itself
+  Add a journal with these settings, separated by commas. `size=MIB` is its size, from 1024 to 10240000 blocks and at most half of what the tables of the file system leave. `fast_commit_size=KIB` is the part for fast commits, on top of that, which `fast_commit` uses. `location=BLOCK` puts it at this block, or at a byte with a unit such as 512M. `device=NAME` uses the journal on another device, or in a file, that `-O` `journal_dev` made before with blocks of the same size. It must be empty, no other file system may use it, and it cannot be the device of the new file system itself
 
 - **`-j`**\
   Add a journal, which makes ext2 into ext3. Its size follows from that of the file system

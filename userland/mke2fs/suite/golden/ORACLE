@@ -57,3 +57,5 @@ type-twice	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f58
 revision-too-high	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mke2fs	e2fsprogs 1.47.2-3+b12
 revision-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mke2fs	e2fsprogs 1.47.2-3+b12
 write-test	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mke2fs	e2fsprogs 1.47.2-3+b12
+journal-too-large	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 mke2fs	e2fsprogs 1.47.2-3+b12
+fast-commits-too-large	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 mke2fs	e2fsprogs 1.47.2-3+b12

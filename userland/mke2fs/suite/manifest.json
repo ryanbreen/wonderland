@@ -216,6 +216,8 @@
     {"id": "type-twice", "argv": ["-t", "ext2", "-t", "ext3", "disk", "4M"], "source": "gnu", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
     {"id": "revision-too-high", "argv": ["-r", "2", "disk", "4M"], "source": "gnu", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
     {"id": "revision-word", "argv": ["-E", "revision=x", "disk", "4M"], "source": "gnu", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
-    {"id": "write-test", "argv": ["-q", "-cc", "-b", "1024", "-U", "12345678-1234-1234-1234-123456789001", "-E", "hash_seed=22345678-1234-1234-1234-123456789001,lazy_itable_init=1,nodiscard", "disk", "1M"], "source": "gnu", "fixture": "image", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}}
+    {"id": "write-test", "argv": ["-q", "-cc", "-b", "1024", "-U", "12345678-1234-1234-1234-123456789001", "-E", "hash_seed=22345678-1234-1234-1234-123456789001,lazy_itable_init=1,nodiscard", "disk", "1M"], "source": "gnu", "fixture": "image", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
+    {"id": "journal-too-large", "argv": ["-J", "size=4", "disk", "8M"], "source": "gnu", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
+    {"id": "fast-commits-too-large", "argv": ["-t", "ext4", "-O", "fast_commit", "-J", "fast_commit_size=300", "disk", "2M"], "source": "gnu", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}}
   ]
 }

@@ -404,6 +404,9 @@ fn run<'a>(
         )?;
     }
     let stats = plan.stats();
+    if stats.crowded {
+        return Err(plain("\nTotal journal size too big for filesystem."));
+    }
     is_free()?;
     if end > there {
         // If the image cannot grow, the undo file of the time before stays.

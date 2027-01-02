@@ -44,6 +44,7 @@ impl<'a> Format<'a> {
                 (true, _) => 4,
             },
             small: false,
+            crowded: false,
             opt: self,
         })
     }

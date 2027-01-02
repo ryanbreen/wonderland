@@ -68,7 +68,7 @@ Set the inode size, a power of 2 from 128 to the size of a block. Inodes of 128 
 Make one inode for this many bytes, from 1024 to 67108864
 .TP
 .B \-J LIST
-Add a journal with these settings, separated by commas. size=MIB is its size, from 1024 to 10240000 blocks and at most half of the file system. fast_commit_size=KIB is the part for fast commits, on top of that, which fast_commit uses. location=BLOCK puts it at this block, or at a byte with a unit such as 512M. device=NAME uses the journal on another device, or in a file, that \-O journal_dev made before with blocks of the same size. It must be empty, no other file system may use it, and it cannot be the device of the new file system itself
+Add a journal with these settings, separated by commas. size=MIB is its size, from 1024 to 10240000 blocks and at most half of what the tables of the file system leave. fast_commit_size=KIB is the part for fast commits, on top of that, which fast_commit uses. location=BLOCK puts it at this block, or at a byte with a unit such as 512M. device=NAME uses the journal on another device, or in a file, that \-O journal_dev made before with blocks of the same size. It must be empty, no other file system may use it, and it cannot be the device of the new file system itself
 .TP
 .B \-j
 Add a journal, which makes ext2 into ext3. Its size follows from that of the file system
