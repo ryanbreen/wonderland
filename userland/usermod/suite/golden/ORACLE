@@ -9,3 +9,5 @@ no-change	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f583
 bad-range	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 usermod	passwd 1:4.17.5-0+deb13u1
 password	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 usermod	passwd 1:4.17.5-0+deb13u1
 move-exists	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 usermod	passwd 1:4.17.5-0+deb13u1
+group-twice	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 usermod	passwd 1:4.17.5-0+deb13u1
+value-before-login	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 usermod	passwd 1:4.17.5-0+deb13u1

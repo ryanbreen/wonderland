@@ -1,0 +1,2 @@
+{prog}: group 'nosuch' does not exist
+{prog}: group 'other' does not exist

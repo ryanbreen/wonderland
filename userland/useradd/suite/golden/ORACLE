@@ -14,3 +14,5 @@ linked-home	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5
 stale-lock	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 useradd	passwd 1:4.17.5-0+deb13u1
 group-exists	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 useradd	passwd 1:4.17.5-0+deb13u1
 home-exists	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 useradd	passwd 1:4.17.5-0+deb13u1
+group-without-login	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 useradd	passwd 1:4.17.5-0+deb13u1
+first-wrong-value	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 useradd	passwd 1:4.17.5-0+deb13u1

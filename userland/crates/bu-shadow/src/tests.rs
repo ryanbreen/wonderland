@@ -446,9 +446,13 @@ fn every_value_of_an_option_must_be_right() {
         ("groupadd", &[&b"-g"[..], b"abc", b"-g", b"923", b"b"][..]),
         ("useradd", &[b"-u", b"x", b"-u", b"2000", b"b"]),
         ("usermod", &[b"-e", b"never", b"-e", b"2030-01-01", b"a"]),
+        ("usermod", &[b"-d", b"home", b"-G", b"nosuch", b"nobody"]),
     ] {
         let error = f.cmd(tool, args).unwrap_err();
         assert_eq!(error.kind.status(tool), 3, "{tool}: {error}");
+    }
+    for args in [&[&b"-aG"[..], b"nosuch", b"-aG", b"a", b"a"][..], &[b"-G", b"nosuch"], &[b"-g", b"nosuch", b"nobody"]] {
+        assert_eq!(f.cmd("usermod", args).unwrap_err().kind.status("usermod"), 6);
     }
     f.cmd("groupadd", &[b"-g", b"5", b"-g", b"923", b"b"]).unwrap();
     assert!(fs::read_to_string(f.0.join("etc/group")).unwrap().contains("b:x:923:"));

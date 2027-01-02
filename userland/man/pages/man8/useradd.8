@@ -120,6 +120,8 @@ The first of LC_ALL, LC_MESSAGES, and LANG that is not empty names the language 
 in C, POSIX, C.UTF\-8, and English, and where no translation is installed. \-\-version and this page are
 always in English.
 .SH LIMITS
+Every value is checked, also one that a later option replaces. The first wrong one is named, and nothing changes. The groups of \-G add up in no case: the last list counts.
+.PP
 Skeleton directories are limited to 64 levels, and special files in them are refused. Every directory above a home must belong to root, and only root may be able to write to it. A link there is followed if it belongs to root, and below the DIR of -R and -P it leads below DIR. A slash at the end of a home is dropped. An account cannot take the name of a group that exists unless -g or -N is given.
 .PP
 While a group still has LOGIN in its list, or gshadow has it as a member or an administrator, useradd refuses with status 9, because the account would get those rights. groupmems(8) takes the name out, and so does grpconv(8) if only gshadow has the group. The original makes the account.

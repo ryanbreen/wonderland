@@ -401,20 +401,44 @@ pub(super) fn expiry(value: &[u8]) -> Result<Vec<u8>> {
     age::date(value).map_err(|_| Kind::Value.with(named!("%s: invalid date '%s'", shown(value))))
 }
 /// Of an option that stands twice, the last value counts, and the others must be right too.
-pub(super) fn every_value(tool: &str, a: &Args) -> Result<()> {
+/// The first wrong value in the order of the options is the one that is named.
+pub(super) fn every_value(tool: &str, a: &Args, db: &Db) -> Result<()> {
     if tool == "chage" {
         return Ok(());
     }
     let group = tool.starts_with("group");
+    let new = tool == "useradd";
     for option in &a.0.options {
         let Some(value) = option.value.map(std::os::unix::ffi::OsStrExt::as_bytes) else { continue };
         match option.name {
             "gid" if group => drop(typed(bad_gid, value)?),
+            "gid" => drop(group_id(db, value)?),
+            "groups" => every_group(tool, db, value)?,
+            "comment" if new => drop(plain(bad_comment, value)?),
+            "comment" => drop(plain(bad_field, value)?),
+            "password" if new => drop(plain(bad_field, value)?),
+            "home-dir" => drop(absolute(bad_home, trimmed(value))?),
+            "home" if !value.is_empty() && !parse::absolute(value) => {
+                return Err(Kind::Value.with("homedir must be an absolute path"));
+            }
+            "shell" if !value.is_empty() => drop(absolute(bad_shell, value)?),
             "uid" => drop(typed(bad_uid, value)?),
             "inactive" => drop(inactive(value)?),
             "expiredate" => drop(expiry(value)?),
             _ => {}
         }
+    }
+    Ok(())
+}
+/// Name each group of a list that does not exist.
+fn every_group(tool: &str, db: &Db, list: &[u8]) -> Result<()> {
+    let names = list.split(|b| *b == b',').filter(|_| !list.is_empty());
+    let mut missing = names.filter_map(|name| group_index(db, name).err()).peekable();
+    while let Some(why) = missing.next() {
+        if missing.peek().is_none() {
+            return Err(why);
+        }
+        why.report(tool);
     }
     Ok(())
 }

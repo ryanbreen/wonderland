@@ -223,7 +223,9 @@
       "env": {
         "BTEST_ROOT": "1"
       }
-    }
+    },
+    {"id": "group-twice", "argv": ["-P", "db", "-aG", "nosuch,staff,other", "-aG", "wheel", "test"], "source": "gnu", "fixture": "accounts", "tree": ["db/etc/group", "db/etc/gshadow"], "env": {"BTEST_ROOT": "1"}},
+    {"id": "value-before-login", "argv": ["-P", "db", "-c", "a:b", "-G", "nosuch", "nobody"], "source": "gnu", "fixture": "accounts", "env": {"BTEST_ROOT": "1"}}
   ],
   "provenance": "bcapture --linux uses /work/db for the relative db prefix in the guest scratch directory. The absolute prefix in stderr is reduced to the fixture path."
 }

@@ -160,7 +160,7 @@ fn edit_files(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -
     let old = Db::load(root)?;
     let mut db = old.clone();
     let mut files = edit::Files::default();
-    edit::every_value(tool, args)?;
+    edit::every_value(tool, args, &old)?;
     match tool {
         "chage" => age::change(&mut db, args, target)?,
         "groupadd" | "groupdel" | "groupmod" => edit::group(&mut db, tool, args, root, target)?,
@@ -231,6 +231,10 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
     }
     if real != effective || (live && effective != 0) {
         return Err(denied(tool));
+    }
+    if matches!(tool, "useradd" | "usermod") && !defaults {
+        trusted(&root)?;
+        edit::every_value(tool, args, &Db::load(&root)?)?;
     }
     let target = if defaults {
         b"-".as_slice()

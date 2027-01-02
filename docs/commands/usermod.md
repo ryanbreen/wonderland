@@ -4,7 +4,7 @@
 
 Change an account.
 
-Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [11 test cases](../../userland/usermod/suite).
+Compared with **shadow-utils 4.17.5**, the version in Debian 13, in 11 of its [13 test cases](../../userland/usermod/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -120,6 +120,8 @@ The options `-v`, `-V`, `-w`, and `-W` may repeat. IDs are taken before others a
   The account has its new IDs, but some of its files still have the old ones, for example because they are immutable, or because the home is a link itself. usermod names the first ten, and all others have changed. It is also the status of `-m` when the new home already exists, or when the home cannot be moved. Then nothing changes, where the original gives the account the new home and leaves the files in the old one.
 
 ## Limits
+
+Every value is checked, also one that a later option replaces. The first wrong one is named, and nothing changes. The groups of `-G` add up in no case: the last list counts.
 
 The user must have no running process while the name, the user ID, or the home really changes, or with `-V` or `-W`. usermod names one that it finds, after it has checked the rest of the request, and its exit status is 8.
 

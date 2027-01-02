@@ -336,7 +336,9 @@
       "env": {
         "BTEST_ROOT": "1"
       }
-    }
+    },
+    {"id": "group-without-login", "argv": ["-P", "db", "-G", "nosuch"], "source": "gnu", "fixture": "accounts", "env": {"BTEST_ROOT": "1"}},
+    {"id": "first-wrong-value", "argv": ["-P", "db", "-s", "bin", "-u", "abc", "test"], "source": "gnu", "fixture": "accounts", "env": {"BTEST_ROOT": "1"}}
   ],
   "provenance": "bcapture --linux uses /work/db for the relative db prefix in the guest scratch directory."
 }
