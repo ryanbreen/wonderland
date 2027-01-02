@@ -41,7 +41,7 @@ pub struct Mount {
     pub target: OsString,
     pub kind: OsString,
     /// The options in force, in the words of mount(8) on Linux.
-    #[cfg(target_os = "freebsd")]
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     pub options: OsString,
 }
 
@@ -93,7 +93,7 @@ impl Mount {
                     source: field()?,
                     target: field()?,
                     kind: field()?,
-                    #[cfg(target_os = "freebsd")]
+                    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
                     options: field()?,
                 })
             })

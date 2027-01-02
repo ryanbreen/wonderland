@@ -532,6 +532,8 @@ On macOS the names of owners come from the directory service. A device file whos
 
 On Linux, names also come from the other sources of `/etc/nsswitch.conf`, such as a directory. [id(1)](id.md) says how each is asked. If one cannot be asked and no other has the name, tar says so once for each name, because the number in the archive can be another account's here. The file is made and keeps the owner that it gets, without a set-user-ID or set-group-ID bit, and the status is 2.
 
+On macOS, `--xattrs` `--xattrs-include='*`' keeps resource forks and the other attributes of a file. Without the second option, only those whose names start with user. come back. An archive that the tar of macOS made can have a file .\_NAME beside NAME with them, and keywords that this tar does not know: `--exclude='._*`' and `--warning=no-unknown-keyword` pass over both.
+
 ## Related
 
 [bzip2(1)](bzip2.md), [cpio(1)](cpio.md), [gzip(1)](gzip.md), [xz(1)](xz.md), [zstd(1)](zstd.md)

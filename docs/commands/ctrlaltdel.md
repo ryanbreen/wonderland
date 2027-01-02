@@ -6,6 +6,8 @@ Show or set what Ctrl-Alt-Del does.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [4 test cases](../../userland/ctrlaltdel/suite).
 
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
+
 ## Examples
 
 Let init decide what the three keys do.

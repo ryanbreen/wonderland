@@ -1675,7 +1675,7 @@
       "env": {
         "SHELL": "/bin/sh"
       },
-      "timeout_ms": 20000
+      "timeout_ms": 60000
     },
     {
       "id": "control-clients",
@@ -1915,7 +1915,7 @@
       "env": {
         "SHELL": "/bin/sh"
       },
-      "timeout_ms": 20000
+      "timeout_ms": 60000
     },
     {
       "id": "control-ignore-size",

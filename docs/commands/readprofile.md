@@ -6,6 +6,8 @@ Read the kernel's profiling information.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [46 test cases](../../userland/readprofile/suite).
 
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: no
+
 ## Examples
 
 Show where the kernel spends its time.

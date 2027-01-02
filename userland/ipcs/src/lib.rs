@@ -1,6 +1,14 @@
 //! ipcs(1)
 #![forbid(unsafe_code)]
 use bu_sys::sysinfo::{ipc_ctl, ipc_entries, ipc_key, Ipc, Query};
+
+fn refusal(e: std::io::Error) -> String {
+    match cfg!(target_os = "macos") && e.kind() == std::io::ErrorKind::Unsupported {
+        true => "not supported on macOS, where /usr/bin/ipcs lists them".into(),
+        false => bu_diag::file_error(&e),
+    }
+}
+
 fn kind(tag: &str) -> Ipc {
     match tag {
         "msg" => Ipc::Queue,
@@ -103,13 +111,17 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
     let (users, groups) = (proc.names(false), proc.names(true));
     let user = |id: u32| users.get(id).unwrap_or_else(|| id.to_string().into_bytes());
     let group = |id: u32| groups.get(id).unwrap_or_else(|| id.to_string().into_bytes());
+    if cfg!(target_os = "macos") {
+        // Nothing is listed there, so no heading comes before the refusal.
+        ipc_entries(Ipc::Memory).map_err(refusal)?;
+    }
     for tag in ["msg", "shm", "sem"] {
         if !tags.is_empty() && !tags.contains(&tag) {
             continue;
         }
         if let Some(n) = id {
             // The list has the objects that the caller may not read too.
-            let found = ipc_entries(kind(tag)).map_err(|e| bu_diag::file_error(&e))?;
+            let found = ipc_entries(kind(tag)).map_err(refusal)?;
             let Some((_, r)) = found.into_iter().find(|(id, _)| *id == n) else {
                 bu_sys::eprintln!("ipcs: id {n} not found");
                 return Ok(());
@@ -118,7 +130,7 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
             continue;
         }
         if matches!(mode, "limits" | "summary") {
-            info(out, tag, mode == "limits", unit).map_err(|e| bu_diag::file_error(&e))?;
+            info(out, tag, mode == "limits", unit).map_err(refusal)?;
             continue;
         }
         if mode == "pid" && tag == "sem" {
@@ -178,7 +190,7 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
                 ));
             }
         }
-        for (n, r) in ipc_entries(kind(tag)).map_err(|e| bu_diag::file_error(&e))? {
+        for (n, r) in ipc_entries(kind(tag)).map_err(refusal)? {
             let key = ipc_key(&r);
             let owner = (r[0] >> 32) as u32;
             let mode_bits = mode_and_state(&r) & 0o777;

@@ -7,6 +7,7 @@ use crate::files::{Files, Id, id, id_of, is_numbered, numbered, unlisted};
 use crate::headers::{Kind, Unusable, relative};
 use crate::write::{Look, contents, own_name, stage, text_of};
 use crate::{GARBAGE, invalid};
+use bu_copy::same_entry;
 use bu_opt::Parsed;
 use std::{
     collections::{HashMap, HashSet},
@@ -36,32 +37,6 @@ fn or_here(dir: &Path) -> &Path {
 }
 fn name(path: &Path) -> io::Result<&OsStr> {
     path.file_name().ok_or_else(|| invalid(GARBAGE))
-}
-/// Whether two names are one entry of a directory, as README and Readme can be.
-pub(crate) fn same_entry(a: &Path, b: &Path) -> io::Result<bool> {
-    if a == b {
-        return Ok(true);
-    }
-    let same = |a: Option<Id>, b: Option<Id>| a.is_some() && a == b;
-    if !same(id(a), id(b)) {
-        return Ok(false);
-    }
-    if only_id(a).is_some() {
-        return Ok(true);
-    }
-    // They are two links of one file, or two spellings of one link.
-    let above = |path| fs::metadata(folder(path)).ok().as_ref().map(id_of);
-    if !same(above(a), above(b)) {
-        return Ok(false);
-    }
-    let mut room = Room::default();
-    let result = room.hold(a);
-    let there = result.and_then(|place| {
-        let there = place.with_file_name(name(b)?).symlink_metadata().is_ok();
-        Ok(there)
-    });
-    room.undo();
-    there
 }
 pub(crate) fn make_parent(path: &Path) -> io::Result<()> {
     match path.parent() {
@@ -225,7 +200,7 @@ impl Room {
     /// above it, or all that are in a directory with its own name.
     fn clear_way(&mut self, target: &Path, gone: &Gone) -> io::Result<()> {
         for above in target.ancestors().skip(1).collect::<Vec<_>>() {
-            if gone.has(above, true)? {
+            if gone.has(above) {
                 self.put_aside(above, above)?;
             }
         }
@@ -494,16 +469,11 @@ impl Gone {
             self.0.entry(id).or_default().push(path.to_owned());
         }
     }
-    /// Whether the name `path` goes, in this spelling or another. Without `probe`, a file with
-    /// several names has only the one spelling, as a test of others writes to the directory.
-    fn has(&self, path: &Path, probe: bool) -> io::Result<bool> {
+    /// Whether the name `path` goes, in this spelling or another.
+    fn has(&self, path: &Path) -> bool {
         let names = id(path).and_then(|id| self.0.get(&id));
-        for old in names.into_iter().flatten() {
-            if old == path || (probe || only_id(path).is_some()) && same_entry(old, path)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        let mut names = names.into_iter().flatten();
+        names.any(|old| old == path || same_entry(old, path).unwrap_or(true))
     }
 }
 /// A name whose file is gone.
@@ -619,7 +589,7 @@ impl Later<'_> {
             || self.empties(path)
     }
     fn goes(&self, path: &Path) -> bool {
-        self.gone.has(path, !self.dry).unwrap_or(false)
+        self.gone.has(path)
     }
     fn empties(&self, dir: &Path) -> bool {
         let waiting = self.keeper.iter().flat_map(|keeper| &keeper.waiting);
@@ -637,7 +607,7 @@ impl Later<'_> {
             let Ok(path) = entry.map(|entry| entry.path()) else {
                 return false;
             };
-            some = self.gone.has(&path, false).unwrap_or(false)
+            some = self.gone.has(&path)
                 || !path.is_symlink() && self.lists_only_gone(&path);
             if !some {
                 return false;
@@ -860,7 +830,7 @@ fn save(changes: &[Change], gone: &Gone, keeper: &mut Keeper) -> io::Result<()> 
         let (What::Write { bytes, look }, Some(kind)) = (&change.what, change.over) else {
             continue;
         };
-        if gone.has(target, true)? {
+        if gone.has(target) {
             continue;
         }
         let before = text_of(target, kind)?;

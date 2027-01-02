@@ -424,6 +424,9 @@ msgstr "rodzaj kopii zapasowej"
 msgid "interrupted"
 msgstr "przerwano"
 
+msgid "cannot tell whether %s is just-created"
+msgstr "nie można ustalić, czy %s właśnie utworzono"
+
 msgid "will not overwrite just-created %s with %s"
 msgstr "nie nadpisano właśnie utworzonego %s plikiem %s"
 

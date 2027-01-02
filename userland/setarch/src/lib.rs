@@ -344,6 +344,9 @@ pub fn run(argv0: &OsStr, args: &[OsString], kernel: &mut dyn Kernel, out: &mut 
         },
     };
     if let Err(e) = kernel.personality(persona) {
+        if cfg!(target_os = "macos") && e.kind() == io::ErrorKind::Unsupported {
+            return io.fail("not supported on macOS");
+        }
         let target = arch.as_deref().map_or("(null)".into(), String::from_utf8_lossy);
         return io.fail(format!("failed to set personality to {target}: {}", bu_diag::file_error(&e)));
     }

@@ -332,7 +332,8 @@ def main():
     if missing:
         sys.exit(f"install.py: {sys.argv[1]} does not have {' '.join(sorted(missing))}")
     shutil.copytree(sys.argv[1], OURS + "/bin", symlinks=True, copy_function=program,
-                    ignore=lambda *_: [*LEFT_OUT, "languages"])
+                    # The second is the list of scripts/install.sh.
+                    ignore=lambda *_: [*LEFT_OUT, ".wonderland", "languages"])
     languages(sys.argv[1] + "/languages")
     for one in found:
         if one.name in ANSWERS:

@@ -28,6 +28,9 @@ fn error_value(prefix: &str, v: &OsStr, suffix: &str) -> OsString {
 }
 
 fn read_error(e: io::Error) -> OsString {
+    if cfg!(target_os = "macos") && e.kind() == io::ErrorKind::Unsupported {
+        return "not supported on macOS, where only /sbin/dmesg can read the kernel's log".into();
+    }
     format!("read kernel buffer failed: {}", bu_diag::file_error(&e)).into()
 }
 

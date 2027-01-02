@@ -424,6 +424,9 @@ msgstr "yedek türü"
 msgid "interrupted"
 msgstr "kesildi"
 
+msgid "cannot tell whether %s is just-created"
+msgstr "%s yeni mi oluşturuldu, belirlenemiyor"
+
 msgid "will not overwrite just-created %s with %s"
 msgstr "yeni oluşturulan %s üzerine %s yazılmayacak"
 

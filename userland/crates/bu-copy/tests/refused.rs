@@ -221,6 +221,68 @@ fn a_link_that_the_copy_made_is_not_followed() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// A second tree, or a file of its own, does not go where a link of the first one leads. Through a
+/// link that was there before, it does.
+#[test]
+fn a_file_does_not_go_through_a_link_that_the_copy_made() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-through-{}", std::process::id()));
+    for name in ["one", "two"] {
+        fs::create_dir_all(dir.join(name)).unwrap();
+    }
+    fs::write(dir.join("two/x"), "new").unwrap();
+    fs::write(dir.join("keep"), "old").unwrap();
+    symlink(dir.join("keep"), dir.join("one/x")).unwrap();
+    for (n, (first, second)) in [("", ""), ("x", ""), ("x", "x"), ("", "x")].iter().enumerate() {
+        let out = dir.join(n.to_string());
+        fs::create_dir(&out).unwrap();
+        let mut engine = Engine::new(Options {
+            meets: true,
+            ..Options::recursive()
+        });
+        let mut copy = |from: &str, name: &str| {
+            let (from, to) = (dir.join(from), &out);
+            match name {
+                "" => engine.run(&from, to, |_| Ok(true)),
+                _ => engine.run(&from.join(name), &to.join(name), |_| Ok(true)),
+            }
+        };
+        copy("one", first).unwrap();
+        let error = copy("two", second).unwrap_err();
+        assert!(error.to_string().contains("through just-created symlink"), "{error}");
+        assert_eq!(fs::read(dir.join("keep")).unwrap(), b"old");
+        Engine::new(Options::recursive())
+            .run(&dir.join("two"), &out, |_| Ok(true))
+            .unwrap();
+        assert_eq!(fs::read(dir.join("keep")).unwrap(), b"new");
+        fs::write(dir.join("keep"), "old").unwrap();
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The first tree has a file, the second one another with its name, and then a link to the first.
+#[test]
+fn a_hard_link_keeps_its_contents() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-contents-{}", std::process::id()));
+    for name in ["one", "two", "out"] {
+        fs::create_dir_all(dir.join(name)).unwrap();
+    }
+    fs::write(dir.join("one/x"), "first").unwrap();
+    fs::write(dir.join("two/x"), "second").unwrap();
+    fs::hard_link(dir.join("one/x"), dir.join("two/y")).unwrap();
+    let mut engine = Engine::new(Options {
+        meets: true,
+        preserve: bu_copy::Preserve::ALL,
+        ..Options::recursive()
+    });
+    for name in ["one", "two"] {
+        let copied = engine.run(&dir.join(name), &dir.join("out"), |_| Ok(true));
+        copied.unwrap();
+    }
+    let found = ["out/x", "out/y"].map(|name| fs::read_to_string(dir.join(name)).unwrap());
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(found, ["second", "first"]);
+}
+
 /// The reference gives the owner and the mode to whatever has the name then.
 #[test]
 fn a_file_with_other_names_gets_no_mode_after_strip() {
@@ -358,5 +420,136 @@ fn a_destination_that_comes_after_the_backup_stays() {
     is(&dest.join("file"), "new");
     assert!(!source.exists());
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The reference has put the new file in the place of the old one by the time that it is refused.
+#[test]
+fn an_owner_that_is_refused_keeps_the_old_file() {
+    if bu_sys::user_ids().1 == 0 {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("bu-copy-owner-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let [source, dest] = ["source", "dest"].map(|name| dir.join(name));
+    fs::write(&source, "new").unwrap();
+    fs::write(&dest, "old").unwrap();
+    for backup in [Backup::None, Backup::Simple("~".into())] {
+        let options = Options {
+            operation: Operation::Install {
+                mode: 0o755,
+                owner: Some(0),
+                group: None,
+            },
+            backup,
+            ..Options::default()
+        };
+        let error = Engine::new(options).run(&source, &dest, |_| Ok(true));
+        assert!(error.is_err());
+        assert_eq!(fs::read(&dest).unwrap(), b"old");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// On most Macs the two names are one file, and the second source would replace the first, which
+/// has moved there.
+#[test]
+fn two_sources_that_get_one_name_both_stay() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-one-{}", std::process::id()));
+    for name in ["a", "b", "out"] {
+        fs::create_dir_all(dir.join(name)).unwrap();
+    }
+    for backup in [Backup::None, Backup::Simple("~".into())] {
+        fs::write(dir.join("a/Case"), "first").unwrap();
+        fs::write(dir.join("b/case"), "second").unwrap();
+        fs::write(dir.join("out/Case"), "old").unwrap();
+        let mut engine = Engine::new(Options {
+            backup,
+            ..Options::moving()
+        });
+        for name in ["a/Case", "b/case"] {
+            let to = dir.join("out").join(Path::new(name).file_name().unwrap());
+            let result = engine.run(&dir.join(name), &to, |_| Ok(true));
+            if let Err(error) = result {
+                assert!(error.to_string().contains("just-created"), "{error}");
+            }
+        }
+        assert_eq!(fs::read(dir.join("out/Case")).unwrap(), b"first");
+        let second = ["b/case", "out/case"].map(|name| fs::read(dir.join(name)).ok());
+        assert!(second.contains(&Some(b"second".to_vec())));
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Where `a` and `A` are one name, the backup of a file has that of another one of the same tree,
+/// and a second directory goes through the link of the first. Elsewhere all of them have a place.
+#[test]
+fn what_a_tree_brought_stays() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-tree-{}", std::process::id()));
+    for name in ["src", "dst", "one/A", "two/a", "out/real"] {
+        fs::create_dir_all(dir.join(name)).unwrap();
+    }
+    let write = |name: &str, text: &str| fs::write(dir.join(name), text).unwrap();
+    let is = |name: &str, text| assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), text);
+    write("src/A~", "first");
+    write("src/a", "second");
+    write("dst/a", "old");
+    let options = Options {
+        backup: Backup::Simple("~".into()),
+        ..Options::recursive()
+    };
+    let _ = Engine::new(options).run(&dir.join("src"), &dir.join("dst"), |_| Ok(true));
+    is("dst/A~", "first");
+
+    write("one/A/file", "first");
+    write("two/a/file", "second");
+    symlink("real", dir.join("out/A")).unwrap();
+    let mut engine = Engine::new(Options {
+        keep_directory_symlink: true,
+        ..Options::recursive()
+    });
+    for (from, to) in [("one/A", "out/A"), ("two/a", "out/a")] {
+        let _ = engine.run(&dir.join(from), &dir.join(to), |_| Ok(true));
+    }
+    is("out/real/file", "first");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A numbered backup counts in whatever letters the folder has it, where the disk does not care.
+#[test]
+fn a_simple_backup_stays_beside_numbered_ones() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-series-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    for name in ["Foo", "FOO.~1~", "foo~", "source"] {
+        fs::write(dir.join(name), name).unwrap();
+    }
+    let options = Options {
+        backup: Backup::Existing("~".into()),
+        ..Options::default()
+    };
+    let copied = Engine::new(options).run(&dir.join("source"), &dir.join("foo"), |_| Ok(true));
+    copied.unwrap();
+    assert_eq!(fs::read(dir.join("foo~")).unwrap(), b"foo~");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Two links of one file are two names also in a folder that cannot be listed.
+#[test]
+fn links_in_a_folder_without_a_list_are_two_names() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-closed-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let [a, b] = ["a", "b"].map(|name| dir.join(name));
+    fs::write(&a, "text").unwrap();
+    fs::hard_link(&a, &b).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o300)).unwrap();
+    let options = Options {
+        remove_destination: true,
+        ..Options::default()
+    };
+    let copied = Engine::new(options).run(&a, &b, |_| Ok(true));
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    copied.unwrap();
+    assert_eq!(fs::read(&b).unwrap(), b"text");
     fs::remove_dir_all(dir).unwrap();
 }

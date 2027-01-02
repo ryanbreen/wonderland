@@ -6,7 +6,7 @@ Sample processor and device activity.
 
 Compared with **sysstat 12.7.5**, the version in Debian 13, in 3 of its [4 test cases](../../userland/iostat/suite).
 
-[Where it works](#where-it-works) says how the systems differ.
+**[Where it works](#where-it-works):** Linux: yes · macOS: only the processors (`-c`) · FreeBSD: yes · Breenix: yes
 
 > [!NOTE]
 > **Limits:** `-G` and `-U` are additions.

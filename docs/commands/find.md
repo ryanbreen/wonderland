@@ -118,6 +118,8 @@ The original looks at a starting point before the batch of `-execdir` for the on
 
 An equivalence class such as \[\[=a=]] has that letter in both cases and with its accents where the locale of a language is installed as a compiled file, as on Linux. On other systems it has its one character alone. An element of several characters, such as \[\[.ch.]] in Czech, is refused everywhere.
 
+The options are those of GNU: `-regextype` posix-extended stands for `-E` on macOS, and a starting point is never given with `-f`.
+
 ## Related
 
 [xargs(1)](xargs.md), [grep(1)](grep.md)

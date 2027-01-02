@@ -424,6 +424,9 @@ msgstr "вид резервной копии"
 msgid "interrupted"
 msgstr "прервано"
 
+msgid "cannot tell whether %s is just-created"
+msgstr "не удалось определить, создан ли %s только что"
+
 msgid "will not overwrite just-created %s with %s"
 msgstr "только что созданный %s не будет перезаписан файлом %s"
 

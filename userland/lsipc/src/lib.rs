@@ -359,7 +359,12 @@ fn list(given: &Options<'_>, root: &Path, out: &mut dyn Write) -> Result<(), Fai
     view.times = given.times.unwrap_or(if full { Times::Full } else { Times::Short });
     view.bytes = given.bytes;
     view.numeric = given.numeric;
-    let system = |e: io::Error| Some(bu_diag::file_error(&e));
+    let system = |e: io::Error| {
+        Some(match cfg!(target_os = "macos") && e.kind() == io::ErrorKind::Unsupported {
+            true => "not supported on macOS".into(),
+            false => bu_diag::file_error(&e),
+        })
+    };
     let (name, mut objects) = match given.kind {
         Some(kind) if !given.global => (kind.words().0, view.objects(kind).map_err(system)?),
         kind => ("ipclimits", Some(view.limits(kind).map_err(system)?)),

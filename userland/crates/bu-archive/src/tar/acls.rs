@@ -134,6 +134,11 @@ impl Labels {
     /// Set the recorded lists, or the ones the mode gives. A failure is a warning.
     pub fn restore_acls(&self, name: &[u8], file: &File, mode: u32, directory: bool) {
         const SET: &[u8] = b"acl_set_file_at: Cannot set POSIX ACLs";
+        // macOS and FreeBSD have no such lists, and nothing is lost where the archive has none.
+        let has_lists = cfg!(any(target_os = "linux", target_os = "breenix"));
+        if !has_lists && self.access.is_none() && self.default.is_none() {
+            return;
+        }
         let Ok(access) = self.list(name, self.access.as_deref()) else {
             return;
         };
