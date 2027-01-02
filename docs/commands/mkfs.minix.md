@@ -26,7 +26,7 @@ Create a MINIX filesystem on a block device or in an image file in 1024-byte blo
   Reserve 14 or 30 bytes per name (default 30)
 
 - **`-v`**, **`-2`**\
-  Use version 2 instead of version 1
+  Use version 2 instead of version 1. Version 3 is not made
 
 - **`-i`**, **`--inodes N`**\
   Request N inodes

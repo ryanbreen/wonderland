@@ -48,6 +48,8 @@ Check an ext2, ext3, or ext4 file system on a block device or in an image file. 
 
 A volume that is marked clean is only reported, unless `-f` is given, or it was mounted too often or too long ago since its last check. On a terminal a question is answered with one key: `y` or Enter for yes, `n` for no, and `a` for yes to this question and to every later one. Control-C ends the check with status 32. Then nothing of what it found is written, and only a journal that was replayed before stays so. Questions need a terminal for the input and the output.
 
+A volume that is mounted, for reading too, is checked only with `-n`, and anything else ends with status 8. The original also repairs one that is mounted for reading.
+
 The repairs are written together at the end of the check. If the image has been mounted by then, it is not changed, and the status is 4. Copies of blocks and new lists of blocks go to free blocks first, then the inodes that lead to them are written, and the maps last. So a check that is cut short leaves each file with the blocks that it had or with the new ones, and the next check goes on from there. Only where no block is free for a new list of blocks is an old one written over.
 
 ## Options

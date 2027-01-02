@@ -22,6 +22,10 @@ for yes to this question and to every later one. Control-C ends the check with
 status 32. Then nothing of what it found is written, and only a journal that was
 replayed before stays so. Questions need a terminal for the input and the output.
 .PP
+A volume that is mounted, for reading too, is checked only with
+.BR \-n ,
+and anything else ends with status 8. The original also repairs one that is mounted for reading.
+.PP
 The repairs are written together at the end of the check. If the image has been
 mounted by then, it is not changed, and the status is 4. Copies of blocks and new lists
 of blocks go to free blocks first, then the inodes that lead to them are written, and
