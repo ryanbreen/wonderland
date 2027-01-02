@@ -48,7 +48,7 @@ Set `CRON_TZ` for subsequent schedules and MAILTO for output delivery. An empty 
 
 Tables are kept in `/var/spool/cron/crontabs`, one file for each account. A private directory selected with `-c` uses the file crontab and permanently drops installed privileges.
 
-An account can use this command when `/etc/cron.allow` lists it. Without that file, an account that `/etc/cron.deny` does not list can.
+An account can use this command when `/etc/cron.allow` lists it. Without that file, an account that `/etc/cron.deny` does not list can. Both lists count for root too when it names an account with `-u`, and not for root's own table.
 
 `-l` leaves out the three comment lines that Debian writes at the top of an installed table. Set `CRONTAB_NOHEADER` to N to see them. No such lines are written here.
 
