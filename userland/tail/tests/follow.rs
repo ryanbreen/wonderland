@@ -54,3 +54,33 @@ fn a_folder_in_the_place_of_the_file() {
     );
     assert!(seen.ends_with("two\n"), "{seen}");
 }
+
+/// New data and a new file with the name are there long before the next look.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+#[test]
+fn news_does_not_wait_for_the_interval() {
+    use std::io::{BufRead, BufReader, Write};
+    let root = std::env::temp_dir().join(format!("tail-news-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let file = root.join("log");
+    fs::write(&file, "one\n").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_tail"))
+        .args(["-F", "-s3600", "log"])
+        .current_dir(&root)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    assert_eq!(lines.next().unwrap().unwrap(), "one");
+    let mut log = fs::File::options().append(true).open(&file).unwrap();
+    log.write_all(b"two\n").unwrap();
+    assert_eq!(lines.next().unwrap().unwrap(), "two");
+    fs::rename(&file, root.join("log.1")).unwrap();
+    fs::write(&file, "three\n").unwrap();
+    assert_eq!(lines.next().unwrap().unwrap(), "three");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    fs::remove_dir_all(root).unwrap();
+}
