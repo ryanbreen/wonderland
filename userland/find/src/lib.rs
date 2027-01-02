@@ -148,7 +148,9 @@ impl Entry<'_> {
         let meta = metadata(self.leaf, self.follow, true)?;
         Ok(self.meta.get_or_init(|| meta))
     }
-    /// The number of the file, without a look at it if the directory can tell.
+    /// The number of the file, without a look at it if the directory can tell. An action on this
+    /// file or another one can have put a new file in its place since, and -delete must not take
+    /// that one.
     fn inode(&self, s: &State) -> io::Result<u64> {
         let mounted = || {
             let all = bu_sys::mounts().ok()?.into_iter();
@@ -158,8 +160,9 @@ impl Entry<'_> {
             )
         };
         // Some file systems have no number there, and say so with one of these.
-        let is_told =
-            !matches!(self.inode, 0 | 0xffff_ffff | u64::MAX) && self.meta.get().is_none();
+        let is_told = !matches!(self.inode, 0 | 0xffff_ffff | u64::MAX)
+            && s.plan.acts == 0
+            && self.meta.get().is_none();
         // The directory has the number of what a mounted file covers.
         let names = s.mounted.get_or_init(mounted).as_ref().filter(|_| is_told);
         if names.is_some_and(|names| !names.contains(self.leaf.as_os_str())) {
