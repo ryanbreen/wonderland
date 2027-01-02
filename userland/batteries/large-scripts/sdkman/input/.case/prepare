@@ -1,0 +1,4 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+cp -r .case/home/. ~/
+chmod 755 .case/bin/*
+ln -s 21.0.2-tem ~/.sdkman/candidates/java/current

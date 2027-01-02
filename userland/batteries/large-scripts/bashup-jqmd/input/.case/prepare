@@ -1,0 +1,9 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+chmod 755 bin/jqmd
+ln -s bootstrap script/clean
+ln -s bootstrap script/cibuild
+ln -s bootstrap script/setup
+ln -s bootstrap script/server
+ln -s bootstrap script/console
+ln -s bootstrap script/test
+ln -s bootstrap script/update

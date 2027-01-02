@@ -1,0 +1,2 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+chmod 755 shflags_parsing_test.sh lib/shunit2 examples/write_date.sh examples/hello_world.sh examples/debug_output.sh shflags_defines_test.sh

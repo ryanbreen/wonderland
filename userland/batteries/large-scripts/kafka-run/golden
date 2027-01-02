@@ -1,0 +1,127 @@
+== status
+0
+== stdout
+== .case/1.sh
+USAGE: bin/kafka-run-class.sh [-daemon] [-name servicename] [-loggc] classname [opts]
+1
+<-Xmx256M>
+<-server>
+<-XX:+UseG1GC>
+<-XX:MaxGCPauseMillis=20>
+<-XX:InitiatingHeapOccupancyPercent=35>
+<-XX:+ExplicitGCInvokesConcurrent>
+<-XX:MaxInlineLevel=15>
+<-Dcom.sun.management.jmxremote=true>
+<-Dcom.sun.management.jmxremote.authenticate=false>
+<-Dcom.sun.management.jmxremote.ssl=false>
+<-Dkafka.logs.dir=bin/../logs>
+<-Dlog4j2.configurationFile=bin/../config/tools-log4j2.yaml>
+<-cp>
+<bin/../libs/a.jar:bin/../libs/c-sources.jar>
+<org.x.Main>
+<a>
+<b c>
+Enabling Java debug options: -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=5005
+<-Xmx256M>
+<-server>
+<-XX:+UseG1GC>
+<-XX:MaxGCPauseMillis=20>
+<-XX:InitiatingHeapOccupancyPercent=35>
+<-XX:+ExplicitGCInvokesConcurrent>
+<-XX:MaxInlineLevel=15>
+<-Dcom.sun.management.jmxremote=true>
+<-Dcom.sun.management.jmxremote.authenticate=false>
+<-Dcom.sun.management.jmxremote.ssl=false>
+<-Dkafka.logs.dir=bin/../logs>
+<-Dlog4j2.configurationFile=bin/../config/tools-log4j2.yaml>
+<-cp>
+<bin/../libs/a.jar:bin/../libs/c-sources.jar>
+<-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=5005>
+<org.x.Main>
+<-Xmx1g>
+<-server>
+<-XX:+UseG1GC>
+<-XX:MaxGCPauseMillis=20>
+<-XX:InitiatingHeapOccupancyPercent=35>
+<-XX:+ExplicitGCInvokesConcurrent>
+<-XX:MaxInlineLevel=15>
+<-Xlog:gc*:file=bin/../logs/me-gc.log:time,tags:filecount=10,filesize=100M>
+<-Dcom.sun.management.jmxremote=true>
+<-Dcom.sun.management.jmxremote.authenticate=false>
+<-Dcom.sun.management.jmxremote.ssl=false>
+<-Dcom.sun.management.jmxremote.port=99>
+<-Dcom.sun.management.jmxremote.rmi.port=99>
+<-Dkafka.logs.dir=bin/../logs>
+<-Dlog4j2.configurationFile=bin/../config/tools-log4j2.yaml>
+<-cp>
+<bin/../libs/a.jar:bin/../libs/c-sources.jar>
+<org.x.Main>
+<-Xmx256M>
+<-server>
+<-XX:+UseG1GC>
+<-XX:MaxGCPauseMillis=20>
+<-XX:InitiatingHeapOccupancyPercent=35>
+<-XX:+ExplicitGCInvokesConcurrent>
+<-XX:MaxInlineLevel=15>
+<-Dcom.sun.management.jmxremote=true>
+<-Dcom.sun.management.jmxremote.authenticate=false>
+<-Dcom.sun.management.jmxremote.ssl=false>
+<-Dkafka.logs.dir=bin/../logs>
+<-Dlog4j2.configurationFile=bin/../config/tools-log4j2.yaml>
+<-cp>
+<bin/../libs/a.jar:bin/../libs/b-test.jar:bin/../libs/c-sources.jar>
+<org.x.Main>
+== exit: 0
+== .case/2.sh
+<-Xmx256M>
+<-server>
+<-XX:+UseG1GC>
+<-XX:MaxGCPauseMillis=20>
+<-XX:InitiatingHeapOccupancyPercent=35>
+<-XX:+ExplicitGCInvokesConcurrent>
+<-XX:MaxInlineLevel=15>
+<-Dcom.sun.management.jmxremote=true>
+<-Dcom.sun.management.jmxremote.authenticate=false>
+<-Dcom.sun.management.jmxremote.ssl=false>
+<-Dkafka.logs.dir=/work/bin/../logs>
+<-Dlog4j2.configurationFile=/work/bin/../config/tools-log4j2.yaml>
+<-cp>
+</work/bin/../libs/a.jar:/work/bin/../libs/c-sources.jar>
+<org.apache.kafka.tools.TopicCommand>
+<--list>
+No kafka server to stop
+1
+<-Xmx256M>
+<-server>
+<-XX:+UseG1GC>
+<-XX:MaxGCPauseMillis=20>
+<-XX:InitiatingHeapOccupancyPercent=35>
+<-XX:+ExplicitGCInvokesConcurrent>
+<-XX:MaxInlineLevel=15>
+<-Dcom.sun.management.jmxremote=true>
+<-Dcom.sun.management.jmxremote.authenticate=false>
+<-Dcom.sun.management.jmxremote.ssl=false>
+<-Dkafka.logs.dir=/work/bin/../logs>
+<-Dlog4j2.configurationFile=/work/bin/../config/tools-log4j2.yaml>
+<-cp>
+</work/bin/../libs/a.jar:/work/bin/../libs/c-sources.jar>
+<kafka.tools.StorageTool>
+<random-uuid>
+== exit: 1
+
+== stderr
+bin/kafka-run-class.sh: line 345: bin/../logs/d.out: No such file or directory
+ls: cannot access 'logs': No such file or directory
+cat: 'logs/*.out': No such file or directory
+
+== /work/.case 0755 directory now
+== /work/.case/bin 0755 directory now
+== /work/LICENSE 0644 file now
+== /work/bin 0755 directory now
+== /work/config 0755 directory now
+== /work/config/log4j2.yaml 0644 file now
+== /work/config/tools-log4j2.yaml 0644 file now
+== /work/libs 0755 directory now
+== /work/libs/a.jar 0644 file now
+== /work/libs/b-test.jar 0644 file now
+== /work/libs/c-sources.jar 0644 file now

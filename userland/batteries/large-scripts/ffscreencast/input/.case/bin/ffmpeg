@@ -1,0 +1,2 @@
+#!/bin/sh
+case "$*" in *-version*) echo "ffmpeg version 6.1";; *-encoders*) echo " V..... libx264 H.264"; echo " A..... aac AAC";; *list_devices*) echo '[x] [0] Cam' >&2;; *) echo "[ffmpeg $*]";; esac

@@ -1,0 +1,64 @@
+== status
+0
+== stdout
+== .case/1.sh
+0
+tldr-sh-client version: 2021-12-18  spec: v1.5
+Check https://github.com/raylee/tldr-sh-client for updates.
+0
+1
+sh	PASS
+bash	PASS
+dash	PASS
+zsh	FAIL
+ksh	FAIL
+csh	FAIL
+tcsh	FAIL
+gosh	FAIL
+== exit: 0
+
+== stderr
+Unrecognized option '--clear-cache'
+
+== /home/user/.tldr 0755 directory now
+== /home/user/.tldr/local 0755 directory now
+== /home/user/.tldr/page-source 0755 directory now
+== /home/user/.tldr/tldr.zip 0644 file now
+# tar
+
+> Archive.
+> More at <https://x.example>.
+
+- Make one from files:
+
+`tar cf {{out.tar}} {{a b}}`
+
+- Extract [e]:
+
+`tar xf {{in.tar}}`
+
+== /home/user/.tldrc 0755 directory now
+== /home/user/.tldrc/tldr 0755 directory now
+== /home/user/.tldrc/tldr/pages 0755 directory now
+== /home/user/.tldrc/tldr/pages/common 0755 directory now
+== /home/user/.tldrc/tldr/pages/common/tar.md 0644 file now
+# tar
+
+> Archive.
+> More at <https://x.example>.
+
+- Make one from files:
+
+`tar cf {{out.tar}} {{a b}}`
+
+- Extract [e]:
+
+`tar xf {{in.tar}}`
+
+== /work/.case 0755 directory now
+== /work/.case/bin 0755 directory now
+== /work/.case/home 0755 directory now
+== /work/.case/home/.tldrc 0755 directory now
+== /work/.case/home/.tldrc/tldr 0755 directory now
+== /work/.case/home/.tldrc/tldr/pages 0755 directory now
+== /work/.case/home/.tldrc/tldr/pages/common 0755 directory now

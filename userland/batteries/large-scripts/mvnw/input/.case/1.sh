@@ -1,0 +1,1 @@
+cd maven-wrapper-distribution/src/resources; export JAVA_HOME=$PWD/jdk MAVEN_USER_HOME=/tmp/m2; MVNW_VERBOSE=true ./mvnw -v; echo $?; ./mvnw clean 'a b'; find /tmp/m2 | sort | sed 's/[0-9a-f]\{6,\}/H/'

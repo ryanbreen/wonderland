@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "[v4l2-ctl $*]"

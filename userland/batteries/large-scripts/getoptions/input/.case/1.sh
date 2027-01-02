@@ -1,0 +1,1 @@
+mkdir bin; for f in getoptions gengetoptions; do sh tools/build.sh < src/$f > bin/$f; chmod 755 bin/$f; done; ls bin lib; bin/gengetoptions --help; bin/gengetoptions library | md5sum; bin/getoptions --help

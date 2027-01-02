@@ -1,0 +1,5 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+# Only their names matter.
+mkdir -p . sample
+for f in .gitignore LICENSE README.md sample/access.log; do [ -e $f ] || : > $f; done
+chmod 755 report.sh sample/generate-log.sh

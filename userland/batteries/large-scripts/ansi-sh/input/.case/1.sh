@@ -1,0 +1,1 @@
+for a in --help --version --color-table --color-codes "--bold --red x" "--up=3" "--position=2,3" "--256-colors" "--rgb=1,2,3 t" "--strip" "--nosuch" "--bold --no-restore y" "--italic --bg-green --newline z" "--insert-lines=2" "--title=hello" "--report-position"; do echo "== $a"; timeout 5 ./ansi $a < /dev/null; echo "= $?"; done

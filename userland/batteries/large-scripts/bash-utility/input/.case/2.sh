@@ -1,0 +1,1 @@
+. ./bash_utility.sh; date::add_days_from 2024-02-27 3 2>&1; for f in $(declare -F | awk '/date::/{print $3}' | grep -v -e _from -e years); do echo "== $f"; $f 1700000000 2>&1; $f 1700000000 2 2>&1; done | grep -v -i now

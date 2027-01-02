@@ -1,0 +1,2 @@
+#!/bin/sh
+case $* in *healthcheck*) echo alive;; *validate/java*) echo invalid;; *default*) echo 21.0.2-tem;; *versions/*) echo "==== Available Java Versions ===="; echo " > * 21.0.2-tem";; *) echo;; esac

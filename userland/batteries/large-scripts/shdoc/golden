@@ -1,0 +1,896 @@
+== status
+0
+== stdout
+== .case/1.sh
+# libexample
+
+A library that solves some common problems.
+
+## Overview
+
+The project solves lots of problems:
+* a
+* b
+* c
+* etc
+
+## Index
+
+* [say-hello](#say-hello)
+
+### say-hello
+
+My super function.
+Not thread-safe.
+
+#### Example
+
+```bash
+echo "test: $(say-hello World)"
+```
+
+#### Options
+
+* **-h** | **--help**
+
+  Display help.
+
+* **-v\<value\>** | **--value=\<value\>**
+
+  Set a value.
+
+#### Arguments
+
+* **$1** (string): A value to print
+
+#### Exit codes
+
+* **0**: If successful.
+* **1**: If an empty string passed.
+
+#### Output on stdout
+
+* Output 'Hello $1'.
+  It hopes you say Hello back.
+
+#### Output on stderr
+
+* Output 'Oups !' on error.
+  It did it again.
+
+#### See also
+
+* [validate()](#validate)
+* [shdoc](https://github.com/reconquest/shdoc).
+
+
+== exit: 0
+== .case/2.sh
+== @deprecated-standalone.test.sh
+# Project Name
+
+Brief
+
+## Overview
+
+overview
+
+## Index
+
+* [some:first:func](#somefirstfunc)
+
+### some:first:func
+
+**DEPRECATED.**
+== @deprecated.test.sh
+# Project Name
+
+Brief
+
+## Overview
+
+overview
+
+## Index
+
+* [some:first:func](#somefirstfunc)
+
+### some:first:func
+
+**DEPRECATED.** My super function. Not thread safe.
+
+== @function-declaration.test.sh
+# Project Name
+
+Brief
+
+## Overview
+
+the file description
+with some more lines
+
+## Index
+
+* [a](#a)
+* [b](#b)
+* [:c](#c)
+* [d-method](#d-method)
+* [e:function](#efunction)
+* [f](#f)
+* [g](#g)
+* [h](#h)
+
+### a
+
+Function n°1
+
+### b
+
+Function n°2
+
+### :c
+
+Function n°3
+
+### d-method
+
+Function n°4
+
+### e:function
+
+Function n°5
+
+### f
+
+Function n°6
+
+### g
+
+Function n°7
+
+### h
+
+Function n°8
+
+== @name-and-@description.test.sh
+# Project Name
+
+Brief
+
+## Overview
+
+a
+b
+c
+
+## Index
+
+* [a](#a)
+* [b](#b)
+* [c](#c)
+
+### a
+
+func a
+line a 2
+
+_Function has no arguments._
+
+### b
+
+func b
+ab
+
+_Function has no arguments._
+
+### c
+
+func c
+
+#### Example
+
+```bash
+ echo 1
+echo 2
+```
+
+== @option.test.sh
+# shdoc @option tests for options
+
+Test @option functionnality for options.
+
+## Overview
+
+Tests for shdoc processing of @option keyword.
+
+## Index
+
+* [test-arg](#test-arg)
+
+### test-arg
+
+Tests for shdoc processing of @option keyword.
+
+#### Example
+
+```bash
+test-arg 'my-tested-argument'
+```
+
+#### Options
+
+* **-2**
+
+  Run twice as fast.
+
+* **-h**
+
+  Show help message.
+
+* **--help**
+
+  Show help message.
+
+* **-h** | **--help**
+
+  Show help message.
+
+* **-v\<my value\>**
+
+  Set a value for short option (joined).
+
+* **-v \<my value\>**
+
+  Set a value for short option (space separated).
+
+* **--value=\<my value\>**
+
+  Set a value for long option (= joined).
+
+* **--value \<my value\>**
+
+  Set a value for long option (space separated).
+
+* **-v \<my value\>** | **--value \<my value\>**
+
+  Set a value.
+
+* **-v\<my value\>** | **--value=\<my value\>**
+
+  Set a value (joined).
+
+* **--value=\<my value\>** | **-v\<my value\>** | **--longer-value \<my value\>**
+
+  Set a value via three different options.
+
+* **-v\<my value\>** | **--value=\<my value\>**
+
+  Set a value described by @arg.
+
+* option with invalid format.
+* ---another option with invalid format.
+
+#### Variables set
+
+* **ARG_TESTED** (A): variable set by the function.
+
+== @section.test.sh
+# Project Name
+
+Brief
+
+## Overview
+
+a
+b
+
+## Index
+
+* [a](#a)
+* [b](#b)
+
+## Section A
+
+a
+a
+
+### a
+
+func a
+line a 2
+
+_Function has no arguments._
+
+## Section B
+
+b
+
+### b
+
+func b
+ab
+
+_Function has no arguments._
+
+== @see.test.sh
+# shdoc @see tests
+
+Test @see functionnality.
+
+## Overview
+
+Tests for shdoc processing of @see keyword.
+
+## Index
+
+* [test-working-see](#test-working-see)
+
+### test-working-see
+
+test-see dummy function.
+
+#### See also
+
+* [test-failing-see](#test-failing-see)
+* [test-working-see test-failing-see](#test-working-see-test-failing-see)
+* [some:other:func()](#someotherfunc)
+* [.string-starting-by-dot](#string-starting-by-dot)
+* [./some/relative/path](./some/relative/path)
+* [../some/other/relative/path](../some/other/relative/path)
+* [/some/absolute/path](/some/absolute/path)
+* [.../some/strange/string](#somestrangestring)
+* [https://github.com/reconquest/shdoc](https://github.com/reconquest/shdoc)
+* [file://var/log/syslog](file://var/log/syslog)
+* shdoc: [https://github.com/reconquest/shdoc](https://github.com/reconquest/shdoc)
+* shdoc ([https://github.com/reconquest/shdoc](https://github.com/reconquest/shdoc)) and [https://github.com/reconquest/import.bash](https://github.com/reconquest/import.bash)
+* [shdoc](https://github.com/reconquest/shdoc)
+* Shell documation generator [shdoc](https://github.com/reconquest/shdoc).
+* Shell documation generator [shdoc](https://github.com/reconquest/shdoc) (and [https://github.com/reconquest/import.bash](https://github.com/reconquest/import.bash)).
+
+== @set.test.sh
+# Project Name
+
+Brief
+
+## Overview
+
+a
+
+## Index
+
+* [b](#b)
+
+### b
+
+func b
+
+#### Variables set
+
+* **B** (int): Error code if an erorr occured
+* **C** (array): Some array thing
+
+== @stderr.test.sh
+# shdoc @stderr tests
+
+Test @stderr functionnality.
+
+## Overview
+
+Tests for shdoc processing of @stderr keyword.
+
+## Index
+
+* [test-stderr](#test-stderr)
+
+### test-stderr
+
+test-stderr dummy function.
+
+#### Output on stdout
+
+* section should appear before stderr section.
+
+#### Output on stderr
+
+* Standard stderr message.
+* Stderr message with [markdown link](https://github.com/reconquest/shdoc).
+* Indented with spaces stderr message.
+* Multiple lines
+  stderr message.
+* Failed multiple lines
+* Idented multiple lines
+  stderr message
+* Stderr message with trailing spaces.
+
+#### See also
+
+* [see-also-after-stderr-section](#see-also-after-stderr-section)
+
+== @stdin.test.sh
+# shdoc @stdin tests
+
+Test @stdin functionnality.
+
+## Overview
+
+Tests for shdoc processing of @stdin keyword.
+
+## Index
+
+* [test-stdin](#test-stdin)
+
+### test-stdin
+
+test-stdin dummy function.
+
+#### Exit codes
+
+* **0**: Exit code section appears before stdin section.
+
+#### Input on stdin
+
+* simple one line message.
+* one line message with indentation and trailing spaces.
+* indented two lines message
+  to test how indentation is trimmed.
+* tree lines messages
+  with trailing spaces
+  and random indentation.
+
+#### Output on stdout
+
+* Stdout section appears after stdin section.
+
+#### Output on stderr
+
+* Error output description.
+
+#### See also
+
+* [see-also-after-stderr-section](#see-also-after-stderr-section)
+
+== @stdout.test.sh
+# shdoc @stdout tests
+
+Test @stdout functionnality.
+
+## Overview
+
+Tests for shdoc processing of @stdout keyword.
+
+## Index
+
+* [test-stdout](#test-stdout)
+
+### test-stdout
+
+test-stdout dummy function.
+
+#### Input on stdin
+
+* Input stream description.
+
+#### Output on stdout
+
+* simple one line message.
+* one line message with indentation and trailing spaces.
+* indented two lines message
+  to test how indentation is trimmed.
+* tree lines messages
+  with trailing spaces
+  and random indentation.
+
+#### Output on stderr
+
+* Error output description.
+
+#### See also
+
+* [see-also-after-stderr-section](#see-also-after-stderr-section)
+
+== function-in-@example.test.sh
+## Index
+
+* [tests:value](#testsvalue)
+
+### tests:value
+
+Same, as \`tests:eval\`, but writes stdout into given variable and
+return stderr as expected.
+
+#### Example
+
+```bash
+_x() {
+    echo "y [\$@]"
+}
+tests:value response _x a b c
+tests:assert-equals "\$response" "y [a b c]"
+```
+
+#### Options
+
+* \$1 string Variable name.
+* \$@ string String to evaluate.
+
+#### See also
+
+* [tests:eval](#testseval)
+
+== function-tags.test.sh
+## Index
+
+* [some:first:func](#somefirstfunc)
+
+### some:first:func
+
+Multiline description goes here and
+there
+
+#### Example
+
+```bash
+some:other:func a b c
+echo 123
+```
+
+#### Options
+
+* \$1 string Some arg.
+* \$@ any Rest of arguments.
+
+_Function has no arguments._
+
+#### Variables set
+
+* **A** (string): Variable was set
+
+#### Exit codes
+
+* **0**:  If successfull.
+* **>0**: On failure
+* **5**:  On some error.
+
+#### Input on stdin
+
+* Path to something.
+
+#### Output on stdout
+
+* Path to something.
+
+#### Output on stderr
+
+* Stderr description.
+
+#### See also
+
+* [some:other:func()](#someotherfunc)
+* Shell documation generator [shdoc](https://github.com/reconquest/shdoc).
+
+== global-tags.test.sh
+# Title of file script
+
+Small description of the script.
+
+
+== help.test.sh
+== intervening-source-breaks-pending-docblock.test.sh
+## Index
+
+* [kept](#kept)
+
+### kept
+
+Kept function.
+
+== issue-12-no-space-in-function-declaration.test.sh
+## Index
+
+* [fn1](#fn1)
+* [fn2](#fn2)
+
+### fn1
+
+a desc for fn1
+
+### fn2
+
+a desc for fn2
+
+== issue-25-missing-trailing-newline-in-see-also.test.sh
+## Index
+
+* [fn1](#fn1)
+* [fn2](#fn2)
+
+### fn1
+
+a desc for fn1
+
+#### See also
+
+* [fn2()](#fn2)
+
+### fn2
+
+a desc for fn2
+
+== issue-30-list-heading-separation.test.sh
+## Index
+
+* [sections-after-lists](#sections-after-lists)
+
+### sections-after-lists
+
+Sections after list output stay separate.
+
+#### Options
+
+* \$1 string Value to print.
+
+#### Exit codes
+
+* **0**: Success
+
+#### Output on stdout
+
+* Printed value.
+
+== issue-4-whitespace-in-function-declaration.test.sh
+## Index
+
+* [fn](#fn)
+* [spaces](#spaces)
+* [tab1](#tab1)
+* [tab2](#tab2)
+* [tab3](#tab3)
+* [tab4](#tab4)
+
+### fn
+
+#### Options
+
+* \$1 string fn var.
+
+#### Output on stdout
+
+* result of fn
+
+### spaces
+
+#### Options
+
+* \$1 string spaces var.
+
+#### Output on stdout
+
+* result of spaces
+
+### tab1
+
+#### Options
+
+* \$1 string tab1 var.
+
+#### Output on stdout
+
+* result of tab1
+
+### tab2
+
+#### Options
+
+* \$1 string tab2 var.
+
+#### Output on stdout
+
+* result of tab2
+
+### tab3
+
+#### Options
+
+* \$1 string tab3 var.
+
+#### Output on stdout
+
+* result of tab3
+
+### tab4
+
+#### Options
+
+* \$1 string tab4 var.
+
+#### Output on stdout
+
+* result of tab4
+
+== issue-50-indented-function-description.test.sh
+## Index
+
+* [nested](#nested)
+
+### nested
+
+First line.
+Second line from an indented comment.
+
+_Function has no arguments._
+
+== issue-56-function-opening-bracket-on-separate-line.test.sh
+## Index
+
+* [say-hello](#say-hello)
+
+### say-hello
+
+My super function.
+
+#### Options
+
+* \$1 string A value to print
+
+== issue-84-underscore-function-links.test.sh
+## Index
+
+* [stdlib_array_assert_is_array](#stdlib_array_assert_is_array)
+
+### stdlib_array_assert_is_array
+
+Asserts that a variable is an array.
+
+#### Options
+
+* \$1 string The name of the variable to check.
+
+#### Exit codes
+
+* **0**: If the assertion succeeded.
+* **1**: If the assertion failed.
+* **127**: If the wrong number of arguments were provided.
+
+#### Output on stderr
+
+* The error message if the assertion fails.
+
+== numbered-arguments.test.sh
+# shdoc @arg tests
+
+Test @arg functionnality.
+
+## Overview
+
+Tests for shdoc processing of @arg keyword.
+
+## Index
+
+* [test-arg](#test-arg)
+
+### test-arg
+
+Tests for shdoc processing of @arg keyword.
+
+#### Example
+
+```bash
+test-arg 'my-tested-argument'
+```
+
+#### Options
+
+* \$4 int 4th arg.
+* \$6 string 6th arg.
+* \$5 int 5th arg.
+* \$@ string All other arguments.
+* \$1 string 1st arg.
+* \$3    bool    3rd arg with indentation and trailing spaces.
+* \$2 string 2nd arg.
+* \$7 string 7th arg with indentation before #.
+* \$8 array[] 8th arg with indentation between # and @arg.
+* \$9 string 9th arg with indentation between @arg and number.
+* \$10 string 10th arg.
+* \$11 string 11th arg.
+
+#### Variables set
+
+* **ARG_TESTED** (A): variable set by the function.
+
+== table-of-contents.test.sh
+## Index
+
+* [some:first:func](#somefirstfunc)
+* [some_other_func](#some_other_func)
+
+### some:first:func
+
+example function 1
+
+_Function has no arguments._
+
+### some_other_func
+
+function with underscores
+
+_Function has no arguments._
+
+== undocumented-and-internal-functions-do-not-poison-next-docblock.test.sh
+## Index
+
+* [visible](#visible)
+
+### visible
+
+Visible function.
+
+== exit: 0
+
+== stderr
+.case/1.sh: line 1: src: No such file or directory
+[1;34mline  103, warning : Invalid format, processed as @option: @arg $message string A error message.[1;0m
+[1;34mline  103, warning : Invalid format: @option $message string A error message.[1;0m
+[1;34mline  114, warning : Invalid format, processed as @option: @arg $message string A warning message.[1;0m
+[1;34mline  114, warning : Invalid format: @option $message string A warning message.[1;0m
+[1;34mline   10, warning : Invalid format: @option option with invalid format.[1;0m
+[1;34mline   13, warning : Invalid format: @option ---another option with invalid format.[1;0m
+[1;34mline   21, warning : Invalid format, processed as @option: @arg -v<my value> | --value=<my value> Set a value described by @arg.[1;0m
+[1;34mline   11, warning : Invalid format, processed as @option: @arg \$1 string Variable name.[1;0m
+[1;34mline   11, warning : Invalid format: @option \$1 string Variable name.[1;0m
+[1;34mline   12, warning : Invalid format, processed as @option: @arg \$@ string String to evaluate.[1;0m
+[1;34mline   12, warning : Invalid format: @option \$@ string String to evaluate.[1;0m
+[1;34mline    8, warning : Invalid format, processed as @option: @arg \$1 string Some arg.[1;0m
+[1;34mline    8, warning : Invalid format: @option \$1 string Some arg.[1;0m
+[1;34mline    9, warning : Invalid format, processed as @option: @arg \$@ any Rest of arguments.[1;0m
+[1;34mline    9, warning : Invalid format: @option \$@ any Rest of arguments.[1;0m
+[1;34mline    2, warning : Invalid format, processed as @option: @arg \$1 string Value to print.[1;0m
+[1;34mline    2, warning : Invalid format: @option \$1 string Value to print.[1;0m
+[1;34mline    3, warning : Invalid format, processed as @option: @arg \$1 string fn var.[1;0m
+[1;34mline    3, warning : Invalid format: @option \$1 string fn var.[1;0m
+[1;34mline    9, warning : Invalid format, processed as @option: @arg \$1 string spaces var.[1;0m
+[1;34mline    9, warning : Invalid format: @option \$1 string spaces var.[1;0m
+[1;34mline   15, warning : Invalid format, processed as @option: @arg \$1 string tab1 var.[1;0m
+[1;34mline   15, warning : Invalid format: @option \$1 string tab1 var.[1;0m
+[1;34mline   21, warning : Invalid format, processed as @option: @arg \$1 string tab2 var.[1;0m
+[1;34mline   21, warning : Invalid format: @option \$1 string tab2 var.[1;0m
+[1;34mline   27, warning : Invalid format, processed as @option: @arg \$1 string tab3 var.[1;0m
+[1;34mline   27, warning : Invalid format: @option \$1 string tab3 var.[1;0m
+[1;34mline   33, warning : Invalid format, processed as @option: @arg \$1 string tab4 var.[1;0m
+[1;34mline   33, warning : Invalid format: @option \$1 string tab4 var.[1;0m
+[1;34mline    5, warning : Invalid format, processed as @option: @arg \$1 string A value to print[1;0m
+[1;34mline    5, warning : Invalid format: @option \$1 string A value to print[1;0m
+[1;34mline    2, warning : Invalid format, processed as @option: @arg \$1 string The name of the variable to check.[1;0m
+[1;34mline    2, warning : Invalid format: @option \$1 string The name of the variable to check.[1;0m
+[1;34mline    4, warning : Invalid format, processed as @option: @arg \$4 int 4th arg.[1;0m
+[1;34mline    4, warning : Invalid format: @option \$4 int 4th arg.[1;0m
+[1;34mline    5, warning : Invalid format, processed as @option: @arg \$6 string 6th arg.[1;0m
+[1;34mline    5, warning : Invalid format: @option \$6 string 6th arg.[1;0m
+[1;34mline    7, warning : Invalid format, processed as @option: @arg \$5 int 5th arg.[1;0m
+[1;34mline    7, warning : Invalid format: @option \$5 int 5th arg.[1;0m
+[1;34mline    8, warning : Invalid format, processed as @option: @arg \$@ string All other arguments.[1;0m
+[1;34mline    8, warning : Invalid format: @option \$@ string All other arguments.[1;0m
+[1;34mline    9, warning : Invalid format, processed as @option: @arg \$1 string 1st arg.[1;0m
+[1;34mline    9, warning : Invalid format: @option \$1 string 1st arg.[1;0m
+[1;34mline   13, warning : Invalid format, processed as @option: @arg \$3    bool    3rd arg with indentation and trailing spaces.[1;0m
+[1;34mline   13, warning : Invalid format: @option \$3    bool    3rd arg with indentation and trailing spaces.[1;0m
+[1;34mline   14, warning : Invalid format, processed as @option: @arg \$2 string 2nd arg.[1;0m
+[1;34mline   14, warning : Invalid format: @option \$2 string 2nd arg.[1;0m
+[1;34mline   15, warning : Invalid format, processed as @option: @arg \$7 string 7th arg with indentation before #.[1;0m
+[1;34mline   15, warning : Invalid format: @option \$7 string 7th arg with indentation before #.[1;0m
+[1;34mline   16, warning : Invalid format, processed as @option: @arg \$8 array[] 8th arg with indentation between # and @arg.[1;0m
+[1;34mline   16, warning : Invalid format: @option \$8 array[] 8th arg with indentation between # and @arg.[1;0m
+[1;34mline   17, warning : Invalid format, processed as @option: @arg \$9 string 9th arg with indentation between @arg and number.[1;0m
+[1;34mline   17, warning : Invalid format: @option \$9 string 9th arg with indentation between @arg and number.[1;0m
+[1;34mline   18, warning : Invalid format, processed as @option: @arg \$10 string 10th arg.[1;0m
+[1;34mline   18, warning : Invalid format: @option \$10 string 10th arg.[1;0m
+[1;34mline   19, warning : Invalid format, processed as @option: @arg \$11 string 11th arg.[1;0m
+[1;34mline   19, warning : Invalid format: @option \$11 string 11th arg.[1;0m
+
+== /work/.case 0755 directory now
+== /work/examples 0755 directory now
+== /work/tests 0755 directory now
+== /work/tests/testcases 0755 directory now
+== /work/vendor 0755 directory now
+== /work/vendor/github.com 0755 directory now
+== /work/vendor/github.com/reconquest 0755 directory now
+== /work/vendor/github.com/reconquest/import.bash 0755 directory now

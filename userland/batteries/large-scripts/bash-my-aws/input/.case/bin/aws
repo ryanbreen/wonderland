@@ -1,0 +1,6 @@
+#!/bin/sh
+case "$*" in
+ *describe-stacks*) printf 'net-dev\tCREATE_COMPLETE\t2024-01-01T00:00:00Z\tNEVER_UPDATED\tNOT_NESTED\napp-dev\tUPDATE_COMPLETE\t2023-01-01T00:00:00Z\t2024-02-02T00:00:00Z\tNOT_NESTED\n' ;;
+ *describe-instances*) printf 'i-1\tami-9\tt3.micro\trunning\tweb\t2024-01-01T00:00:00.000Z\tap-1a\tvpc-1\ni-22\tami-9\tm5.xlarge\tstopped\tdb server\t2023-01-01T00:00:00.000Z\tap-1b\tvpc-1\n' ;;
+ *) echo "[aws $*]" ;;
+esac

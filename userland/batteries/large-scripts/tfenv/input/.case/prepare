@@ -1,0 +1,5 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+chmod 755 versions/1.6.0/terraform versions/1.5.7/terraform versions/0.13.7/terraform lib/bashlog.sh lib/helpers.sh libexec/tfenv-pin libexec/tfenv-uninstall libexec/tfenv-list libexec/tfenv-help libexec/tfenv-version-name libexec/tfenv-version-file libexec/tfenv-install libexec/tfenv-list-remote libexec/tfenv-use libexec/tfenv-resolve-version libexec/tfenv---version bin/tfenv bin/terraform
+chmod 755 .case/bin/*
+# The project's change log is not kept, as it has many people's addresses. The script reads the version in it.
+echo '## 3.2.2' > CHANGELOG.md

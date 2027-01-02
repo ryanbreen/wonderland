@@ -1,0 +1,1553 @@
+== status
+0
+== stdout
+== .case/1.sh
+json={}
+json.a=[]
+json.a[0]=1
+json.a[1]=2.5e3
+json.a[2]={}
+json.a[2].b=null
+json["c d"]="x\"y\u00e9"
+json.d={}
+{
+  "a": [
+    1,
+    2.5e3,
+    {
+      "b": null
+    }
+  ],
+  "c d": "x\"y\u00e9",
+  "d": {}
+}
+Can't parse JSON at pos 1: json={}\njs...
+Can't parse JSON at pos 3: 
+1
+== exit: 0
+== .case/2.sh
+{
+  "a": [
+    1,
+    2.5e3,
+    {
+      "b": null
+    }
+  ],
+  "c d": "x\"y\u00e9",
+  "d": {}
+}
+== test_data/1.json
+json={}
+json["web-app"]={}
+json["web-app"].servlet=[]
+json["web-app"].servlet[0]={}
+json["web-app"].servlet[0]["servlet-name"]="cofaxCDS"
+json["web-app"].servlet[0]["servlet-class"]="org.cofax.cds.CDSServlet"
+json["web-app"].servlet[0]["init-param"]={}
+json["web-app"].servlet[0]["init-param"]["configGlossary:installationAt"]="Philadelphia, PA"
+json["web-app"].servlet[0]["init-param"]["configGlossary:adminEmail"]="ksm@pobox.com"
+json["web-app"].servlet[0]["init-param"]["configGlossary:poweredBy"]="Cofax"
+json["web-app"].servlet[0]["init-param"]["configGlossary:poweredByIcon"]="/images/cofax.gif"
+json["web-app"].servlet[0]["init-param"]["configGlossary:staticPath"]="/content/static"
+json["web-app"].servlet[0]["init-param"].templateProcessorClass="org.cofax.WysiwygTemplate"
+json["web-app"].servlet[0]["init-param"].templateLoaderClass="org.cofax.FilesTemplateLoader"
+json["web-app"].servlet[0]["init-param"].templatePath="templates"
+json["web-app"].servlet[0]["init-param"].templateOverridePath=""
+json["web-app"].servlet[0]["init-param"].defaultListTemplate="listTemplate.htm"
+json["web-app"].servlet[0]["init-param"].defaultFileTemplate="articleTemplate.htm"
+json["web-app"].servlet[0]["init-param"].useJSP=false
+json["web-app"].servlet[0]["init-param"].jspListTemplate="listTemplate.jsp"
+json["web-app"].servlet[0]["init-param"].jspFileTemplate="articleTemplate.jsp"
+json["web-app"].servlet[0]["init-param"].cachePackageTagsTrack=200
+json["web-app"].servlet[0]["init-param"].cachePackageTagsStore=200
+json["web-app"].servlet[0]["init-param"].cachePackageTagsRefresh=60
+json["web-app"].servlet[0]["init-param"].cacheTemplatesTrack=100
+json["web-app"].servlet[0]["init-param"].cacheTemplatesStore=50
+json["web-app"].servlet[0]["init-param"].cacheTemplatesRefresh=15
+json["web-app"].servlet[0]["init-param"].cachePagesTrack=200
+json["web-app"].servlet[0]["init-param"].cachePagesStore=100
+json["web-app"].servlet[0]["init-param"].cachePagesRefresh=10
+json["web-app"].servlet[0]["init-param"].cachePagesDirtyRead=10
+json["web-app"].servlet[0]["init-param"].searchEngineListTemplate="forSearchEnginesList.htm"
+json["web-app"].servlet[0]["init-param"].searchEngineFileTemplate="forSearchEngines.htm"
+json["web-app"].servlet[0]["init-param"].searchEngineRobotsDb="WEB-INF/robots.db"
+json["web-app"].servlet[0]["init-param"].useDataStore=true
+json["web-app"].servlet[0]["init-param"].dataStoreClass="org.cofax.SqlDataStore"
+json["web-app"].servlet[0]["init-param"].redirectionClass="org.cofax.SqlRedirection"
+json["web-app"].servlet[0]["init-param"].dataStoreName="cofax"
+json["web-app"].servlet[0]["init-param"].dataStoreDriver="com.microsoft.jdbc.sqlserver.SQLServerDriver"
+json["web-app"].servlet[0]["init-param"].dataStoreUrl="jdbc:microsoft:sqlserver://LOCALHOST:1433;DatabaseName=goon"
+json["web-app"].servlet[0]["init-param"].dataStoreUser="sa"
+json["web-app"].servlet[0]["init-param"].dataStorePassword="dataStoreTestQuery"
+json["web-app"].servlet[0]["init-param"].dataStoreTestQuery="SET NOCOUNT ON;select test='test';"
+json["web-app"].servlet[0]["init-param"].dataStoreLogFile="/usr/local/tomcat/logs/datastore.log"
+json["web-app"].servlet[0]["init-param"].dataStoreInitConns=10
+json["web-app"].servlet[0]["init-param"].dataStoreMaxConns=100
+json["web-app"].servlet[0]["init-param"].dataStoreConnUsageLimit=100
+json["web-app"].servlet[0]["init-param"].dataStoreLogLevel="debug"
+json["web-app"].servlet[0]["init-param"].maxUrlLength=500
+json["web-app"].servlet[1]={}
+== exit: 0
+== .case/3.sh
+0319a17ed1fa8c7e2ee450313be2ba90  big.g
+2bd2f8da3d1f44e265d459229d6995b8  -
+== exit: 0
+== .case/4.sh
+Available goals:
+  test_suite_mawk134
+  test_suite_bwk
+  test_suite_goawk
+  tested_json_suite      : tests json suite
+  tested                 : run tests
+  coverage               : run tests with coverage
+  coverage_badge_updated : updates code coverage badge
+  default                : same as tested
+  notrace
+  tested_awks            : tests with all awks
+  installed_awks         : installs all awks into ./soft
+  timeit
+makesure ver. 0.9.22
+Usage: makesure [options...] [-f buildfile] [goals...]
+ -f,--file buildfile
+                 set buildfile to use (default Makesurefile)
+ -l,--list       list all available non-@private goals
+ -la,--list-all  list all available goals
+ -d,--resolved   list resolved dependencies to reach given goals
+ -D "var=val",--define "var=val"
+                 override @define values
+ -s,--silent     silent mode - only output what goals output
+ -t,--timing     display execution times for goals and total
+ -x,--tracing    enable tracing in bash/sh via `set -x`
+ -v,--version    print version and exit
+ -h,--help       print help and exit
+ -U,--selfupdate update makesure to latest version
+== exit: 0
+
+== stderr
+gawk: warning: The time extension is obsolete. Use the timex extension from gawkextlib instead.
+gawk: warning: The time extension is obsolete. Use the timex extension from gawkextlib instead.
+
+== /work/.case 0755 directory now
+== /work/a.json 0644 file now
+{"a":[1,2.5e3,{"b":null}],"c d":"x\"y\u00e9","d":{}}
+
+== /work/big.g 0644 file now
+json=[]
+json[0]={}
+json[0].id=0
+json[0].name="n 0"
+json[0].tags=[]
+json[0].tags[0]="a"
+json[0].tags[1]="b"
+json[1]={}
+json[1].id=1
+json[1].name="n 1"
+json[1].tags=[]
+json[1].tags[0]="a"
+json[1].tags[1]="b"
+json[2]={}
+json[2].id=2
+json[2].name="n 2"
+json[2].tags=[]
+json[2].tags[0]="a"
+json[2].tags[1]="b"
+json[3]={}
+json[3].id=3
+json[3].name="n 3"
+json[3].tags=[]
+json[3].tags[0]="a"
+json[3].tags[1]="b"
+json[4]={}
+json[4].id=4
+json[4].name="n 4"
+json[4].tags=[]
+json[4].tags[0]="a"
+json[4].tags[1]="b"
+json[5]={}
+json[5].id=5
+json[5].name="n 5"
+json[5].tags=[]
+json[5].tags[0]="a"
+json[5].tags[1]="b"
+json[6]={}
+json[6].id=6
+json[6].name="n 6"
+json[6].tags=[]
+json[6].tags[0]="a"
+json[6].tags[1]="b"
+json[7]={}
+json[7].id=7
+json[7].name="n 7"
+json[7].tags=[]
+json[7].tags[0]="a"
+json[7].tags[1]="b"
+json[8]={}
+json[8].id=8
+json[8].name="n 8"
+json[8].tags=[]
+json[8].tags[0]="a"
+json[8].tags[1]="b"
+json[9]={}
+json[9].id=9
+json[9].name="n 9"
+json[9].tags=[]
+json[9].tags[0]="a"
+json[9].tags[1]="b"
+json[10]={}
+json[10].id=10
+json[10].name="n 10"
+json[10].tags=[]
+json[10].tags[0]="a"
+json[10].tags[1]="b"
+json[11]={}
+json[11].id=11
+json[11].name="n 11"
+json[11].tags=[]
+json[11].tags[0]="a"
+json[11].tags[1]="b"
+json[12]={}
+json[12].id=12
+json[12].name="n 12"
+json[12].tags=[]
+json[12].tags[0]="a"
+json[12].tags[1]="b"
+json[13]={}
+json[13].id=13
+json[13].name="n 13"
+json[13].tags=[]
+json[13].tags[0]="a"
+json[13].tags[1]="b"
+json[14]={}
+json[14].id=14
+json[14].name="n 14"
+json[14].tags=[]
+json[14].tags[0]="a"
+json[14].tags[1]="b"
+json[15]={}
+json[15].id=15
+json[15].name="n 15"
+json[15].tags=[]
+json[15].tags[0]="a"
+json[15].tags[1]="b"
+json[16]={}
+json[16].id=16
+json[16].name="n 16"
+json[16].tags=[]
+json[16].tags[0]="a"
+json[16].tags[1]="b"
+json[17]={}
+json[17].id=17
+json[17].name="n 17"
+json[17].tags=[]
+json[17].tags[0]="a"
+json[17].tags[1]="b"
+json[18]={}
+json[18].id=18
+json[18].name="n 18"
+json[18].tags=[]
+json[18].tags[0]="a"
+json[18].tags[1]="b"
+json[19]={}
+json[19].id=19
+json[19].name="n 19"
+json[19].tags=[]
+json[19].tags[0]="a"
+json[19].tags[1]="b"
+json[20]={}
+json[20].id=20
+json[20].name="n 20"
+json[20].tags=[]
+json[20].tags[0]="a"
+json[20].tags[1]="b"
+json[21]={}
+json[21].id=21
+json[21].name="n 21"
+json[21].tags=[]
+json[21].tags[0]="a"
+json[21].tags[1]="b"
+json[22]={}
+json[22].id=22
+json[22].name="n 22"
+json[22].tags=[]
+json[22].tags[0]="a"
+json[22].tags[1]="b"
+json[23]={}
+json[23].id=23
+json[23].name="n 23"
+json[23].tags=[]
+json[23].tags[0]="a"
+json[23].tags[1]="b"
+json[24]={}
+json[24].id=24
+json[24].name="n 24"
+json[24].tags=[]
+json[24].tags[0]="a"
+json[24].tags[1]="b"
+json[25]={}
+json[25].id=25
+json[25].name="n 25"
+json[25].tags=[]
+json[25].tags[0]="a"
+json[25].tags[1]="b"
+json[26]={}
+json[26].id=26
+json[26].name="n 26"
+json[26].tags=[]
+json[26].tags[0]="a"
+json[26].tags[1]="b"
+json[27]={}
+json[27].id=27
+json[27].name="n 27"
+json[27].tags=[]
+json[27].tags[0]="a"
+json[27].tags[1]="b"
+json[28]={}
+json[28].id=28
+json[28].name="n 28"
+json[28].tags=[]
+json[28].tags[0]="a"
+json[28].tags[1]="b"
+json[29]={}
+json[29].id=29
+json[29].name="n 29"
+json[29].tags=[]
+json[29].tags[0]="a"
+json[29].tags[1]="b"
+json[30]={}
+json[30].id=30
+json[30].name="n 30"
+json[30].tags=[]
+json[30].tags[0]="a"
+json[30].tags[1]="b"
+json[31]={}
+json[31].id=31
+json[31].name="n 31"
+json[31].tags=[]
+json[31].tags[0]="a"
+json[31].tags[1]="b"
+json[32]={}
+json[32].id=32
+json[32].name="n 32"
+json[32].tags=[]
+json[32].tags[0]="a"
+json[32].tags[1]="b"
+json[33]={}
+json[33].id=33
+json[33].name="n 33"
+json[33].tags=[]
+json[33].tags[0]="a"
+json[33].tags[1]="b"
+json[34]={}
+json[34].id=34
+json[34].name="n 34"
+json[34].tags=[]
+json[34].tags[0]="a"
+json[34].tags[1]="b"
+json[35]={}
+json[35].id=35
+json[35].name="n 35"
+json[35].tags=[]
+json[35].tags[0]="a"
+json[35].tags[1]="b"
+json[36]={}
+json[36].id=36
+json[36].name="n 36"
+json[36].tags=[]
+json[36].tags[0]="a"
+json[36].tags[1]="b"
+json[37]={}
+json[37].id=37
+json[37].name="n 37"
+json[37].tags=[]
+json[37].tags[0]="a"
+json[37].tags[1]="b"
+json[38]={}
+json[38].id=38
+json[38].name="n 38"
+json[38].tags=[]
+json[38].tags[0]="a"
+json[38].tags[1]="b"
+json[39]={}
+json[39].id=39
+json[39].name="n 39"
+json[39].tags=[]
+json[39].tags[0]="a"
+json[39].tags[1]="b"
+json[40]={}
+json[40].id=40
+json[40].name="n 40"
+json[40].tags=[]
+json[40].tags[0]="a"
+json[40].tags[1]="b"
+json[41]={}
+json[41].id=41
+json[41].name="n 41"
+json[41].tags=[]
+json[41].tags[0]="a"
+json[41].tags[1]="b"
+json[42]={}
+json[42].id=42
+json[42].name="n 42"
+json[42].tags=[]
+json[42].tags[0]="a"
+json[42].tags[1]="b"
+json[43]={}
+json[43].id=43
+json[43].name="n 43"
+json[43].tags=[]
+json[43].tags[0]="a"
+json[43].tags[1]="b"
+json[44]={}
+json[44].id=44
+json[44].name="n 44"
+json[44].tags=[]
+json[44].tags[0]="a"
+json[44].tags[1]="b"
+json[45]={}
+json[45].id=45
+json[45].name="n 45"
+json[45].tags=[]
+json[45].tags[0]="a"
+json[45].tags[1]="b"
+json[46]={}
+json[46].id=46
+json[46].name="n 46"
+json[46].tags=[]
+json[46].tags[0]="a"
+json[46].tags[1]="b"
+json[47]={}
+json[47].id=47
+json[47].name="n 47"
+json[47].tags=[]
+json[47].tags[0]="a"
+json[47].tags[1]="b"
+json[48]={}
+json[48].id=48
+json[48].name="n 48"
+json[48].tags=[]
+json[48].tags[0]="a"
+json[48].tags[1]="b"
+json[49]={}
+json[49].id=49
+json[49].name="n 49"
+json[49].tags=[]
+json[49].tags[0]="a"
+json[49].tags[1]="b"
+json[50]={}
+json[50].id=50
+json[50].name="n 50"
+json[50].tags=[]
+json[50].tags[0]="a"
+json[50].tags[1]="b"
+json[51]={}
+json[51].id=51
+json[51].name="n 51"
+json[51].tags=[]
+json[51].tags[0]="a"
+json[51].tags[1]="b"
+json[52]={}
+json[52].id=52
+json[52].name="n 52"
+json[52].tags=[]
+json[52].tags[0]="a"
+json[52].tags[1]="b"
+json[53]={}
+json[53].id=53
+json[53].name="n 53"
+json[53].tags=[]
+json[53].tags[0]="a"
+json[53].tags[1]="b"
+json[54]={}
+json[54].id=54
+json[54].name="n 54"
+json[54].tags=[]
+json[54].tags[0]="a"
+json[54].tags[1]="b"
+json[55]={}
+json[55].id=55
+json[55].name="n 55"
+json[55].tags=[]
+json[55].tags[0]="a"
+json[55].tags[1]="b"
+json[56]={}
+json[56].id=56
+json[56].name="n 56"
+json[56].tags=[]
+json[56].tags[0]="a"
+json[56].tags[1]="b"
+json[57]={}
+json[57].id=57
+json[57].name="n 57"
+json[57].tags=[]
+json[57].tags[0]="a"
+json[57].tags[1]="b"
+json[58]={}
+json[58].id=58
+json[58].name="n 58"
+json[58].tags=[]
+json[58].tags[0]="a"
+json[58].tags[1]="b"
+json[59]={}
+json[59].id=59
+json[59].name="n 59"
+json[59].tags=[]
+json[59].tags[0]="a"
+json[59].tags[1]="b"
+json[60]={}
+json[60].id=60
+json[60].name="n 60"
+json[60].tags=[]
+json[60].tags[0]="a"
+json[60].tags[1]="b"
+json[61]={}
+json[61].id=61
+json[61].name="n 61"
+json[61].tags=[]
+json[61].tags[0]="a"
+json[61].tags[1]="b"
+json[62]={}
+json[62].id=62
+json[62].name="n 62"
+json[62].tags=[]
+json[62].tags[0]="a"
+json[62].tags[1]="b"
+json[63]={}
+json[63].id=63
+json[63].name="n 63"
+json[63].tags=[]
+json[63].tags[0]="a"
+json[63].tags[1]="b"
+json[64]={}
+json[64].id=64
+json[64].name="n 64"
+json[64].tags=[]
+json[64].tags[0]="a"
+json[64].tags[1]="b"
+json[65]={}
+json[65].id=65
+json[65].name="n 65"
+json[65].tags=[]
+json[65].tags[0]="a"
+json[65].tags[1]="b"
+json[66]={}
+json[66].id=66
+json[66].name="n 66"
+json[66].tags=[]
+json[66].tags[0]="a"
+json[66].tags[1]="b"
+json[67]={}
+json[67].id=67
+json[67].name="n 67"
+json[67].tags=[]
+json[67].tags[0]="a"
+json[67].tags[1]="b"
+json[68]={}
+json[68].id=68
+json[68].name="n 68"
+json[68].tags=[]
+json[68].tags[0]="a"
+json[68].tags[1]="b"
+json[69]={}
+json[69].id=69
+json[69].name="n 69"
+json[69].tags=[]
+json[69].tags[0]="a"
+json[69].tags[1]="b"
+json[70]={}
+json[70].id=70
+json[70].name="n 70"
+json[70].tags=[]
+json[70].tags[0]="a"
+json[70].tags[1]="b"
+json[71]={}
+json[71].id=71
+json[71].name="n 71"
+json[71].tags=[]
+json[71].tags[0]="a"
+json[71].tags[1]="b"
+json[72]={}
+json[72].id=72
+json[72].name="n 72"
+json[72].tags=[]
+json[72].tags[0]="a"
+json[72].tags[1]="b"
+json[73]={}
+json[73].id=73
+json[73].name="n 73"
+json[73].tags=[]
+json[73].tags[0]="a"
+json[73].tags[1]="b"
+json[74]={}
+json[74].id=74
+json[74].name="n 74"
+json[74].tags=[]
+json[74].tags[0]="a"
+json[74].tags[1]="b"
+json[75]={}
+json[75].id=75
+json[75].name="n 75"
+json[75].tags=[]
+json[75].tags[0]="a"
+json[75].tags[1]="b"
+json[76]={}
+json[76].id=76
+json[76].name="n 76"
+json[76].tags=[]
+json[76].tags[0]="a"
+json[76].tags[1]="b"
+json[77]={}
+json[77].id=77
+json[77].name="n 77"
+json[77].tags=[]
+json[77].tags[0]="a"
+json[77].tags[1]="b"
+json[78]={}
+json[78].id=78
+json[78].name="n 78"
+json[78].tags=[]
+json[78].tags[0]="a"
+json[78].tags[1]="b"
+json[79]={}
+json[79].id=79
+json[79].name="n 79"
+json[79].tags=[]
+json[79].tags[0]="a"
+json[79].tags[1]="b"
+json[80]={}
+json[80].id=80
+json[80].name="n 80"
+json[80].tags=[]
+json[80].tags[0]="a"
+json[80].tags[1]="b"
+json[81]={}
+json[81].id=81
+json[81].name="n 81"
+json[81].tags=[]
+json[81].tags[0]="a"
+json[81].tags[1]="b"
+json[82]={}
+json[82].id=82
+json[82].name="n 82"
+json[82].tags=[]
+json[82].tags[0]="a"
+json[82].tags[1]="b"
+json[83]={}
+json[83].id=83
+json[83].name="n 83"
+json[83].tags=[]
+json[83].tags[0]="a"
+json[83].tags[1]="b"
+json[84]={}
+json[84].id=84
+json[84].name="n 84"
+json[84].tags=[]
+json[84].tags[0]="a"
+json[84].tags[1]="b"
+json[85]={}
+json[85].id=85
+json[85].name="n 85"
+json[85].tags=[]
+json[85].tags[0]="a"
+json[85].tags[1]="b"
+json[86]={}
+json[86].id=86
+json[86].name="n 86"
+json[86].tags=[]
+json[86].tags[0]="a"
+json[86].tags[1]="b"
+json[87]={}
+json[87].id=87
+json[87].name="n 87"
+json[87].tags=[]
+json[87].tags[0]="a"
+json[87].tags[1]="b"
+json[88]={}
+json[88].id=88
+json[88].name="n 88"
+json[88].tags=[]
+json[88].tags[0]="a"
+json[88].tags[1]="b"
+json[89]={}
+json[89].id=89
+json[89].name="n 89"
+json[89].tags=[]
+json[89].tags[0]="a"
+json[89].tags[1]="b"
+json[90]={}
+json[90].id=90
+json[90].name="n 90"
+json[90].tags=[]
+json[90].tags[0]="a"
+json[90].tags[1]="b"
+json[91]={}
+json[91].id=91
+json[91].name="n 91"
+json[91].tags=[]
+json[91].tags[0]="a"
+json[91].tags[1]="b"
+json[92]={}
+json[92].id=92
+json[92].name="n 92"
+json[92].tags=[]
+json[92].tags[0]="a"
+json[92].tags[1]="b"
+json[93]={}
+json[93].id=93
+json[93].name="n 93"
+json[93].tags=[]
+json[93].tags[0]="a"
+json[93].tags[1]="b"
+json[94]={}
+json[94].id=94
+json[94].name="n 94"
+json[94].tags=[]
+json[94].tags[0]="a"
+json[94].tags[1]="b"
+json[95]={}
+json[95].id=95
+json[95].name="n 95"
+json[95].tags=[]
+json[95].tags[0]="a"
+json[95].tags[1]="b"
+json[96]={}
+json[96].id=96
+json[96].name="n 96"
+json[96].tags=[]
+json[96].tags[0]="a"
+json[96].tags[1]="b"
+json[97]={}
+json[97].id=97
+json[97].name="n 97"
+json[97].tags=[]
+json[97].tags[0]="a"
+json[97].tags[1]="b"
+json[98]={}
+json[98].id=98
+json[98].name="n 98"
+json[98].tags=[]
+json[98].tags[0]="a"
+json[98].tags[1]="b"
+json[99]={}
+json[99].id=99
+json[99].name="n 99"
+json[99].tags=[]
+json[99].tags[0]="a"
+json[99].tags[1]="b"
+json[100]={}
+json[100].id=100
+json[100].name="n 100"
+json[100].tags=[]
+json[100].tags[0]="a"
+json[100].tags[1]="b"
+json[101]={}
+json[101].id=101
+json[101].name="n 101"
+json[101].tags=[]
+json[101].tags[0]="a"
+json[101].tags[1]="b"
+json[102]={}
+json[102].id=102
+json[102].name="n 102"
+json[102].tags=[]
+json[102].tags[0]="a"
+json[102].tags[1]="b"
+json[103]={}
+json[103].id=103
+json[103].name="n 103"
+json[103].tags=[]
+json[103].tags[0]="a"
+json[103].tags[1]="b"
+json[104]={}
+json[104].id=104
+json[104].name="n 104"
+json[104].tags=[]
+json[104].tags[0]="a"
+json[104].tags[1]="b"
+json[105]={}
+json[105].id=105
+json[105].name="n 105"
+json[105].tags=[]
+json[105].tags[0]="a"
+json[105].tags[1]="b"
+json[106]={}
+json[106].id=106
+json[106].name="n 106"
+json[106].tags=[]
+json[106].tags[0]="a"
+json[106].tags[1]="b"
+json[107]={}
+json[107].id=107
+json[107].name="n 107"
+json[107].tags=[]
+json[107].tags[0]="a"
+json[107].tags[1]="b"
+json[108]={}
+json[108].id=108
+json[108].name="n 108"
+json[108].tags=[]
+json[108].tags[0]="a"
+json[108].tags[1]="b"
+json[109]={}
+json[109].id=109
+json[109].name="n 109"
+json[109].tags=[]
+json[109].tags[0]="a"
+json[109].tags[1]="b"
+json[110]={}
+json[110].id=110
+json[110].name="n 110"
+json[110].tags=[]
+json[110].tags[0]="a"
+json[110].tags[1]="b"
+json[111]={}
+json[111].id=111
+json[111].name="n 111"
+json[111].tags=[]
+json[111].tags[0]="a"
+json[111].tags[1]="b"
+json[112]={}
+json[112].id=112
+json[112].name="n 112"
+json[112].tags=[]
+json[112].tags[0]="a"
+json[112].tags[1]="b"
+json[113]={}
+json[113].id=113
+json[113].name="n 113"
+json[113].tags=[]
+json[113].tags[0]="a"
+json[113].tags[1]="b"
+json[114]={}
+json[114].id=114
+json[114].name="n 114"
+json[114].tags=[]
+json[114].tags[0]="a"
+json[114].tags[1]="b"
+json[115]={}
+json[115].id=115
+json[115].name="n 115"
+json[115].tags=[]
+json[115].tags[0]="a"
+json[115].tags[1]="b"
+json[116]={}
+json[116].id=116
+json[116].name="n 116"
+json[116].tags=[]
+json[116].tags[0]="a"
+json[116].tags[1]="b"
+json[117]={}
+json[117].id=117
+json[117].name="n 117"
+json[117].tags=[]
+json[117].tags[0]="a"
+json[117].tags[1]="b"
+json[118]={}
+json[118].id=118
+json[118].name="n 118"
+json[118].tags=[]
+json[118].tags[0]="a"
+json[118].tags[1]="b"
+json[119]={}
+json[119].id=119
+json[119].name="n 119"
+json[119].tags=[]
+json[119].tags[0]="a"
+json[119].tags[1]="b"
+json[120]={}
+json[120].id=120
+json[120].name="n 120"
+json[120].tags=[]
+json[120].tags[0]="a"
+json[120].tags[1]="b"
+json[121]={}
+json[121].id=121
+json[121].name="n 121"
+json[121].tags=[]
+json[121].tags[0]="a"
+json[121].tags[1]="b"
+json[122]={}
+json[122].id=122
+json[122].name="n 122"
+json[122].tags=[]
+json[122].tags[0]="a"
+json[122].tags[1]="b"
+json[123]={}
+json[123].id=123
+json[123].name="n 123"
+json[123].tags=[]
+json[123].tags[0]="a"
+json[123].tags[1]="b"
+json[124]={}
+json[124].id=124
+json[124].name="n 124"
+json[124].tags=[]
+json[124].tags[0]="a"
+json[124].tags[1]="b"
+json[125]={}
+json[125].id=125
+json[125].name="n 125"
+json[125].tags=[]
+json[125].tags[0]="a"
+json[125].tags[1]="b"
+json[126]={}
+json[126].id=126
+json[126].name="n 126"
+json[126].tags=[]
+json[126].tags[0]="a"
+json[126].tags[1]="b"
+json[127]={}
+json[127].id=127
+json[127].name="n 127"
+json[127].tags=[]
+json[127].tags[0]="a"
+json[127].tags[1]="b"
+json[128]={}
+json[128].id=128
+json[128].name="n 128"
+json[128].tags=[]
+json[128].tags[0]="a"
+json[128].tags[1]="b"
+json[129]={}
+json[129].id=129
+json[129].name="n 129"
+json[129].tags=[]
+json[129].tags[0]="a"
+json[129].tags[1]="b"
+json[130]={}
+json[130].id=130
+json[130].name="n 130"
+json[130].tags=[]
+json[130].tags[0]="a"
+json[130].tags[1]="b"
+json[131]={}
+json[131].id=131
+json[131].name="n 131"
+json[131].tags=[]
+json[131].tags[0]="a"
+json[131].tags[1]="b"
+json[132]={}
+json[132].id=132
+json[132].name="n 132"
+json[132].tags=[]
+json[132].tags[0]="a"
+json[132].tags[1]="b"
+json[133]={}
+json[133].id=133
+json[133].name="n 133"
+json[133].tags=[]
+json[133].tags[0]="a"
+json[133].tags[1]="b"
+json[134]={}
+json[134].id=134
+json[134].name="n 134"
+json[134].tags=[]
+json[134].tags[0]="a"
+json[134].tags[1]="b"
+json[135]={}
+json[135].id=135
+json[135].name="n 135"
+json[135].tags=[]
+json[135].tags[0]="a"
+json[135].tags[1]="b"
+json[136]={}
+json[136].id=136
+json[136].name="n 136"
+json[136].tags=[]
+json[136].tags[0]="a"
+json[136].tags[1]="b"
+json[137]={}
+json[137].id=137
+json[137].name="n 137"
+json[137].tags=[]
+json[137].tags[0]="a"
+json[137].tags[1]="b"
+json[138]={}
+json[138].id=138
+json[138].name="n 138"
+json[138].tags=[]
+json[138].tags[0]="a"
+json[138].tags[1]="b"
+json[139]={}
+json[139].id=139
+json[139].name="n 139"
+json[139].tags=[]
+json[139].tags[0]="a"
+json[139].tags[1]="b"
+json[140]={}
+json[140].id=140
+json[140].name="n 140"
+json[140].tags=[]
+json[140].tags[0]="a"
+json[140].tags[1]="b"
+json[141]={}
+json[141].id=141
+json[141].name="n 141"
+json[141].tags=[]
+json[141].tags[0]="a"
+json[141].tags[1]="b"
+json[142]={}
+json[142].id=142
+json[142].name="n 142"
+json[142].tags=[]
+json[142].tags[0]="a"
+json[142].tags[1]="b"
+json[143]={}
+json[143].id=143
+json[143].name="n 143"
+json[143].tags=[]
+json[143].tags[0]="a"
+json[143].tags[1]="b"
+json[144]={}
+json[144].id=144
+json[144].name="n 144"
+json[144].tags=[]
+json[144].tags[0]="a"
+json[144].tags[1]="b"
+json[145]={}
+json[145].id=145
+json[145].name="n 145"
+json[145].tags=[]
+json[145].tags[0]="a"
+json[145].tags[1]="b"
+json[146]={}
+json[146].id=146
+json[146].name="n 146"
+json[146].tags=[]
+json[146].tags[0]="a"
+json[146].tags[1]="b"
+json[147]={}
+json[147].id=147
+json[147].name="n 147"
+json[147].tags=[]
+json[147].tags[0]="a"
+json[147].tags[1]="b"
+json[148]={}
+json[148].id=148
+json[148].name="n 148"
+json[148].tags=[]
+json[148].tags[0]="a"
+json[148].tags[1]="b"
+json[149]={}
+json[149].id=149
+json[149].name="n 149"
+json[149].tags=[]
+json[149].tags[0]="a"
+json[149].tags[1]="b"
+json[150]={}
+json[150].id=150
+json[150].name="n 150"
+json[150].tags=[]
+json[150].tags[0]="a"
+json[150].tags[1]="b"
+json[151]={}
+json[151].id=151
+json[151].name="n 151"
+json[151].tags=[]
+json[151].tags[0]="a"
+json[151].tags[1]="b"
+json[152]={}
+json[152].id=152
+json[152].name="n 152"
+json[152].tags=[]
+json[152].tags[0]="a"
+json[152].tags[1]="b"
+json[153]={}
+json[153].id=153
+json[153].name="n 153"
+json[153].tags=[]
+json[153].tags[0]="a"
+json[153].tags[1]="b"
+json[154]={}
+json[154].id=154
+json[154].name="n 154"
+json[154].tags=[]
+json[154].tags[0]="a"
+json[154].tags[1]="b"
+json[155]={}
+json[155].id=155
+json[155].name="n 155"
+json[155].tags=[]
+json[155].tags[0]="a"
+json[155].tags[1]="b"
+json[156]={}
+json[156].id=156
+json[156].name="n 156"
+json[156].tags=[]
+json[156].tags[0]="a"
+json[156].tags[1]="b"
+json[157]={}
+json[157].id=157
+json[157].name="n 157"
+json[157].tags=[]
+json[157].tags[0]="a"
+json[157].tags[1]="b"
+json[158]={}
+json[158].id=158
+json[158].name="n 158"
+json[158].tags=[]
+json[158].tags[0]="a"
+json[158].tags[1]="b"
+json[159]={}
+json[159].id=159
+json[159].name="n 159"
+json[159].tags=[]
+json[159].tags[0]="a"
+json[159].tags[1]="b"
+json[160]={}
+json[160].id=160
+json[160].name="n 160"
+json[160].tags=[]
+json[160].tags[0]="a"
+json[160].tags[1]="b"
+json[161]={}
+json[161].id=161
+json[161].name="n 161"
+json[161].tags=[]
+json[161].tags[0]="a"
+json[161].tags[1]="b"
+json[162]={}
+json[162].id=162
+json[162].name="n 162"
+json[162].tags=[]
+json[162].tags[0]="a"
+json[162].tags[1]="b"
+json[163]={}
+json[163].id=163
+json[163].name="n 163"
+json[163].tags=[]
+json[163].tags[0]="a"
+json[163].tags[1]="b"
+json[164]={}
+json[164].id=164
+json[164].name="n 164"
+json[164].tags=[]
+json[164].tags[0]="a"
+json[164].tags[1]="b"
+json[165]={}
+json[165].id=165
+json[165].name="n 165"
+json[165].tags=[]
+json[165].tags[0]="a"
+json[165].tags[1]="b"
+json[166]={}
+json[166].id=166
+json[166].name="n 166"
+json[166].tags=[]
+json[166].tags[0]="a"
+json[166].tags[1]="b"
+json[167]={}
+json[167].id=167
+json[167].name="n 167"
+json[167].tags=[]
+json[167].tags[0]="a"
+json[167].tags[1]="b"
+json[168]={}
+json[168].id=168
+json[168].name="n 168"
+json[168].tags=[]
+json[168].tags[0]="a"
+json[168].tags[1]="b"
+json[169]={}
+json[169].id=169
+json[169].name="n 169"
+json[169].tags=[]
+json[169].tags[0]="a"
+json[169].tags[1]="b"
+json[170]={}
+json[170].id=170
+json[170].name="n 170"
+json[170].tags=[]
+json[170].tags[0]="a"
+json[170].tags[1]="b"
+json[171]={}
+json[171].id=171
+json[171].name="n 171"
+json[171].tags=[]
+json[171].tags[0]="a"
+json[171].tags[1]="b"
+json[172]={}
+json[172].id=172
+json[172].name="n 172"
+json[172].tags=[]
+json[172].tags[0]="a"
+json[172].tags[1]="b"
+json[173]={}
+json[173].id=173
+json[173].name="n 173"
+json[173].tags=[]
+json[173].tags[0]="a"
+json[173].tags[1]="b"
+json[174]={}
+json[174].id=174
+json[174].name="n 174"
+json[174].tags=[]
+json[174].tags[0]="a"
+json[174].tags[1]="b"
+json[175]={}
+json[175].id=175
+json[175].name="n 175"
+json[175].tags=[]
+json[175].tags[0]="a"
+json[175].tags[1]="b"
+json[176]={}
+json[176].id=176
+json[176].name="n 176"
+json[176].tags=[]
+json[176].tags[0]="a"
+json[176].tags[1]="b"
+json[177]={}
+json[177].id=177
+json[177].name="n 177"
+json[177].tags=[]
+json[177].tags[0]="a"
+json[177].tags[1]="b"
+json[178]={}
+json[178].id=178
+json[178].name="n 178"
+json[178].tags=[]
+json[178].tags[0]="a"
+json[178].tags[1]="b"
+json[179]={}
+json[179].id=179
+json[179].name="n 179"
+json[179].tags=[]
+json[179].tags[0]="a"
+json[179].tags[1]="b"
+json[180]={}
+json[180].id=180
+json[180].name="n 180"
+json[180].tags=[]
+json[180].tags[0]="a"
+json[180].tags[1]="b"
+json[181]={}
+json[181].id=181
+json[181].name="n 181"
+json[181].tags=[]
+json[181].tags[0]="a"
+json[181].tags[1]="b"
+json[182]={}
+json[182].id=182
+json[182].name="n 182"
+json[182].tags=[]
+json[182].tags[0]="a"
+json[182].tags[1]="b"
+json[183]={}
+json[183].id=183
+json[183].name="n 183"
+json[183].tags=[]
+json[183].tags[0]="a"
+json[183].tags[1]="b"
+json[184]={}
+json[184].id=184
+json[184].name="n 184"
+json[184].tags=[]
+json[184].tags[0]="a"
+json[184].tags[1]="b"
+json[185]={}
+json[185].id=185
+json[185].name="n 185"
+json[185].tags=[]
+json[185].tags[0]="a"
+json[185].tags[1]="b"
+json[186]={}
+json[186].id=186
+json[186].name="n 186"
+json[186].tags=[]
+json[186].tags[0]="a"
+json[186].tags[1]="b"
+json[187]={}
+json[187].id=187
+json[187].name="n 187"
+json[187].tags=[]
+json[187].tags[0]="a"
+json[187].tags[1]="b"
+json[188]={}
+json[188].id=188
+json[188].name="n 188"
+json[188].tags=[]
+json[188].tags[0]="a"
+json[188].tags[1]="b"
+json[189]={}
+json[189].id=189
+json[189].name="n 189"
+json[189].tags=[]
+json[189].tags[0]="a"
+json[189].tags[1]="b"
+json[190]={}
+json[190].id=190
+json[190].name="n 190"
+json[190].tags=[]
+json[190].tags[0]="a"
+json[190].tags[1]="b"
+json[191]={}
+json[191].id=191
+json[191].name="n 191"
+json[191].tags=[]
+json[191].tags[0]="a"
+json[191].tags[1]="b"
+json[192]={}
+json[192].id=192
+json[192].name="n 192"
+json[192].tags=[]
+json[192].tags[0]="a"
+json[192].tags[1]="b"
+json[193]={}
+json[193].id=193
+json[193].name="n 193"
+json[193].tags=[]
+json[193].tags[0]="a"
+json[193].tags[1]="b"
+json[194]={}
+json[194].id=194
+json[194].name="n 194"
+json[194].tags=[]
+json[194].tags[0]="a"
+json[194].tags[1]="b"
+json[195]={}
+json[195].id=195
+json[195].name="n 195"
+json[195].tags=[]
+json[195].tags[0]="a"
+json[195].tags[1]="b"
+json[196]={}
+json[196].id=196
+json[196].name="n 196"
+json[196].tags=[]
+json[196].tags[0]="a"
+json[196].tags[1]="b"
+json[197]={}
+json[197].id=197
+json[197].name="n 197"
+json[197].tags=[]
+json[197].tags[0]="a"
+json[197].tags[1]="b"
+json[198]={}
+json[198].id=198
+json[198].name="n 198"
+json[198].tags=[]
+json[198].tags[0]="a"
+json[198].tags[1]="b"
+json[199]={}
+json[199].id=199
+json[199].name="n 199"
+json[199].tags=[]
+json[199].tags[0]="a"
+json[199].tags[1]="b"
+json[200]=0
+
+== /work/big.json 0644 file now
+[
+{"id":0,"name":"n 0","tags":["a","b"]},
+{"id":1,"name":"n 1","tags":["a","b"]},
+{"id":2,"name":"n 2","tags":["a","b"]},
+{"id":3,"name":"n 3","tags":["a","b"]},
+{"id":4,"name":"n 4","tags":["a","b"]},
+{"id":5,"name":"n 5","tags":["a","b"]},
+{"id":6,"name":"n 6","tags":["a","b"]},
+{"id":7,"name":"n 7","tags":["a","b"]},
+{"id":8,"name":"n 8","tags":["a","b"]},
+{"id":9,"name":"n 9","tags":["a","b"]},
+{"id":10,"name":"n 10","tags":["a","b"]},
+{"id":11,"name":"n 11","tags":["a","b"]},
+{"id":12,"name":"n 12","tags":["a","b"]},
+{"id":13,"name":"n 13","tags":["a","b"]},
+{"id":14,"name":"n 14","tags":["a","b"]},
+{"id":15,"name":"n 15","tags":["a","b"]},
+{"id":16,"name":"n 16","tags":["a","b"]},
+{"id":17,"name":"n 17","tags":["a","b"]},
+{"id":18,"name":"n 18","tags":["a","b"]},
+{"id":19,"name":"n 19","tags":["a","b"]},
+{"id":20,"name":"n 20","tags":["a","b"]},
+{"id":21,"name":"n 21","tags":["a","b"]},
+{"id":22,"name":"n 22","tags":["a","b"]},
+{"id":23,"name":"n 23","tags":["a","b"]},
+{"id":24,"name":"n 24","tags":["a","b"]},
+{"id":25,"name":"n 25","tags":["a","b"]},
+{"id":26,"name":"n 26","tags":["a","b"]},
+{"id":27,"name":"n 27","tags":["a","b"]},
+{"id":28,"name":"n 28","tags":["a","b"]},
+{"id":29,"name":"n 29","tags":["a","b"]},
+{"id":30,"name":"n 30","tags":["a","b"]},
+{"id":31,"name":"n 31","tags":["a","b"]},
+{"id":32,"name":"n 32","tags":["a","b"]},
+{"id":33,"name":"n 33","tags":["a","b"]},
+{"id":34,"name":"n 34","tags":["a","b"]},
+{"id":35,"name":"n 35","tags":["a","b"]},
+{"id":36,"name":"n 36","tags":["a","b"]},
+{"id":37,"name":"n 37","tags":["a","b"]},
+{"id":38,"name":"n 38","tags":["a","b"]},
+{"id":39,"name":"n 39","tags":["a","b"]},
+{"id":40,"name":"n 40","tags":["a","b"]},
+{"id":41,"name":"n 41","tags":["a","b"]},
+{"id":42,"name":"n 42","tags":["a","b"]},
+{"id":43,"name":"n 43","tags":["a","b"]},
+{"id":44,"name":"n 44","tags":["a","b"]},
+{"id":45,"name":"n 45","tags":["a","b"]},
+{"id":46,"name":"n 46","tags":["a","b"]},
+{"id":47,"name":"n 47","tags":["a","b"]},
+{"id":48,"name":"n 48","tags":["a","b"]},
+{"id":49,"name":"n 49","tags":["a","b"]},
+{"id":50,"name":"n 50","tags":["a","b"]},
+{"id":51,"name":"n 51","tags":["a","b"]},
+{"id":52,"name":"n 52","tags":["a","b"]},
+{"id":53,"name":"n 53","tags":["a","b"]},
+{"id":54,"name":"n 54","tags":["a","b"]},
+{"id":55,"name":"n 55","tags":["a","b"]},
+{"id":56,"name":"n 56","tags":["a","b"]},
+{"id":57,"name":"n 57","tags":["a","b"]},
+{"id":58,"name":"n 58","tags":["a","b"]},
+{"id":59,"name":"n 59","tags":["a","b"]},
+{"id":60,"name":"n 60","tags":["a","b"]},
+{"id":61,"name":"n 61","tags":["a","b"]},
+{"id":62,"name":"n 62","tags":["a","b"]},
+{"id":63,"name":"n 63","tags":["a","b"]},
+{"id":64,"name":"n 64","tags":["a","b"]},
+{"id":65,"name":"n 65","tags":["a","b"]},
+{"id":66,"name":"n 66","tags":["a","b"]},
+{"id":67,"name":"n 67","tags":["a","b"]},
+{"id":68,"name":"n 68","tags":["a","b"]},
+{"id":69,"name":"n 69","tags":["a","b"]},
+{"id":70,"name":"n 70","tags":["a","b"]},
+{"id":71,"name":"n 71","tags":["a","b"]},
+{"id":72,"name":"n 72","tags":["a","b"]},
+{"id":73,"name":"n 73","tags":["a","b"]},
+{"id":74,"name":"n 74","tags":["a","b"]},
+{"id":75,"name":"n 75","tags":["a","b"]},
+{"id":76,"name":"n 76","tags":["a","b"]},
+{"id":77,"name":"n 77","tags":["a","b"]},
+{"id":78,"name":"n 78","tags":["a","b"]},
+{"id":79,"name":"n 79","tags":["a","b"]},
+{"id":80,"name":"n 80","tags":["a","b"]},
+{"id":81,"name":"n 81","tags":["a","b"]},
+{"id":82,"name":"n 82","tags":["a","b"]},
+{"id":83,"name":"n 83","tags":["a","b"]},
+{"id":84,"name":"n 84","tags":["a","b"]},
+{"id":85,"name":"n 85","tags":["a","b"]},
+{"id":86,"name":"n 86","tags":["a","b"]},
+{"id":87,"name":"n 87","tags":["a","b"]},
+{"id":88,"name":"n 88","tags":["a","b"]},
+{"id":89,"name":"n 89","tags":["a","b"]},
+{"id":90,"name":"n 90","tags":["a","b"]},
+{"id":91,"name":"n 91","tags":["a","b"]},
+{"id":92,"name":"n 92","tags":["a","b"]},
+{"id":93,"name":"n 93","tags":["a","b"]},
+{"id":94,"name":"n 94","tags":["a","b"]},
+{"id":95,"name":"n 95","tags":["a","b"]},
+{"id":96,"name":"n 96","tags":["a","b"]},
+{"id":97,"name":"n 97","tags":["a","b"]},
+{"id":98,"name":"n 98","tags":["a","b"]},
+{"id":99,"name":"n 99","tags":["a","b"]},
+{"id":100,"name":"n 100","tags":["a","b"]},
+{"id":101,"name":"n 101","tags":["a","b"]},
+{"id":102,"name":"n 102","tags":["a","b"]},
+{"id":103,"name":"n 103","tags":["a","b"]},
+{"id":104,"name":"n 104","tags":["a","b"]},
+{"id":105,"name":"n 105","tags":["a","b"]},
+{"id":106,"name":"n 106","tags":["a","b"]},
+{"id":107,"name":"n 107","tags":["a","b"]},
+{"id":108,"name":"n 108","tags":["a","b"]},
+{"id":109,"name":"n 109","tags":["a","b"]},
+{"id":110,"name":"n 110","tags":["a","b"]},
+{"id":111,"name":"n 111","tags":["a","b"]},
+{"id":112,"name":"n 112","tags":["a","b"]},
+{"id":113,"name":"n 113","tags":["a","b"]},
+{"id":114,"name":"n 114","tags":["a","b"]},
+{"id":115,"name":"n 115","tags":["a","b"]},
+{"id":116,"name":"n 116","tags":["a","b"]},
+{"id":117,"name":"n 117","tags":["a","b"]},
+{"id":118,"name":"n 118","tags":["a","b"]},
+{"id":119,"name":"n 119","tags":["a","b"]},
+{"id":120,"name":"n 120","tags":["a","b"]},
+{"id":121,"name":"n 121","tags":["a","b"]},
+{"id":122,"name":"n 122","tags":["a","b"]},
+{"id":123,"name":"n 123","tags":["a","b"]},
+{"id":124,"name":"n 124","tags":["a","b"]},
+{"id":125,"name":"n 125","tags":["a","b"]},
+{"id":126,"name":"n 126","tags":["a","b"]},
+{"id":127,"name":"n 127","tags":["a","b"]},
+{"id":128,"name":"n 128","tags":["a","b"]},
+{"id":129,"name":"n 129","tags":["a","b"]},
+{"id":130,"name":"n 130","tags":["a","b"]},
+{"id":131,"name":"n 131","tags":["a","b"]},
+{"id":132,"name":"n 132","tags":["a","b"]},
+{"id":133,"name":"n 133","tags":["a","b"]},
+{"id":134,"name":"n 134","tags":["a","b"]},
+{"id":135,"name":"n 135","tags":["a","b"]},
+{"id":136,"name":"n 136","tags":["a","b"]},
+{"id":137,"name":"n 137","tags":["a","b"]},
+{"id":138,"name":"n 138","tags":["a","b"]},
+{"id":139,"name":"n 139","tags":["a","b"]},
+{"id":140,"name":"n 140","tags":["a","b"]},
+{"id":141,"name":"n 141","tags":["a","b"]},
+{"id":142,"name":"n 142","tags":["a","b"]},
+{"id":143,"name":"n 143","tags":["a","b"]},
+{"id":144,"name":"n 144","tags":["a","b"]},
+{"id":145,"name":"n 145","tags":["a","b"]},
+{"id":146,"name":"n 146","tags":["a","b"]},
+{"id":147,"name":"n 147","tags":["a","b"]},
+{"id":148,"name":"n 148","tags":["a","b"]},
+{"id":149,"name":"n 149","tags":["a","b"]},
+{"id":150,"name":"n 150","tags":["a","b"]},
+{"id":151,"name":"n 151","tags":["a","b"]},
+{"id":152,"name":"n 152","tags":["a","b"]},
+{"id":153,"name":"n 153","tags":["a","b"]},
+{"id":154,"name":"n 154","tags":["a","b"]},
+{"id":155,"name":"n 155","tags":["a","b"]},
+{"id":156,"name":"n 156","tags":["a","b"]},
+{"id":157,"name":"n 157","tags":["a","b"]},
+{"id":158,"name":"n 158","tags":["a","b"]},
+{"id":159,"name":"n 159","tags":["a","b"]},
+{"id":160,"name":"n 160","tags":["a","b"]},
+{"id":161,"name":"n 161","tags":["a","b"]},
+{"id":162,"name":"n 162","tags":["a","b"]},
+{"id":163,"name":"n 163","tags":["a","b"]},
+{"id":164,"name":"n 164","tags":["a","b"]},
+{"id":165,"name":"n 165","tags":["a","b"]},
+{"id":166,"name":"n 166","tags":["a","b"]},
+{"id":167,"name":"n 167","tags":["a","b"]},
+{"id":168,"name":"n 168","tags":["a","b"]},
+{"id":169,"name":"n 169","tags":["a","b"]},
+{"id":170,"name":"n 170","tags":["a","b"]},
+{"id":171,"name":"n 171","tags":["a","b"]},
+{"id":172,"name":"n 172","tags":["a","b"]},
+{"id":173,"name":"n 173","tags":["a","b"]},
+{"id":174,"name":"n 174","tags":["a","b"]},
+{"id":175,"name":"n 175","tags":["a","b"]},
+{"id":176,"name":"n 176","tags":["a","b"]},
+{"id":177,"name":"n 177","tags":["a","b"]},
+{"id":178,"name":"n 178","tags":["a","b"]},
+{"id":179,"name":"n 179","tags":["a","b"]},
+{"id":180,"name":"n 180","tags":["a","b"]},
+{"id":181,"name":"n 181","tags":["a","b"]},
+{"id":182,"name":"n 182","tags":["a","b"]},
+{"id":183,"name":"n 183","tags":["a","b"]},
+{"id":184,"name":"n 184","tags":["a","b"]},
+{"id":185,"name":"n 185","tags":["a","b"]},
+{"id":186,"name":"n 186","tags":["a","b"]},
+{"id":187,"name":"n 187","tags":["a","b"]},
+{"id":188,"name":"n 188","tags":["a","b"]},
+{"id":189,"name":"n 189","tags":["a","b"]},
+{"id":190,"name":"n 190","tags":["a","b"]},
+{"id":191,"name":"n 191","tags":["a","b"]},
+{"id":192,"name":"n 192","tags":["a","b"]},
+{"id":193,"name":"n 193","tags":["a","b"]},
+{"id":194,"name":"n 194","tags":["a","b"]},
+{"id":195,"name":"n 195","tags":["a","b"]},
+{"id":196,"name":"n 196","tags":["a","b"]},
+{"id":197,"name":"n 197","tags":["a","b"]},
+{"id":198,"name":"n 198","tags":["a","b"]},
+{"id":199,"name":"n 199","tags":["a","b"]},
+0]
+
+== /work/g 0644 file now
+json={}
+json.a=[]
+json.a[0]=1
+json.a[1]=2.5e3
+json.a[2]={}
+json.a[2].b=null
+json["c d"]="x\"y\u00e9"
+json.d={}
+
+== /work/test_data 0755 directory now

@@ -1,0 +1,16 @@
+{
+  "name": "bpkg",
+  "version": "1.1.4",
+  "description": "Lightweight bash package manager",
+  "global": true,
+  "repo": "bpkg/bpkg",
+  "install": "bash setup.sh",
+  "commands": {
+    "lint": "command shellcheck **/*.sh",
+    "list-sources": "echo ${BPKG_PACKAGE_SOURCES[@]} | sed 's/ /\n/g'"
+  },
+  "commands-description": {
+    "lint": "Execute shellcheck against all .sh files in project",
+    "list-sources": "Output package source files"
+  }
+}

@@ -1,0 +1,2 @@
+export PATH=/work/.case/bin:$PATH
+sh ./tmpmail --help; sh ./tmpmail --version; sh ./tmpmail --domains; sh ./tmpmail --generate ann@one.example; echo $?; sh ./tmpmail --generate 'bad'; echo $?; sh ./tmpmail --generate admin@one.example; echo $?; sh ./tmpmail; sh ./tmpmail --recent; sh ./tmpmail 1; sh ./tmpmail --text 1; sh ./tmpmail 99; sh ./tmpmail --nosuch; echo $?; sh ./tmpmail --copy; echo $?; cat /tmp/tmpmail/email_address; sh ./tmpmail --browser

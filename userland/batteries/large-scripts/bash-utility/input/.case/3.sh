@@ -1,0 +1,1 @@
+. ./bash_utility.sh; for f in $(declare -F | awk '/string::|file::|format::|check::|validation::|misc::|variable::|json::/{print $3}'); do case $f in *temp*|*ip*|*now*|*check_internet*|*generate_uuid*) continue;; esac; echo "== $f"; $f "Hello, World-x 42" " " 2>&1 < /dev/null; echo "= $?"; done

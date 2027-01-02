@@ -1,0 +1,6 @@
+#!/bin/sh
+case "$*" in
+ *list*snapshot*) printf 'tank/a@2024-01-01_00.00.00--1w\ntank/a@2024-06-01_00.00.00--1m\ntank/a@hourly-2024-01-01_00.00.00--1d\ntank/b@keep\n' ;;
+ *list*) printf 'tank\ntank/a\ntank/b\n' ;;
+ *) echo "[zfs $*]" ;;
+esac

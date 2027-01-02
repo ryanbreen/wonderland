@@ -1,0 +1,10 @@
+{
+ "name": "term",
+ "version": "0.0.2",
+ "description": "Terminal",
+ "global": true,
+ "install": "echo installed",
+ "scripts": ["term.sh"],
+ "dependencies": {"a/b": "1.0"},
+ "commands": {"hi": "echo hi"}
+}

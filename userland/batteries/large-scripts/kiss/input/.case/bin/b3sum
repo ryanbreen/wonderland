@@ -1,0 +1,4 @@
+#!/bin/sh
+# Not in Debian 13: the length of the sum is what the script asks of it.
+while [ "${1#-}" != "$1" ]; do [ "$1" = -l ] && shift; shift; done
+sha256sum "$@"

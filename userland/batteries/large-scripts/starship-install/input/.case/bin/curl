@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "[curl $*]" >&2; while [ $# -gt 0 ]; do [ "$1" = --output ] && { mkdir -p /tmp/q; echo x > /tmp/q/starship; tar -C /tmp/q -czf "$2" starship; exit; }; shift; done

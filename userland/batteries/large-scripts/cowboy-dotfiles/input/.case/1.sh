@@ -1,0 +1,1 @@
+bash bin/dotfiles --help; bash bin/dotfiles -h | wc; for t in test/*.sh; do echo "== $t"; bash $t; done; . bin/dotfiles source; a=(1 2 3); b=(2 3 4); setdiff "1 2 3" "2"; echo "${setdiff_out[*]}"; e_header h; e_success s; e_error x; e_arrow a; array_map a; f() { [[ $1 == 2 ]] && echo t; }; array_filter a f; array_join a ', '; array_filter_i a f

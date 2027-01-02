@@ -1,0 +1,665 @@
+== status
+0
+== stdout
+== .case/1.sh
+               CreationTime,
+               StackName ,
+               StackStatus,
+               ( RootId && 'NESTED') || 'NOT_NESTED'
+               LastUpdatedTime || 'NEVER_UPDATED',
+[aws cloudformation list-stacks --stack-status CREATE_COMPLETE CREATE_FAILED CREATE_IN_PROGRESS DELETE_FAILED DELETE_IN_PROGRESS IMPORT_IN_PROGRESS IMPORT_COMPLETE IMPORT_ROLLBACK_IN_PROGRESS IMPORT_ROLLBACK_FAILED IMPORT_ROLLBACK_COMPLETE REVIEW_IN_PROGRESS ROLLBACK_COMPLETE ROLLBACK_FAILED ROLLBACK_IN_PROGRESS UPDATE_COMPLETE UPDATE_COMPLETE_CLEANUP_IN_PROGRESS UPDATE_FAILED UPDATE_IN_PROGRESS UPDATE_ROLLBACK_COMPLETE UPDATE_ROLLBACK_COMPLETE_CLEANUP_IN_PROGRESS UPDATE_ROLLBACK_FAILED UPDATE_ROLLBACK_IN_PROGRESS --query StackSummaries[][
+             ] --output text]
+i-22  ami-9  m5.xlarge  stopped  db server  2023-01-01T00:00:00.000Z  ap-1b  vpc-1
+i-1   ami-9  t3.micro   running  web        2024-01-01T00:00:00.000Z  ap-1a  vpc-1
+i-1  ami-9  t3.micro  running  web  2024-01-01T00:00:00.000Z  ap-1a  vpc-1
+i-1   ami-9  t3.micro   running  web        2024-01-01T00:00:00.000Z  ap-1a  vpc-1
+i-22  ami-9  m5.xlarge  stopped  db server  2023-01-01T00:00:00.000Z  ap-1b  vpc-1
+net-dev	CREATE_COMPLETE	2024-01-01T00:00:00Z	NEVER_UPDATED	NOT_NESTED
+app-dev	UPDATE_COMPLETE	2023-01-01T00:00:00Z	2024-02-02T00:00:00Z	NOT_NESTED
+net-dev	CREATE_COMPLETE	2024-01-01T00:00:00Z	NEVER_UPDATED	NOT_NESTED
+app-dev	UPDATE_COMPLETE	2023-01-01T00:00:00Z	2024-02-02T00:00:00Z	NOT_NESTED
+net-dev	CREATE_COMPLETE	2024-01-01T00:00:00Z	NEVER_UPDATED	NOT_NESTED
+app-dev	UPDATE_COMPLETE	2023-01-01T00:00:00Z	2024-02-02T00:00:00Z	NOT_NESTED
+net-dev	CREATE_COMPLETE	2024-01-01T00:00:00Z	NEVER_UPDATED	NOT_NESTED
+app-dev	UPDATE_COMPLETE	2023-01-01T00:00:00Z	2024-02-02T00:00:00Z	NOT_NESTED
+net-dev	CREATE_COMPLETE	2024-01-01T00:00:00Z	NEVER_UPDATED	NOT_NESTED
+app-dev	UPDATE_COMPLETE	2023-01-01T00:00:00Z	2024-02-02T00:00:00Z	NOT_NESTED
+net-dev	CREATE_COMPLETE	2024-01-01T00:00:00Z	NEVER_UPDATED	NOT_NESTED
+app-dev	UPDATE_COMPLETE	2023-01-01T00:00:00Z	2024-02-02T00:00:00Z	NOT_NESTED
+net-dev	CREATE_COMPLETE	2024-01-01T00:00:00Z	NEVER_UPDATED	NOT_NESTED
+app-dev	UPDATE_COMPLETE	2023-01-01T00:00:00Z	2024-02-02T00:00:00Z	NOT_NESTED
+net-dev	CREATE_COMPLETE	2024-01-01T00:00:00Z	NEVER_UPDATED	NOT_NESTED
+app-dev	UPDATE_COMPLETE	2023-01-01T00:00:00Z	2024-02-02T00:00:00Z	NOT_NESTED
+[aws ec2 describe-regions --query Regions[].[RegionName] --output text]
+== exit: 127
+== .case/2.sh
+== stack-spec.sh
+ERROR: Stack name not provided.
+_bma_stack_name_arg:
+without an argument
+     PASS
+with a string
+     PASS
+with a file extension
+     PASS
+with a full json path
+     PASS
+with a yaml file
+     PASS
+with a yml file
+     PASS
+with a full yaml path
+     PASS
+with a full xml path
+     PASS
+_bma_stack_template_arg:
+cannot find template without any details
+     PASS
+cannot find template with only stack name
+     PASS
+cannot find template when it's gone
+     PASS
+can find template when it exists
+     PASS
+can find template when stack is hyphenated and it exists
+     PASS
+can find template when it is provided
+     PASS
+_bma_stack_args:
+without an argument
+     PASS
+with a stack
+     PASS
+with a template
+     PASS
+with a params file
+     PASS
+/work/test
+--SUMMARY
+18 PASSED
+0 FAILED
+= 0
+== shared-spec.sh
+bma_usage:
+with a string
+     PASS
+bma_read_stdin:
+single word on a single line
+     PASS
+multi word on a single line
+     PASS
+single word on multi line
+     PASS
+multi word on a single line
+     PASS
+bma_read_inputs:
+empty
+     PASS
+with stdin
+     PASS
+with argv
+     PASS
+multi word on a single line
+     PASS
+--SUMMARY
+9 PASSED
+0 FAILED
+= 0
+== ssm-spec.sh
+_bma_ssm_encode_command:
+encodes a multi-line command to a single line (no embedded newlines)
+     PASS
+produces a whitespace-free base64 blob
+     PASS
+round-trips a multi-line command through base64 --decode
+     PASS
+round-trips a short single-line command (no regression)
+     PASS
+--SUMMARY
+4 PASSED
+0 FAILED
+= 0
+exercise-functions.sh: line 3: /home/user/.bash-my-aws/lib/*-functions: No such file or directory
+exercise-functions.sh: line 4: /home/user/.bash-my-aws/bin/bma: No such file or directory
+# Command: __bma_error
+exercise-functions.sh: line 23: __bma_error: command not found
+
+# Command: __bma_read_inputs
+exercise-functions.sh: line 23: __bma_read_inputs: command not found
+
+# Command: __bma_read_stdin
+exercise-functions.sh: line 23: __bma_read_stdin: command not found
+
+# Command: __bma_usage
+exercise-functions.sh: line 23: __bma_usage: command not found
+
+# Command: _stack_capabilities
+exercise-functions.sh: line 23: _stack_capabilities: command not found
+
+# Command: _stack_diff_params
+exercise-functions.sh: line 23: _stack_diff_params: command not found
+
+# Command: _stack_diff_template
+exercise-functions.sh: line 23: _stack_diff_template: command not found
+
+# Command: _stack_name_arg
+exercise-functions.sh: line 23: _stack_name_arg: command not found
+
+# Command: _stack_params_arg
+exercise-functions.sh: line 23: _stack_params_arg: command not found
+
+# Command: _stack_template_arg
+exercise-functions.sh: line 23: _stack_template_arg: command not found
+
+# Command: asg-capacity
+exercise-functions.sh: line 23: asg-capacity: command not found
+
+# Command: asg-capacity my-auto-scaling-group
+exercise-functions.sh: line 23: asg-capacity: command not found
+
+# Command: asg-desired-size-set
+exercise-functions.sh: line 23: asg-desired-size-set: command not found
+
+# Command: asg-desired-size-set my-auto-scaling-group 123
+exercise-functions.sh: line 23: asg-desired-size-set: command not found
+
+# Command: asg-desired-size-set my-auto-scaling-group 123a
+exercise-functions.sh: line 23: asg-desired-size-set: command not found
+
+# Command: asg-desired-size-set my-auto-scaling-group a123
+exercise-functions.sh: line 23: asg-desired-size-set: command not found
+
+# Command: asg-instances
+exercise-functions.sh: line 23: asg-instances: command not found
+
+# Command: asg-instances my-auto-scaling-group
+exercise-functions.sh: line 23: asg-instances: command not found
+
+# Command: asg-max-size-set
+exercise-functions.sh: line 23: asg-max-size-set: command not found
+
+# Command: asg-max-size-set my-auto-scaling-group
+exercise-functions.sh: line 23: asg-max-size-set: command not found
+
+# Command: asg-max-size-set my-auto-scaling-group 123
+exercise-functions.sh: line 23: asg-max-size-set: command not found
+
+# Command: asg-max-size-set my-auto-scaling-group 123a
+exercise-functions.sh: line 23: asg-max-size-set: command not found
+
+# Command: asg-max-size-set my-auto-scaling-group a123
+exercise-functions.sh: line 23: asg-max-size-set: command not found
+
+# Command: asg-max-size-set my-auto-scaling-group abc
+exercise-functions.sh: line 23: asg-max-size-set: command not found
+
+# Command: asg-min-size-set
+exercise-functions.sh: line 23: asg-min-size-set: command not found
+
+# Command: asg-min-size-set my-auto-scaling-group
+exercise-functions.sh: line 23: asg-min-size-set: command not found
+
+# Command: asg-min-size-set my-auto-scaling-group 123
+exercise-functions.sh: line 23: asg-min-size-set: command not found
+
+# Command: asg-min-size-set my-auto-scaling-group 123a
+exercise-functions.sh: line 23: asg-min-size-set: command not found
+
+# Command: asg-min-size-set my-auto-scaling-group a123
+exercise-functions.sh: line 23: asg-min-size-set: command not found
+
+# Command: asg-min-size-set my-auto-scaling-group abc
+exercise-functions.sh: line 23: asg-min-size-set: command not found
+
+# Command: asg-processes_suspended
+exercise-functions.sh: line 23: asg-processes_suspended: command not found
+
+# Command: asg-processes_suspended my-auto-scaling-group
+exercise-functions.sh: line 23: asg-processes_suspended: command not found
+
+# Command: asg-resume
+exercise-functions.sh: line 23: asg-resume: command not found
+
+# Command: asg-resume my-auto-scaling-group
+exercise-functions.sh: line 23: asg-resume: command not found
+
+# Command: asg-scaling-activities
+exercise-functions.sh: line 23: asg-scaling-activities: command not found
+
+# Command: asg-scaling-activities my-auto-scaling-group
+exercise-functions.sh: line 23: asg-scaling-activities: command not found
+
+# Command: asg-stack
+exercise-functions.sh: line 23: asg-stack: command not found
+
+# Command: asg-stack asg-name1 asg-name2
+exercise-functions.sh: line 23: asg-stack: command not found
+
+# Command: asg-suspend
+exercise-functions.sh: line 23: asg-suspend: command not found
+
+# Command: asg-suspend my-auto-scaling-group
+exercise-functions.sh: line 23: asg-suspend: command not found
+
+# Command: asgs
+exercise-functions.sh: line 23: asgs: command not found
+
+# Command: aws-account-alias
+exercise-functions.sh: line 23: aws-account-alias: command not found
+
+# Command: bucket-acls
+exercise-functions.sh: line 23: bucket-acls: command not found
+
+# Command: bucket-acls bucket1 bucket2
+exercise-functions.sh: line 23: bucket-acls: command not found
+
+# Command: buckets
+exercise-functions.sh: line 23: buckets: command not found
+
+# Command: cloudtrails
+exercise-functions.sh: line 23: cloudtrails: command not found
+
+# Command: elb-dnsname
+exercise-functions.sh: line 23: elb-dnsname: command not found
+
+# Command: elb-dnsname my-load-balancer
+exercise-functions.sh: line 23: elb-dnsname: command not found
+
+# Command: elb-instances
+exercise-functions.sh: line 23: elb-instances: command not found
+
+# Command: elb-instances my-load-balancer
+exercise-functions.sh: line 23: elb-instances: command not found
+
+# Command: elbs
+exercise-functions.sh: line 23: elbs: command not found
+
+# Command: instance-asg
+exercise-functions.sh: line 23: instance-asg: command not found
+
+# Command: instance-asg i-11111111 i-22222222
+exercise-functions.sh: line 23: instance-asg: command not found
+
+# Command: instance-az
+exercise-functions.sh: line 23: instance-az: command not found
+
+# Command: instance-az i-11111111 i-22222222
+exercise-functions.sh: line 23: instance-az: command not found
+
+# Command: instance-console
+exercise-functions.sh: line 23: instance-console: command not found
+
+# Command: instance-console i-11111111 i-22222222
+exercise-functions.sh: line 23: instance-console: command not found
+
+# Command: instance-dns
+exercise-functions.sh: line 23: instance-dns: command not found
+
+# Command: instance-dns i-11111111 i-22222222
+exercise-functions.sh: line 23: instance-dns: command not found
+
+# Command: instance-iam-profile
+exercise-functions.sh: line 23: instance-iam-profile: command not found
+
+# Command: instance-iam-profile i-11111111 i-22222222
+exercise-functions.sh: line 23: instance-iam-profile: command not found
+
+# Command: instance-ip
+exercise-functions.sh: line 23: instance-ip: command not found
+
+# Command: instance-ip i-11111111 i-22222222
+exercise-functions.sh: line 23: instance-ip: command not found
+
+# Command: instance-ssh
+exercise-functions.sh: line 23: instance-ssh: command not found
+
+# Command: instance-ssh-details
+exercise-functions.sh: line 23: instance-ssh-details: command not found
+
+# Command: instance-ssh-details i-11111111
+exercise-functions.sh: line 23: instance-ssh-details: command not found
+
+alias __bma-using-aws-cli-v1='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma __bma-using-aws-cli-v1'
+alias __bma_error='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma __bma_error'
+alias __bma_read_filters='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma __bma_read_filters'
+alias __bma_read_filters-az='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma __bma_read_filters-az'
+alias __bma_read_inputs='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma __bma_read_inputs'
+alias __bma_read_stdin='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma __bma_read_stdin'
+alias __bma_usage='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma __bma_usage'
+alias _bma_derive_params_from_stack_and_template='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma _bma_derive_params_from_stack_and_template'
+alias _bma_derive_params_from_template='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma _bma_derive_params_from_template'
+alias _bma_derive_stack_from_params='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma _bma_derive_stack_from_params'
+alias _bma_derive_stack_from_template='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma _bma_derive_stack_from_template'
+alias _bma_derive_template_from_params='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma _bma_derive_template_from_params'
+alias _bma_derive_template_from_stack='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma _bma_derive_template_from_stack'
+alias _bma_ssm_encode_command='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma _bma_ssm_encode_command'
+alias _bma_stack_args='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma _bma_stack_args'
+alias _bma_stack_capabilities='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma _bma_stack_capabilities'
+alias _bma_stack_diff_params='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma _bma_stack_diff_params'
+alias _bma_stack_diff_template='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma _bma_stack_diff_template'
+alias _bma_stack_name_arg='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma _bma_stack_name_arg'
+alias _bma_stack_params_arg='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma _bma_stack_params_arg'
+alias _bma_stack_template_arg='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma _bma_stack_template_arg'
+alias ad-app='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma ad-app'
+alias ad-app-owners='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma ad-app-owners'
+alias ad-apps='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma ad-apps'
+alias ad-group-members='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma ad-group-members'
+alias ad-groups='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma ad-groups'
+alias ad-user-group-diff='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma ad-user-group-diff'
+alias ad-user-groups='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma ad-user-groups'
+alias ad-user-names='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma ad-user-names'
+alias ad-user-upns='${BMA_HOME:-$HOME/.bash-my-aws}/bin/bma ad-user-upns'
+../functions: line 4: __bma-using-aws-cli-v1: command not found
+../functions: line 5: __bma_error: command not found
+../functions: line 6: __bma_read_filters: command not found
+../functions: line 7: __bma_read_filters-az: command not found
+../functions: line 8: __bma_read_inputs: command not found
+../functions: line 9: __bma_read_stdin: command not found
+../functions: line 10: __bma_usage: command not found
+../functions: line 11: _bma_derive_params_from_stack_and_template: command not found
+../functions: line 12: _bma_derive_params_from_template: command not found
+../functions: line 13: _bma_derive_stack_from_params: command not found
+../functions: line 14: _bma_derive_stack_from_template: command not found
+../functions: line 15: _bma_derive_template_from_params: command not found
+../functions: line 16: _bma_derive_template_from_stack: command not found
+../functions: line 17: _bma_ssm_encode_command: command not found
+../functions: line 18: _bma_stack_args: command not found
+../functions: line 19: _bma_stack_capabilities: command not found
+../functions: line 20: _bma_stack_diff_params: command not found
+../functions: line 21: _bma_stack_diff_template: command not found
+../functions: line 22: _bma_stack_name_arg: command not found
+../functions: line 23: _bma_stack_params_arg: command not found
+../functions: line 24: _bma_stack_template_arg: command not found
+../functions: line 25: ad-app: command not found
+../functions: line 26: ad-app-owners: command not found
+../functions: line 27: ad-apps: command not found
+../functions: line 28: ad-group-members: command not found
+../functions: line 29: ad-groups: command not found
+../functions: line 30: ad-user-group-diff: command not found
+../functions: line 31: ad-user-groups: command not found
+../functions: line 32: ad-user-names: command not found
+../functions: line 33: ad-user-upns: command not found
+../functions: line 34: ad-users: command not found
+../functions: line 35: ad-users-graph: command not found
+../functions: line 36: afd-custom-domains: command not found
+../functions: line 37: afd-custom-domains-validation-request: command not found
+../functions: line 38: afd-endpoints: command not found
+../functions: line 39: afd-origin-groups: command not found
+../functions: line 40: afd-routes: command not found
+../functions: line 41: afd-waf-policies: command not found
+../functions: line 42: afd-waf-policy: command not found
+../functions: line 43: afd-waf-policy-rule-delete: command not found
+../functions: line 44: afd-waf-policy-rule-match-condition-values: command not found
+../functions: line 45: afd-waf-policy-rule-match-conditions: command not found
+../functions: line 46: afd-waf-policy-rules: command not found
+../functions: line 47: afds: command not found
+../functions: line 48: asg-capacity: command not found
+../functions: line 49: asg-desired-size-set: command not found
+../functions: line 50: asg-detach-instances: command not found
+../functions: line 51: asg-instances: command not found
+../functions: line 52: asg-launch-configuration: command not found
+../functions: line 53: asg-max-size-set: command not found
+../functions: line 54: asg-min-size-set: command not found
+../functions: line 55: asg-processes_suspended: command not found
+../functions: line 56: asg-resume: command not found
+../functions: line 57: asg-scaling-activities: command not found
+../functions: line 58: asg-stack: command not found
+../functions: line 59: asg-suspend: command not found
+../functions: line 60: asgs: command not found
+../functions: line 61: aws-account-alias: command not found
+../functions: line 62: aws-account-cost-explorer: command not found
+../functions: line 63: aws-account-cost-recommendations: command not found
+../functions: line 64: aws-account-each: command not found
+../functions: line 65: aws-account-id: command not found
+../functions: line 66: aws-accounts: command not found
+../functions: line 67: aws-panopticon: command not found
+../functions: line 68: az-account: command not found
+../functions: line 69: az-cache-item: command not found
+../functions: line 70: az-cache-item-delete: command not found
+../functions: line 71: az-cache-items: command not found
+../functions: line 72: az-user: command not found
+../functions: line 73: backup-jobs: command not found
+../functions: line 74: bucket-acls: command not found
+../functions: line 75: bucket-remove: command not found
+../functions: line 76: bucket-remove-force: command not found
+../functions: line 77: bucket-size: command not found
+../functions: line 78: buckets: command not found
+../functions: line 79: cert-chain: command not found
+../functions: line 80: cert-delete: command not found
+../functions: line 81: cert-ificate: command not found
+../functions: line 82: cert-resource-record-valid: command not found
+../functions: line 83: cert-users: command not found
+../functions: line 84: cert-verify: command not found
+../functions: line 85: certs: command not found
+../functions: line 86: certs-arn: command not found
+../functions: line 87: cloudtrail-status: command not found
+../functions: line 88: cloudtrails: command not found
+../functions: line 89: cloudwatch-alarm-actions-disable: command not found
+../functions: line 90: cloudwatch-alarm-actions-enable: command not found
+../functions: line 91: cloudwatch-alarm-delete: command not found
+../functions: line 92: cloudwatch-alarms: command not found
+../functions: line 93: columnise: command not found
+../functions: line 94: connector-group-apps: command not found
+../functions: line 95: connector-group-members: command not found
+../functions: line 96: connector-groups: command not found
+../functions: line 97: connectors: command not found
+../functions: line 98: debug: command not found
+../functions: line 99: deployment-delete-danger: command not found
+../functions: line 100: deployment-groups: command not found
+../functions: line 101: deployments-group: command not found
+../functions: line 102: distributions: command not found
+../functions: line 103: domain-autorenew-disable: command not found
+../functions: line 104: domain-autorenew-enable: command not found
+../functions: line 105: domains: command not found
+../functions: line 106: ecr-repositories: command not found
+../functions: line 107: ecr-repository-images: command not found
+../functions: line 108: elb-azs: command not found
+../functions: line 109: elb-dnsname: command not found
+../functions: line 110: elb-instances: command not found
+../functions: line 111: elb-stack: command not found
+../functions: line 112: elb-subnets: command not found
+../functions: line 113: elb-tag: command not found
+../functions: line 114: elb-tags: command not found
+../functions: line 115: elbs: command not found
+../functions: line 116: elbv2-azs: command not found
+../functions: line 117: elbv2-dnsname: command not found
+../functions: line 118: elbv2-subnets: command not found
+../functions: line 119: elbv2-target-groups: command not found
+../functions: line 120: elbv2s: command not found
+../functions: line 121: hosted-zone-delete: command not found
+../functions: line 122: hosted-zone-ns-records: command not found
+../functions: line 123: hosted-zones: command not found
+../functions: line 124: iam-access-key-rotate: command not found
+../functions: line 125: iam-role-principal: command not found
+../functions: line 126: iam-roles: command not found
+../functions: line 127: iam-users: command not found
+../functions: line 128: image-deregister: command not found
+../functions: line 129: images: command not found
+../functions: line 130: instance-asg: command not found
+../functions: line 131: instance-az: command not found
+../functions: line 132: instance-console: command not found
+../functions: line 133: instance-dns: command not found
+../functions: line 134: instance-health-set-unhealthy: command not found
+../functions: line 135: instance-iam-profile: command not found
+../functions: line 136: instance-ip: command not found
+../functions: line 137: instance-profile: command not found
+../functions: line 138: instance-profile-role: command not found
+../functions: line 139: instance-rdp: command not found
+../functions: line 140: instance-ssh: command not found
+../functions: line 141: instance-ssh-details: command not found
+../functions: line 142: instance-ssm: command not found
+../functions: line 143: instance-ssm-platform-type: command not found
+../functions: line 144: instance-ssm-port-forward: command not found
+../functions: line 145: instance-stack: command not found
+../functions: line 146: instance-start: command not found
+../functions: line 147: instance-state: command not found
+../functions: line 148: instance-stop: command not found
+../functions: line 149: instance-stop-protection: command not found
+../functions: line 150: instance-stop-protection-disable: command not found
+../functions: line 151: instance-stop-protection-enable: command not found
+../functions: line 152: instance-subnet: command not found
+../functions: line 153: instance-tag: command not found
+../functions: line 154: instance-tag-create: command not found
+../functions: line 155: instance-tag-delete: command not found
+../functions: line 156: instance-tags: command not found
+../functions: line 157: instance-tags-v2: command not found
+../functions: line 158: instance-terminate: command not found
+../functions: line 159: instance-termination-protection: command not found
+../functions: line 160: instance-termination-protection-disable: command not found
+../functions: line 161: instance-termination-protection-enable: command not found
+../functions: line 162: instance-type: command not found
+../functions: line 163: instance-userdata: command not found
+../functions: line 164: instance-volumes: command not found
+../functions: line 165: instance-vpc: command not found
+../functions: line 166: instances: command not found
+../functions: line 167: keypair-create: command not found
+../functions: line 168: keypair-delete: command not found
+../functions: line 169: keypairs: command not found
+../functions: line 170: kms-alias-create: command not found
+../functions: line 171: kms-alias-delete: command not found
+../functions: line 172: kms-aliases: command not found
+../functions: line 173: kms-decrypt: command not found
+../functions: line 174: kms-encrypt: command not found
+../functions: line 175: kms-key-create: command not found
+../functions: line 176: kms-key-details: command not found
+../functions: line 177: kms-key-disable: command not found
+../functions: line 178: kms-key-enable: command not found
+../functions: line 179: kms-keys: command not found
+../functions: line 180: lambda-function-logs: command not found
+../functions: line 181: lambda-function-memory: command not found
+../functions: line 182: lambda-function-memory-set: command not found
+../functions: line 183: lambda-function-memory-step: command not found
+../functions: line 184: lambda-functions: command not found
+../functions: line 185: launch-configuration-asgs: command not found
+../functions: line 186: launch-configurations: command not found
+../functions: line 187: location: command not found
+../functions: line 188: location-each: command not found
+../functions: line 189: location-unset: command not found
+../functions: line 190: locations: command not found
+../functions: line 191: log-groups: command not found
+../functions: line 192: management-groups: command not found
+../functions: line 193: network-interfaces: command not found
+../functions: line 194: nics: command not found
+../functions: line 195: pcxs: command not found
+../functions: line 196: private-dns-zone-a-record-add: command not found
+../functions: line 197: private-dns-zone-a-record-delete: command not found
+../functions: line 198: private-dns-zone-record-sets: command not found
+../functions: line 199: private-dns-zones: command not found
+../functions: line 200: private-endpoint-custom-dns-configs: command not found
+../functions: line 201: private-endpoints: command not found
+../functions: line 202: rds-db-clusters: command not found
+../functions: line 203: rds-db-instances: command not found
+../aliases: line 297: skim-stdin: command not found
+'AWS_DEFAULT_REGION not set'
+../functions: line 205: region-each: command not found
+../functions: line 206: regions: command not found
+../functions: line 207: resource-diff: command not found
+../functions: line 208: resource-export: command not found
+../functions: line 209: resource-group: command not found
+../functions: line 210: resource-group-export: command not found
+../functions: line 211: resource-group-unset: command not found
+../functions: line 212: resource-groups: command not found
+../functions: line 213: resource-show: command not found
+../functions: line 214: resourceids: command not found
+../functions: line 215: resources: command not found
+../functions: line 216: secrets: command not found
+../functions: line 217: service-principals: command not found
+../functions: line 218: skim-stdin: command not found
+../functions: line 219: skim-stdin-bma: command not found
+../functions: line 220: skim-stdin-tsv: command not found
+../functions: line 221: ssm-association-execution-targets: command not found
+../functions: line 222: ssm-association-executions: command not found
+../functions: line 223: ssm-associations: command not found
+../functions: line 224: ssm-automation-execution: command not found
+../functions: line 225: ssm-automation-execution-failures: command not found
+../functions: line 226: ssm-automation-executions: command not found
+../functions: line 227: ssm-automation-step-executions: command not found
+../functions: line 228: ssm-instances: command not found
+../functions: line 229: ssm-parameter-value: command not found
+../functions: line 230: ssm-parameters: command not found
+../functions: line 231: ssm-send-command: command not found
+../functions: line 232: ssm-send-command-windows: command not found
+../functions: line 233: stack-arn: command not found
+../functions: line 234: stack-asg-instances: command not found
+../functions: line 235: stack-asgs: command not found
+../functions: line 236: stack-cancel-update: command not found
+../functions: line 237: stack-create: command not found
+../functions: line 238: stack-delete: command not found
+../functions: line 239: stack-diff: command not found
+../functions: line 240: stack-drift-detect: command not found
+../functions: line 241: stack-drift-resources: command not found
+../functions: line 242: stack-drift-status: command not found
+../functions: line 243: stack-elbs: command not found
+../functions: line 244: stack-events: command not found
+../functions: line 245: stack-exports: command not found
+../functions: line 246: stack-failure: command not found
+../functions: line 247: stack-instances: command not found
+../functions: line 248: stack-outputs: command not found
+../functions: line 249: stack-parameters: command not found
+../functions: line 250: stack-recreate: command not found
+../functions: line 251: stack-resources: command not found
+../functions: line 252: stack-status: command not found
+../functions: line 253: stack-tag: command not found
+../functions: line 254: stack-tags: command not found
+../functions: line 255: stack-tags-text: command not found
+../functions: line 256: stack-tail: command not found
+../functions: line 257: stack-template: command not found
+../functions: line 258: stack-template-changeset-latest: command not found
+../functions: line 259: stack-update: command not found
+../functions: line 260: stack-validate: command not found
+../functions: line 261: stacks: command not found
+../functions: line 262: sts-assume-role: command not found
+../functions: line 263: subnet-ips: command not found
+../functions: line 264: subnets: command not found
+../functions: line 265: subscription: command not found
+../functions: line 266: subscription-each: command not found
+../functions: line 267: subscription-unset: command not found
+../functions: line 268: subscriptions: command not found
+../functions: line 269: subscriptions-each: command not found
+../functions: line 270: tag-keys: command not found
+../functions: line 271: tag-split: command not found
+../functions: line 272: tag-values: command not found
+../functions: line 273: target-group-targets: command not found
+../functions: line 274: target-groups: command not found
+../functions: line 275: vnet-dns-resolvers: command not found
+../functions: line 276: vnet-subnets: command not found
+../functions: line 277: vnets: command not found
+../functions: line 278: vpc-az-count: command not found
+../functions: line 279: vpc-azs: command not found
+../functions: line 280: vpc-default-delete: command not found
+../functions: line 281: vpc-dhcp-options-ntp: command not found
+../functions: line 282: vpc-endpoint-policy: command not found
+../functions: line 283: vpc-endpoint-services: command not found
+../functions: line 284: vpc-endpoints: command not found
+../functions: line 285: vpc-igw: command not found
+../functions: line 286: vpc-lambda-functions: command not found
+../functions: line 287: vpc-nat-gateways: command not found
+../functions: line 288: vpc-network-acls: command not found
+../functions: line 289: vpc-rds: command not found
+../functions: line 290: vpc-route-tables: command not found
+../functions: line 291: vpc-subnets: command not found
+../functions: line 292: vpcs: command not found
+.case/2.sh: line 2: skim-stdin: command not found
+.case/2.sh: line 2: columnise: command not found
+== exit: 0
+
+== stderr
+/work/bin/bma: line 45: nosuch: command not found
+
+== /work/.case 0755 directory now
+== /work/.case/bin 0755 directory now
+== /work/bin 0755 directory now
+== /work/lib 0755 directory now
+== /work/test 0755 directory now
+== /work/test/cloudformation 0755 directory now
+== /work/test/cloudformation/great-app-params-another-env.json 0644 file now
+== /work/test/cloudformation/great-app-params-staging.json 0644 file now
+== /work/test/cloudformation/great-app-params.json 0644 file now
+== /work/test/cloudformation/great-app.json 0644 file now
+== /work/test/cloudformation/great-app.yaml 0644 file now
+== /work/test/cloudformation/great-app.yml 0644 file now
+== /work/test/cloudformation/params 0755 directory now
+== /work/test/cloudformation/params/great-app-params-another-env.json 0644 file now
+== /work/test/cloudformation/params/great-app-params-staging.json 0644 file now
+== /work/test/cloudformation/params/great-app-params.json 0644 file now
+== /work/test/params 0755 directory now

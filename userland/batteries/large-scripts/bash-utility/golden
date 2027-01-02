@@ -1,0 +1,125 @@
+== status
+0
+== stdout
+== .case/1.sh
+0
+a
+b
+c
+a,b,c3
+2
+1
+k
+sa
+z
+3
+2
+1
+1
+3
+4
+
+0
+3
+1
+2
+2
+3
+1
+== exit: 0
+== .case/2.sh
+date: invalid date ‘@2024-02-27’
+{now}== date::add_days
+{now}== date::add_hours
+{now}== date::add_minutes
+{now}== date::add_months
+{now}== date::add_seconds
+date: invalid date ‘{now}+1700000000 second’
+date: invalid date ‘{now}+1700000000 second’
+== date::add_weeks
+date: invalid date ‘{now}+1700000000 week’
+date: invalid date ‘{now}+1700000000 week’
+== date::epoc
+date: invalid date ‘1700000000’
+date: invalid date ‘1700000000’
+== date::format
+{now}== date::sub_days
+{now}== date::sub_hours
+{now}== date::sub_minutes
+{now}== date::sub_months
+{now}== date::sub_seconds
+{now}== date::sub_weeks
+date: invalid date ‘{now} 1700000000 weeks ago’
+date: invalid date ‘{now} 1700000000 weeks ago’
+== exit: 0
+== .case/3.sh
+== check::command_exists
+= 1
+== check::is_sudo
+= 1
+== file::basename
+Hello, World-x 42= 0
+== file::contains_text
+grep: Hello, World-x 42: No such file or directory
+= 2
+== file::dirname
+.
+= 0
+== file::extension
+= 1
+== file::full_path
+= 1
+== file::mime_type
+= 1
+== file::name
+Hello, World-x 42= 0
+== format::bytes_to_human
+src/format.sh: line 64: ((: Hello, World-x 42: syntax error in expression (error token is "42")
+Hello, World-x 42 Bytes
+= 0
+== format::human_readable_seconds
+src/format.sh: line 39: Hello, World-x 42: syntax error in expression (error token is "42")
+== exit: 1
+== .case/4.sh
+a b
+a
+b
+c
+cab
+ABC
+0
+1 days 2 hours 3 minute(s) and 4 seconds
+2.14 MB
+xb.tar.gzbc/a/bbar":5}}
+foo":"fov"}
+0
+
+Script to autogenerate markdown based on bash source code.
+
+The script generates table of contents and bashdoc and update the given markdown file.
+
+Usage:
+ generate_readme.sh [options.. ]
+
+Options:
+
+  -f | --file <filename.md> - Relative or absolute path to the README.md file.
+  -s | --sh-dir <folderpath> - path to the bash script source folder to generate shdocs.
+
+  -l | --toc-level <number> - Minimum level of header to print in Table of Contents.
+
+  -d | --toc-depth <number> - Maximum depth of tree to print in Table of Contents.
+
+  -w | --webdoc - Flag to indicate generation of webdoc.
+
+  -p | --dest-dir <folderpath> - Path in which wedoc files must be generated.
+
+  -h | --help - Display usage instructions.
+== exit: 0
+
+== stderr
+.case/4.sh: line 1: file::normalize_path: command not found
+
+== /work/.case 0755 directory now
+== /work/bin 0755 directory now
+== /work/src 0755 directory now

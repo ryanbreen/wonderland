@@ -1,0 +1,1 @@
+export JAVA_HOME=$PWD/jdk PATH=$PWD/jdk/bin:$PATH; cd p; bash ../bin/sbt -no-colors -jvm-debug 5005 x; bash ../bin/sbt --color=never --supershell=false -sbt-version 1.9.0 x; bash ../bin/sbt -mem; echo $?; bash ../bin/sbt -java-home /nosuch x; echo $?; cd /tmp; bash /work/bin/sbt x < /dev/null; echo $?; JAVA_OPTS=-Xa SBT_OPTS='-Xb -Dq=1' bash /work/bin/sbt --allow-empty x

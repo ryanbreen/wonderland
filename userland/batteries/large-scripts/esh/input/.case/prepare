@@ -1,0 +1,4 @@
+# Run first, by the others: what the project's files need before a step. It is ours, not the project's.
+chmod 755 esh tests/test-cli-unknown-option.t tests/test-eval-error.t tests/test-cli-help.t tests/test-eval-error-nested.t tests/test-cli-dump.t tests/test-cli-illegal-argument.t tests/test-cli-read-from-stdin.t tests/test-cli-no-args.t tests/diff-test tests/run-tests
+ln -s generic.in tests/test-cli-read-from-stdin.in
+ln -s generic.in tests/test-cli-dump.in
