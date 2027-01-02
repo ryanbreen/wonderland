@@ -345,8 +345,10 @@ impl Edit<'_> {
                 }
             };
             let why = Kind::Status(code).with(format!("{} {end}", editor.display()));
-            let unchanged = format!("/etc/{file} is unchanged");
-            return Err(if self.quiet { why } else { why.and(unchanged) });
+            if !self.quiet {
+                let _ = writeln!(std::io::stdout(), "{}: /etc/{file} is unchanged", self.tool);
+            }
+            return Err(why);
         }
         read(
             self.root,

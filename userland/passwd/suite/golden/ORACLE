@@ -10,3 +10,4 @@ delete-no-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935733
 expire-no-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 passwd manual: passwd -P db -e -q; it changes nothing and ends with status 2, as ours does, and each shows a usage text of its own, which bcapture does not record	passwd 1:4.17.5-0+deb13u1
 maxdays-no-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 passwd manual: passwd -P db -x 5; it changes nothing and ends with status 2, as ours does, and each shows a usage text of its own, which bcapture does not record	passwd 1:4.17.5-0+deb13u1
 status-all	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 passwd	passwd 1:4.17.5-0+deb13u1
+a-number	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 passwd	passwd 1:4.17.5-0+deb13u1

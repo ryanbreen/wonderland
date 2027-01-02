@@ -197,7 +197,8 @@
         "BTEST_ROOT": "1"
       },
       "source": "gnu"
-    }
+    },
+    {"id": "a-number", "argv": ["-P", "db", "-l", "1000"], "source": "gnu", "fixture": "accounts", "env": {"BTEST_ROOT": "1"}, "tree": ["db/etc/shadow"]}
   ],
   "provenance": "bcapture --linux uses /work/db for the relative db prefix in the guest scratch directory. SOURCE_DATE_EPOCH pins the change day only when the real user ID is 0, so the suite runs as root on the guest; hosts run the cases that record no date unprivileged."
 }

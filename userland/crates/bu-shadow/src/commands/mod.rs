@@ -53,13 +53,14 @@ fn caller(db: &Db, uid: u32) -> Result<&Row> {
 fn target<'a>(db: &'a Db, tool: &str, a: &Args, uid: u32) -> Result<&'a [u8]> {
     let user = match a.0.operands.as_slice() {
         [] => caller(db, uid)?,
-        [login] => {
-            if let Some(id) = parse::id(login.as_bytes()) {
-                caller(db, id)?
-            } else {
-                &db.users[user_row(&db.users, login.as_bytes())?]
+        [login] => match index(&db.users, login.as_bytes()) {
+            Some(i) => &db.users[i],
+            // A number is a slip and names no account, also not the one with this user ID.
+            None if parse::id(login.as_bytes()).is_some() => {
+                return Err("Provided user name is not a valid name".into());
             }
-        }
+            None => return Err(absent("user", login.as_bytes())),
+        },
         _ => return Err(Kind::Names.with("expected one name")),
     };
     if uid != 0 && number(&user[2])? != uid {
