@@ -12,20 +12,13 @@ pub enum Stops {
     Apart(&'static Distances),
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct Distances {
     /// The stop after each of them.
     stops: Vec<usize>,
     last: usize,
     widest: usize,
 }
-impl PartialEq for Distances {
-    /// There is one for each value of an option.
-    fn eq(&self, other: &Self) -> bool {
-        std::ptr::eq(self, other)
-    }
-}
-
 thread_local! {
     /// The values that an option had so far. Each list stays for good, so that a copy of it is
     /// as small as a number.
@@ -46,9 +39,16 @@ impl Stops {
         }
         let number = |part| std::str::from_utf8(part).ok()?.parse().ok();
         let apart = value.split(|&b| b == b',').map(number);
-        let apart: Vec<usize> = apart.collect::<Option<_>>()?;
+        let mut apart: Vec<usize> = apart.collect::<Option<_>>()?;
         if apart.contains(&0) {
             return None;
+        }
+        // The last distance goes on, so that one more of it is the same list.
+        while apart.len() > 1 && apart[apart.len() - 2] == apart[apart.len() - 1] {
+            apart.pop();
+        }
+        if let [step] = apart[..] {
+            return Some(Self::Every(step));
         }
         let mut stop: usize = 0;
         let add = |wide: &usize| {

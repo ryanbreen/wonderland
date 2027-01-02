@@ -885,7 +885,7 @@ fn a_folder_shows_what_is_in_it() {
 
 #[test]
 fn a_list_stays_with_its_folder_and_opens_only_files() {
-    let root = std::env::temp_dir().join(format!("vi-place-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("vi-list-{}", std::process::id()));
     for (folder, text) in [("a", "right\n"), ("b", "wrong\n")] {
         std::fs::create_dir_all(root.join(folder)).unwrap();
         std::fs::write(root.join(folder).join("report"), text).unwrap();
@@ -907,7 +907,8 @@ fn a_list_stays_with_its_folder_and_opens_only_files() {
         let text = String::from_utf8(vi.editor.buffer.bytes()).unwrap();
         (text, String::from_utf8(vi.message.clone()).unwrap())
     };
-    // The list is of a, by the name that a has in a.
+    // The list is of a, by the name that a has in a. Other tests have names in this folder too.
+    let _turn = super::random::took_turn();
     after(&format!(":cd {name}\r:e .\r:cd ../b\r"));
     let list = after("").0;
     for name in ["socket", "endless"] {
@@ -927,6 +928,7 @@ fn a_list_stays_with_its_folder_and_opens_only_files() {
     // As the original does it, the text of a device is empty.
     let (text, said) = after(":e /dev/zero\r");
     assert_eq!((&text[..], &said[..]), ("", "\"/dev/zero\" is not a file"));
+    std::env::set_current_dir("/").unwrap();
     std::fs::remove_dir_all(&root).unwrap();
 }
 

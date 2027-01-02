@@ -44,6 +44,8 @@ mod popups;
 mod prompt;
 mod prompt_text;
 #[cfg(test)]
+mod program_tests;
+#[cfg(test)]
 mod random;
 #[cfg(test)]
 mod random_calls;

@@ -1,7 +1,6 @@
 //! The indents of Vim script, where the first word of a line says what it is. What these words are
 //! is from Vim's reference manual; where the lines go is from what Debian's Vim was measured to do with samples of our own.
-use crate::styles::Below;
-use crate::texts::{string_end, PARTS};
+use crate::texts::{string_end, Below, Here, PARTS};
 use bu_lines::{interrupted, Columns};
 
 fn blanks(line: &[u8]) -> usize {
@@ -260,11 +259,12 @@ impl Script {
                 let rest = text[at + end..].trim_ascii_start();
                 if let Some(rest) = rest.strip_prefix(b"<<") {
                     if LANGUAGES.iter().any(|known| is_named(name, *known)) {
-                        self.text = marker(rest, true);
-                        return;
+                        if self.takes(marker(rest, true), below) {
+                            return;
+                        }
                     }
                 }
-                let types = alone && rest.is_empty() && below(b".", false);
+                let types = alone && rest.is_empty() && below.has(b".");
                 if types && TYPED.iter().any(|known| is_named(name, *known)) {
                     self.text = Some((b".".to_vec(), false));
                     return;
@@ -326,12 +326,23 @@ impl Script {
                     1
                 }
                 b'=' if rest.starts_with(b"=<<") => {
-                    self.text = marker(&rest[3..], false);
-                    return;
+                    if self.takes(marker(&rest[3..], false), below) {
+                        return;
+                    }
+                    3
                 }
                 _ => 1,
             };
         }
+    }
+    /// A command can have a text, if that ends below.
+    fn takes(&mut self, text: Option<(Vec<u8>, bool)>, below: Below) -> bool {
+        let ends = |(end, deep): &(Vec<u8>, bool)| {
+            let here = Here::new(end, if *deep { b" \t" } else { b"" });
+            below.here(&here, 0).is_some()
+        };
+        self.text = text.filter(ends);
+        self.text.is_some()
     }
     fn opens(&mut self, block: Block) {
         self.push(block);
