@@ -120,7 +120,7 @@ pub fn run(argv0: &str, args: &[OsString], kernel: &mut dyn Kernel, out: &mut dy
                 return 0;
             }
             "version" => {
-                let _ = writeln!(out, "{}", bu_diag::version_line(NAME, env!("CARGO_PKG_VERSION")));
+                let _ = writeln!(out, "{}", bu_diag::version_text(NAME, env!("CARGO_PKG_VERSION")));
                 return 0;
             }
             "compute" => compute = true,

@@ -227,6 +227,10 @@ impl Out {
             file.set_len(0)?;
             file.seek(SeekFrom::Start(0)).map(drop)
         };
+        let some = |file: &File| file.metadata().is_ok_and(|data| data.len() > 0);
+        if some(&held.out) || held.err.as_ref().is_some_and(some) {
+            self.enter();
+        }
         self.flush();
         if let Err(error) = copy(&held.out, &mut bu_sys::stdout()) {
             self.trouble.borrow_mut().get_or_insert(error);

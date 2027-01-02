@@ -283,6 +283,79 @@ pub fn version_line(name: &str, version: &str) -> String {
     format!("{name} (Wonderland) {version}")
 }
 
+/// What a command prints for its version option, without the last newline. Configure scripts look
+/// for the name of the GNU program, and leave out what they know of it when they do not find it:
+/// libtool strips no library then. Others take its version from behind the name. So the second
+/// line has both, as the original writes them.
+pub fn version_text(name: &str, version: &str) -> String {
+    let line = version_line(name, version);
+    match original(name) {
+        Some(original) => format!("{line}\nIt works like {original}, and is no part of GNU."),
+        None => line,
+    }
+}
+
+/// The GNU program that a command was compared with, in the words of that program's own version line.
+fn original(name: &str) -> Option<String> {
+    Some(match name {
+        "sed" => "sed (GNU sed) 4.9".into(),
+        "grep" | "egrep" | "fgrep" => "grep (GNU grep) 3.11".into(),
+        "awk" | "gawk" => "GNU Awk 5.2.1".into(),
+        "tar" => "tar (GNU tar) 1.35".into(),
+        "cpio" => "cpio (GNU cpio) 2.15".into(),
+        "m4" => "m4 (GNU M4) 1.4.19".into(),
+        "patch" => "GNU patch 2.8".into(),
+        "wget" => "GNU Wget 1.25.0".into(),
+        "find" | "xargs" | "locate" | "updatedb" => format!("{name} (GNU findutils) 4.10.0"),
+        "cmp" | "diff" | "diff3" | "sdiff" => format!("{name} (GNU diffutils) 3.10"),
+        "addr2line" | "ar" | "c++filt" | "elfedit" | "nm" | "objcopy" | "objdump" | "ranlib" | "readelf" | "size"
+        | "strings" | "strip" => format!("GNU {name} (GNU Binutils) 2.44"),
+        "[" | "arch" | "b2sum" | "base32" | "base64" | "basename" | "basenc" | "cat" | "chcon" | "chgrp" | "chmod"
+        | "chown" | "chroot" | "cksum" | "comm" | "cp" | "csplit" | "cut" | "date" | "dd" | "df" | "dir"
+        | "dircolors" | "dirname" | "du" | "echo" | "env" | "expand" | "expr" | "factor" | "false" | "fmt" | "fold"
+        | "groups" | "head" | "hostid" | "id" | "install" | "join" | "link" | "ln" | "logname" | "ls" | "md5sum"
+        | "mkdir" | "mkfifo" | "mknod" | "mktemp" | "mv" | "nice" | "nl" | "nohup" | "nproc" | "numfmt" | "od"
+        | "paste" | "pathchk" | "pinky" | "pr" | "printenv" | "printf" | "ptx" | "pwd" | "readlink" | "realpath"
+        | "rm" | "rmdir" | "runcon" | "seq" | "sha1sum" | "sha224sum" | "sha256sum" | "sha384sum" | "sha512sum"
+        | "shred" | "shuf" | "sleep" | "sort" | "split" | "stat" | "stdbuf" | "stty" | "sum" | "sync" | "tac"
+        | "tail" | "tee" | "timeout" | "touch" | "tr" | "true" | "truncate" | "tsort" | "tty" | "uname" | "unexpand"
+        | "uniq" | "unlink" | "users" | "vdir" | "wc" | "who" | "whoami" | "yes" => {
+            format!("{name} (GNU coreutils) 9.7")
+        }
+        _ => return None,
+    })
+}
+
+/// docs/compatibility.tsv says what each command was compared with. When Debian's version moves, the line does too.
+#[test]
+fn the_version_names_what_was_compared() {
+    let table = include_str!("../../../../docs/compatibility.tsv");
+    let mut found = 0;
+    for row in table.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [name, project, version] = fields[..3] else { panic!("{row}") };
+        // The second is [, and the first has no version option.
+        if matches!(name, "test" | "bracket") {
+            continue;
+        }
+        let named = original(if name == "cxxfilt" { "c++filt" } else { name });
+        if let Some(project) = project.split(';').next().unwrap().strip_prefix("GNU ") {
+            let same = ["Coreutils", "Binutils", "Findutils", "Diffutils", "Grep", "sed", "Awk", "tar", "cpio", "M4", "patch", "Wget"]
+                .contains(&project);
+            assert_eq!(named.is_some(), same, "{row}");
+            if let Some(named) = named {
+                found += 1;
+                let version = version.split(';').next().unwrap();
+                assert!(named.ends_with(version), "{name}: {named}, and compared with {version}");
+                assert!(named.to_lowercase().contains(&format!("gnu {}", project.to_lowercase())), "{named}");
+            }
+        } else {
+            assert_eq!(named, None, "{row}");
+        }
+    }
+    assert!(found > 130, "{found}");
+}
+
 #[test]
 fn malformed_sequences_have_symmetric_boundaries() {
     let bytes = b"\xe2\x82\xf0\x9f\x90\x88\x80\xed\xa0\x80\xff\xef\xbf\xbd";

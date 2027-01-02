@@ -4,7 +4,7 @@
 
 Create directories and missing parents.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 18 of its [19 test cases](../../userland/mkdir/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 18 of its [20 test cases](../../userland/mkdir/suite).
 
 > [!NOTE]
 > **Limits:** On FreeBSD and macOS a new directory always takes the group of its parent, and so does everything made in it. A set-group-ID bit of the parent has no meaning there, and the new directory does not get it.

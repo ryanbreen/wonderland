@@ -221,11 +221,11 @@ pub fn stdout(
     bu_io::standard_output(FilterOutput, f)
 }
 
-pub use bu_bytes::version_line;
+pub use bu_bytes::{version_line, version_text};
 
-/// Write the version line and its newline to standard output.
+/// Write what the version option prints to standard output.
 pub fn print_version(name: &str, version: &str) -> io::Result<()> {
-    stdout(|out| writeln!(out, "{}", version_line(name, version)))
+    stdout(|out| writeln!(out, "{}", version_text(name, version)))
 }
 
 pub struct Diagnostics<'a>(pub &'a str);
@@ -346,7 +346,7 @@ impl Diagnostics<'_> {
     }
     pub fn report_version(&self, version: &str, status: u8) -> ExitCode {
         let mut out = Reports::default();
-        out.line(format_args!("{}", version_line(self.0, version)));
+        out.line(format_args!("{}", version_text(self.0, version)));
         out.finish(self, status.into())
     }
     pub fn help(&self, text: &str, status: u8) -> ExitCode {

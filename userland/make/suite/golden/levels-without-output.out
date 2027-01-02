@@ -1,0 +1,21 @@
+== colon
+== colons
+== below
+make: Entering directory 'DIR'
+make: Leaving directory 'DIR'
+== last
+make: Entering directory 'DIR'
+make: Leaving directory 'DIR'
+== words
+make: Entering directory 'DIR'
+make: Leaving directory 'DIR'
+== shown
+make: Entering directory 'DIR'
+:
+make: Leaving directory 'DIR'
+== -q
+1
+== -n
+make: Entering directory 'DIR'
+:
+make: Leaving directory 'DIR'

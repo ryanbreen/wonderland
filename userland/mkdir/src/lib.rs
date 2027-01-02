@@ -74,15 +74,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         let path = Path::new(file);
         let chain = if parents { chain(path) } else { vec![path] };
         for p in chain {
+            // By their bytes, because `a/b/.` and `a/b` are equal as paths.
+            let last = p.as_os_str() == path.as_os_str();
             // Without a mode, the system applies the umask, because it does not for a
             // default access control list of the parent.
             let (bits, umask) = match mode {
-                Some(mode) if p == path => (mode, 0),
-                _ if p == path => (Made::plain(0o777), mask),
+                Some(mode) if last => (mode, 0),
+                _ if last => (Made::plain(0o777), mask),
                 _ => (Made::plain(0o777), mask_before(mask)),
             };
             bu_sys::replace_umask(umask);
-            let asked = mode.is_some() && p == path;
+            let asked = mode.is_some() && last;
             // The second step needs the directory open for reading.
             let read = if asked { 0o400 } else { 0 };
             let mode = bits.first() | read;
@@ -115,7 +117,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     if parents && e.kind() == std::io::ErrorKind::AlreadyExists && far::is_dir(p) => {}
                 Err(e) => {
                     let (p, e) = match parents {
-                        true => unmade(p, p == path, e),
+                        true => unmade(p, last, e),
                         false => (p, e),
                     };
                     status = diag.error(
@@ -138,8 +140,9 @@ use chown::{unmade, Fresh, Made};
 use std::{fs, io, os::unix::fs::*, path::Path};
 
 /// A directory after those before it that are not there, for `-p`. The `mkdir` that bash has as a
-/// built-in makes them with this too.
+/// built-in makes them with this too. In `a/b/.`, all of them are before the directory.
 pub fn chain(path: &Path) -> Vec<&Path> {
+    let path = far::before_dots(path);
     let before = path.ancestors().skip(1);
     let before = before.take_while(|p| !p.as_os_str().is_empty() && !far::is_dir(p));
     let mut chain: Vec<_> = before.collect();

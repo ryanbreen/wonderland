@@ -1,0 +1,23 @@
+v#w # #
+x\#y # #
+first # here
+sed -n /^#x/p f
+a \# b # c \
+one#two 
+one # two
+# one ; two
+of a pattern # here
+a \# b # c \
+one#two 
+one # two
+a \# b # c
+a \\\# b
+eval # one
+eval # one
+eval \# one
+axb
+\#
+same
+a#b
+a\#c # yz
+a\#b # a\#b##

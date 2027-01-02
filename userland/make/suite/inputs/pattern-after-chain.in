@@ -1,0 +1,16 @@
+cat > Makefile <<'E'
+%.o: %.F m.mod ; own $@ from $^
+%.o: %.F ; other $@ from $^
+%.mod: %.src ; mod $@
+%.q: %.F m.mod ; q $@
+%.p: %.y ; own $@
+%.p: %.F ; other $@
+%.y: %.F ; y $@
+%.r: %.y ; r $@
+E
+touch b.F c.F m.src
+echo == before; make -rn b.o b.q
+echo == after; make -rn b.q b.o c.o
+echo == three jobs; make -rn -j3 b.q b.o
+echo == its own; make -rn b.r b.p
+echo == words; make -rn --debug=i b.q b.o | sed -n '/Trying.*prereq/p; /ought/p'

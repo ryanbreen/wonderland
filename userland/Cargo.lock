@@ -4001,6 +4001,7 @@ dependencies = [
  "bu-diag",
  "bu-elf",
  "bu-sys",
+ "getconf",
 ]
 
 [[package]]

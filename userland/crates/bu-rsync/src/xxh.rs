@@ -258,13 +258,13 @@ pub struct Xxh3 {
     acc: Lanes,
     n: u64,
     /// The 64 bytes ahead of the block that waits, and its HELD bytes.
-    held: Box<[u8; 64 + BLOCK]>,
+    held: [u8; 64 + BLOCK],
     waiting: usize,
 }
 impl Default for Xxh3 {
     fn default() -> Self {
         static PLAIN: std::sync::LazyLock<Key> = std::sync::LazyLock::new(|| Key::new(0));
-        Self { key: &PLAIN, acc: START, n: 0, held: Box::new([0; 64 + BLOCK]), waiting: 0 }
+        Self { key: &PLAIN, acc: START, n: 0, held: [0; 64 + BLOCK], waiting: 0 }
     }
 }
 impl Xxh3 {

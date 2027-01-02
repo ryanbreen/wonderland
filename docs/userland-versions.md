@@ -13,6 +13,20 @@ more lines, such as a license or a feature list, prints them after this one.
 `bzip2`, `bunzip2`, `bzcat`, `debugfs`, and `dumpe2fs` write it to standard error.
 The others write it to standard output.
 
+A command that stands for a program of GNU Coreutils, Binutils, Findutils, Diffutils, grep,
+sed, awk, tar, cpio, m4, patch, or wget prints a second line, and `make` has one of its own:
+
+```text
+strip (Wonderland) 0.1.1
+It works like GNU strip (GNU Binutils) 2.44, and is no part of GNU.
+```
+
+Configure scripts ask for it. They look for the name of the GNU program, and some for its
+version behind the name. Without it, those of libtool do not strip libraries, and `make` and
+`install` go through a slower shell script to make folders. The names and versions are in
+`userland/crates/bu-bytes`, and a test there compares them with
+[what each command was compared with](compatibility.md).
+
 Where a command's manual gives `-V` the same meaning, `-V` prints the same line:
 for example `ip`, `netstat`, `route`, `ss`, `setfont`, `ps`, `chsh`, `chfn`,
 `fatlabel`, and `dumpe2fs`.

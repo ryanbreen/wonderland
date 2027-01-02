@@ -24,5 +24,4 @@ It defines a global and a weak symbol and leaves one reference unresolved.
 The BSD name and duplicate inputs use the header fields from ar(5).
 The malformed length and unsafe paths are hand-built. Both escape cases
 attempt to write the same sibling file outside the extraction directory.
-ar has no plugins and one object format, so it refuses `--plugin` and `--target`, each with
-a message of its own. The original accepts both.
+ar takes `--plugin` and `--target`, and neither changes what it does.

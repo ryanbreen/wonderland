@@ -21,6 +21,7 @@ use bu_rsync::{
     wire::{number, Indexes, Writer, LIST_OF, NO_MORE_LISTS},
 };
 use std::{
+    borrow::Cow,
     collections::{HashMap, VecDeque},
     io::{self, Read},
     sync::{atomic::Ordering::Relaxed, Arc},
@@ -780,17 +781,17 @@ impl<'a> Source<'a> {
         let named = self.parts && !o.numeric;
         if o.acls && e.kind() != list::LINK || o.xattrs > 0 {
             let (dir, base) = Tree::split(name);
-            let full = tree.full(name);
-            match tree.folder(dir).and_then(|dir| attrs::reach(dir, base, || full.clone())) {
+            match tree.held(dir).cloned().and_then(|dir| attrs::reach(&dir, base, || tree.full(name))) {
                 Ok(at) => {
                     if o.acls && e.kind() != list::LINK {
-                        self.acls(attrs::through(o, &at, &full).as_ref().unwrap_or(&at), &full, named, &mut e);
+                        let other = attrs::through(o, &at, || tree.full(name));
+                        self.acls(other.as_ref().unwrap_or(&at), (root, name), named, &mut e);
                     }
                     if o.xattrs > 0 {
-                        self.xattrs(&at, &full, &mut e);
+                        self.xattrs(&at, (root, name), &mut e);
                     }
                 }
-                Err(error) => self.half("get_acl: sys_acl_get_file", &full, &error),
+                Err(error) => self.half("get_acl: sys_acl_get_file", (root, name), &error),
             }
         }
         if o.owner && !o.numeric {
@@ -825,19 +826,19 @@ impl<'a> Source<'a> {
         Ok(Some(e))
     }
     /// Something of a file besides its data could not be read.
-    fn half(&mut self, what: &str, full: &[u8], e: &io::Error) {
+    fn half(&mut self, what: &str, (root, name): (u16, &[u8]), e: &io::Error) {
         self.whole = false;
         self.failed(IO_ANY);
-        self.say.lost("sender", what, Some(full), e);
+        self.say.lost("sender", what, Some(&self.roots[usize::from(root)].tree.full(name)), e);
     }
-    fn acls(&mut self, at: &attrs::At, full: &[u8], named: bool, e: &mut Entry) {
+    fn acls(&mut self, at: &attrs::At, whose: (u16, &[u8]), named: bool, e: &mut Entry) {
         let folder = e.is_folder();
         for default in [false, true].into_iter().take(1 + usize::from(folder)) {
             let found = if self.o.fake_super { Ok(crate::fake::acl(at, default)) } else { attrs::acl(at, default) };
             let mut acl = match found {
                 Ok(acl) => acl,
                 Err(error) => {
-                    self.half("get_acl: sys_acl_get_file", full, &error);
+                    self.half("get_acl: sys_acl_get_file", whose, &error);
                     continue;
                 }
             };
@@ -853,10 +854,10 @@ impl<'a> Source<'a> {
             *if default { &mut e.attrs.default } else { &mut e.attrs.access } = Some(Arc::new(acl));
         }
     }
-    fn xattrs(&mut self, at: &attrs::At, full: &[u8], e: &mut Entry) {
+    fn xattrs(&mut self, at: &attrs::At, whose: (u16, &[u8]), e: &mut Entry) {
         let takes = |name: &[u8]| self.o.rules.attribute(Side::Sender, name) != Some(false);
         let found = attrs::xattrs(at, self.o.xattrs > 1, takes).unwrap_or_else(|error| {
-            self.half("rsync_xal_get: llistxattr", full, &error);
+            self.half("rsync_xal_get: llistxattr", whose, &error);
             Vec::new()
         });
         let mut all = Vec::new();
@@ -865,7 +866,8 @@ impl<'a> Source<'a> {
             if name.len() > LONGEST_XATTR || size > LARGEST_VALUE {
                 self.whole = false;
                 self.failed(IO_ANY);
-                let text = format!("rsync: [sender] {} has an extended attribute that is too long to be sent\n", Full(full));
+                let full = self.roots[usize::from(whose.0)].tree.full(whose.1);
+                let text = format!("rsync: [sender] {} has an extended attribute that is too long to be sent\n", Full(&full));
                 self.say.error(text.as_bytes());
                 continue;
             }
@@ -876,7 +878,10 @@ impl<'a> Source<'a> {
     }
     /// Whether the name can be told. One that is too long is left out, which is told here.
     fn fits(&self, e: &Entry) -> bool {
-        let name = convert::out(self.o.convert, e.name.clone());
+        let name = match self.o.convert {
+            None => Cow::Borrowed(&e.name[..]),
+            some => Cow::Owned(convert::out(some, e.name.clone())),
+        };
         let longest = name.split(|b| *b == b'/').map(<[u8]>::len).max().unwrap_or(0);
         // A slash can come ahead of it.
         if name.len() < list::LONGEST_NAME && longest <= list::LONGEST_PART {

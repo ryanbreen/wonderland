@@ -605,7 +605,7 @@ impl Options {
                     b"version" => {
                         bu_sys::quiet_sigpipe();
                         let name = if tar { "tar" } else { "cpio" };
-                        out.line(format_args!("{}", bu_diag::version_line(name, version)));
+                        out.line(format_args!("{}", bu_diag::version_text(name, version)));
                         return Ok(false);
                     }
                     _ if !tar => {

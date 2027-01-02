@@ -2,7 +2,7 @@
 use crate::{
     builtin,
     files::{Dep, FileId, Line, Recipe, Rule},
-    reader::{directory_for, fill_behind, quoted_words, search_path},
+    reader::{directory_for, fill_behind, search_path, Word},
     text::{find_outside, is_space, slashes_before, split_directory, trim_start, words, Pattern, Str},
     vars::{Automatic, Frame},
     Make, Res,
@@ -398,11 +398,11 @@ impl Make {
                 let end = find_outside(rest, |at, byte| is_space(byte) && slashes_before(rest, at) % 2 == 0).unwrap_or(rest.len());
                 let (word, tail) = rest.split_at(end);
                 rest = tail;
-                for word in quoted_words(&self.expand_need(name, word, [&directory[..], &stem[..]].concat(), inside == 0)?) {
-                    match &word[..] {
-                        b"|" => order = true,
-                        b".WAIT" => wait = true,
-                        _ => {
+                for word in crate::reader::needs(&self.expand_need(name, word, [&directory[..], &stem[..]].concat(), inside == 0)?) {
+                    match word {
+                        Word::Bar => order = true,
+                        Word::Name(word) if word == b".WAIT" => wait = true,
+                        Word::Name(word) => {
                             let name = fill_behind(&word, &directory, &stem);
                             let plain = Pattern::new(&word).is_plain();
                             let wait = std::mem::take(&mut wait);
@@ -420,12 +420,14 @@ impl Make {
                 });
                 return Ok(None);
             }
-            self.debug(depth, 'i', || [b"Trying implicit prerequisite '", &need[..], b"'."].concat());
+            let kind: &[u8] = if needs[place - 1].plain { b"rule" } else { b"implicit" };
+            self.debug(depth, 'i', || [b"Trying ", kind, b" prerequisite '", &need[..], b"'."].concat());
             let known = self.names.get(&need).copied();
             let explicit = known.is_some_and(|file| {
                 // An entry of a double-colon rule stands under no name.
                 let own = if inside == 0 { self.sought } else { self.names.get(name).copied() };
-                self.files[file].flags.target || self.files[file].flags.phony || own.is_some_and(|own| self.files[own].names(file))
+                let flags = &self.files[file].flags;
+                flags.target || flags.phony || flags.chained || own.is_some_and(|own| self.files[own].names(file))
             });
             if explicit {
                 self.debug(depth, 'i', || [b"'", &need[..], b"' ought to exist."].concat());
@@ -516,7 +518,7 @@ impl Make {
             let dep = self.file(&need.name);
             if let Some(through) = &need.through {
                 let file = &mut self.files[dep];
-                file.flags.searched = true;
+                (file.flags.searched, file.flags.chained) = (true, true);
                 file.flags.mentioned |= need.plain;
                 file.flags.explicit |= need.plain;
                 file.flags.settled |= file.items.is_empty();

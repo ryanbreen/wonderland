@@ -7,6 +7,7 @@ mod edit;
 mod elf;
 mod file;
 mod format;
+pub mod lto;
 mod options;
 mod script;
 mod show;
@@ -262,7 +263,8 @@ impl Options {
         let mut out = Staged::new(path, original, 0o666).map_err(refused)?;
         let written = match self.encoder {
             Some(encode) => {
-                encode(path, file, members).and_then(|all| Ok(out.file.write_all(&all)?))
+                let all = encode(path, file, members);
+                all.and_then(|all| Ok(out.file.write_all(&all).map(|()| Vec::new())?))
             }
             None => format::write::<false>(
                 &mut out.file,
@@ -273,9 +275,18 @@ impl Options {
                 self.actual,
             ),
         };
-        written
-            .and_then(|()| Ok(out.finish(None, None)?))
-            .map_err(|e| e.context(path))
+        let damaged = written.and_then(|damaged| {
+            out.finish(None, None)?;
+            Ok(damaged)
+        });
+        // As with the original, one damaged member does not keep the others out of the index.
+        for Error(text, _) in damaged.map_err(|e| e.context(path))? {
+            let program = if self.ranlib { "ranlib: " } else { "ar: " };
+            let name = path.as_os_str().as_bytes();
+            let rest = b", so the index can lack names of it";
+            tell(&[program.as_bytes(), name, &text, rest].concat())?;
+        }
+        Ok(())
     }
 }
 
@@ -310,6 +321,7 @@ pub fn reindex(path: &Path, actual: bool) -> std::result::Result<(), Vec<u8>> {
         index: Some(true),
         archive: path.to_owned(),
         actual,
+        ranlib: true,
         ..Options::default()
     };
     options.execute().map_err(|e| e.0)
