@@ -185,6 +185,7 @@ as in
 .BR a\e\ b " for the file \(aqa b\(aq."
 In front of *, ?, and [ it asks for the file that has this sign in its name. Two of
 them in front of such a sign are one backslash, and the sign keeps its meaning.
+In $(wildcard ...), too, a backslash keeps a blank in a name.
 .TP
 .B %.o: %.c
 A pattern rule. The part that % stands for is the stem, and is the same on both
@@ -451,16 +452,16 @@ A random order of \-\-shuffle with a number is another one than that of GNU Make
 same number.
 .IP \(bu 2
 \-p lists variables and rules in another order, and has no figures about its own tables.
-With \-d and more than one job, a line can come once where GNU Make has it twice.
+With \-d and more than one job, the lines can be fewer.
 .IP \(bu 2
 Files that a chain of rules made in between are deleted at the end in the order of their
-making. That of GNU Make can differ.
+making.
 .IP \(bu 2
 The rules of an archive member do not count for a goal with a wildcard, as in
 make \(aqlib.a(*.o)\(aq. A target or prerequisite of the makefile can have one.
 .IP \(bu 2
 A file that was there before make began, and that no recipe changed, is not deleted as one
-in between. GNU Make deletes some of them, such as a second target of a pattern rule.
+in between, also when it is a second target of a pattern rule.
 .IP \(bu 2
 Makefiles that have to be made are made one after the other. \-j counts for what each of
 them needs.
@@ -468,13 +469,12 @@ them needs.
 Where rules need each other in a circle, another one of the prerequisites can be dropped.
 The same holds for a file that groups of targets, patterns, and rules of its own make at once.
 .IP \(bu 2
-\e; and \e= are parts of a name among the prerequisites here, as in all: a\e;b. GNU Make can
-begin a recipe there, which then runs what follows, or set a variable of the target. In the value
-of a variable of a target, \e; stays as it is, and GNU Make drops the backslash.
+\e; and \e= are parts of a name among the prerequisites here, as in all: a\e;b.
+No recipe begins there, and no variable of the target is set. In the value
+of a variable of a target, \e; stays as it is.
 .IP \(bu 2
 What stands in MAKEFLAGS in the environment is taken as it is: a $(...) in it is not expanded.
 .IP \(bu 2
-Some rules that need themselves without end, such as sub/%: sub/%, end with a message
-here, where GNU Make runs out of memory.
+Some rules that need themselves without end, such as sub/%: sub/%, end with a message.
 .SH SEE ALSO
 cc(1), ar(1), m4(1), sh(1), touch(1)

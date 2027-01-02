@@ -32,5 +32,7 @@ status, as with the original.
 .SH LIMITS
 An index has the names of ELF objects only, those that GCC made for link\-time
 optimization included, with what only the machine code of such an object defines.
+When the names of a damaged member cannot be read, a message names it, the index has
+those of all other members, and the status is 0.
 .SH SEE ALSO
 ar(1), nm(1)

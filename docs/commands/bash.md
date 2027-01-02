@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 331 of its [333 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 331 of its [334 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -139,7 +139,7 @@ The shell sets `BASH`, `BASHOPTS`, `BASHPID`, `BASH_ALIASES`, `BASH_ARGC`, `BASH
 ## Expansions
 
 - **`a{b,c}d`**, **`{1..9..2}`**, **`{a..e}`**\
-  Make a word for each choice or each step.
+  Make a word for each choice or each step. A range of 2147483646 steps or more stays as it is.
 
 - **`${NAME:OFFSET:LENGTH}`**\
   A part of the text, or of an array or the parameters.

@@ -4,10 +4,10 @@
 
 Refresh the symbol index of an archive.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in 10 of its [12 test cases](../../userland/ranlib/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in 10 of its [13 test cases](../../userland/ranlib/suite).
 
 > [!NOTE]
-> **Limits:** An index has the names of ELF objects only, those that GCC made for link-time optimization included, with what only the machine code of such an object defines.
+> **Limits:** An index has the names of ELF objects only, those that GCC made for link-time optimization included, with what only the machine code of such an object defines. When the names of a damaged member cannot be read, a message names it, the index has those of all other members, and the status is 0.
 
 ## Usage
 
