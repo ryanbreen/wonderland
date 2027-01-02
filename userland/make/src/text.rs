@@ -1,9 +1,16 @@
 //! Words, patterns, and names in the texts of a makefile.
+use bu_messages::{raw, Message};
 use std::{
     collections::HashMap,
     hash::{BuildHasherDefault, Hasher},
     rc::Rc,
 };
+
+/// A name or a text of a makefile, or of the command line, in a message.
+pub fn seen(text: impl AsRef<[u8]>) -> Message {
+    // The original writes all of them as they are, and a recipe writes what it likes to the same terminal.
+    raw(text)
+}
 
 /// A text that many share.
 pub type Str = Rc<[u8]>;

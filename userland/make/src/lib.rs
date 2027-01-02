@@ -18,6 +18,7 @@ mod update;
 mod vars;
 
 use bu_messages::{text, tr, Message};
+use crate::text::seen;
 use files::{Added, FileId, Files, Rule, Stamp, State, Status};
 use job::Environment;
 use options::{Options, Source, Sync, Words};
@@ -290,12 +291,12 @@ impl Make {
     }
 
     fn directory_line(&self, entering: bool) -> Message {
-        let (name, level) = (self.name.as_bytes(), self.level.to_string());
+        let (name, directory, level) = (seen(self.name.as_bytes()), seen(&self.directory), self.level);
         let line = match (entering, self.level) {
-            (true, 0) => tr!("%s: Entering directory '%s'", name, &self.directory),
-            (false, 0) => tr!("%s: Leaving directory '%s'", name, &self.directory),
-            (true, _) => tr!("%s[%u]: Entering directory '%s'", name, level, &self.directory),
-            (false, _) => tr!("%s[%u]: Leaving directory '%s'", name, level, &self.directory),
+            (true, 0) => tr!("%s: Entering directory '%s'", name, directory),
+            (false, 0) => tr!("%s: Leaving directory '%s'", name, directory),
+            (true, _) => tr!("%s[%u]: Entering directory '%s'", name, level, directory),
+            (false, _) => tr!("%s[%u]: Leaving directory '%s'", name, level, directory),
         };
         line + "\n"
     }
@@ -457,7 +458,7 @@ impl Make {
             let directory = with_home(&directory);
             if let Err(error) = std::env::set_current_dir(path(&directory)) {
                 self.plan_directory();
-                return Err(self.fail(text!("%s: %s", &directory, functions::reason_of(&error))));
+                return Err(self.fail(text!("%s: %s", seen(&directory), functions::reason_of(&error))));
             }
             self.directory = std::env::current_dir().map(|name| name.into_os_string().into_vec()).unwrap_or_default();
         }
@@ -636,7 +637,7 @@ impl Make {
 
     fn read_one(&mut self, name: &[u8], optional: bool, told: bool) -> Res<()> {
         let name = text::without_dot(name);
-        self.debug(0, 'v', || [&tr!("Reading makefile '%s'", name)[..], b"..."].concat());
+        self.debug(0, 'v', || [&tr!("Reading makefile '%s'", seen(name))[..], b"..."].concat());
         let turn = self.makefiles.len();
         let trouble = match self.read_makefile(name) {
             Ok(done) => {
@@ -644,7 +645,7 @@ impl Make {
                 None
             }
             Err(error) => {
-                let text = text!("%s: %s", name, functions::reason_of(&error));
+                let text = text!("%s: %s", seen(name), functions::reason_of(&error));
                 if !reader::is_missing(&error) {
                     return Err(self.fail(text));
                 }
@@ -719,7 +720,7 @@ impl Make {
                     return Err(self.fail(tr!(".NOTINTERMEDIATE and .SECONDARY are mutually exclusive")));
                 }
                 if let Some(&file) = files.iter().flatten().find(|&&file| self.files[file].flags.not_intermediate) {
-                    let text = tr!("%s cannot be both .NOTINTERMEDIATE and %s", &self.files[file].name[..], other.as_bytes());
+                    let text = tr!("%s cannot be both .NOTINTERMEDIATE and %s", seen(&self.files[file].name), seen(other.as_bytes()));
                     return Err(self.fail(text));
                 }
             }
@@ -765,7 +766,7 @@ impl Make {
     /// Join the jobserver of the make above, or make one.
     fn share_jobs(&mut self) -> Res<()> {
         if let (true, Some(jobs)) = (self.forced, self.options.jobs) {
-            self.say(&tr!("warning: -j%d forced in submake: resetting jobserver mode.", jobs.to_string()));
+            self.say(&tr!("warning: -j%d forced in submake: resetting jobserver mode.", jobs));
         }
         if let Some(auth) = self.options.jobserver.clone() {
             match Server::join(&auth) {
@@ -786,7 +787,7 @@ impl Make {
                 Ok(server) => {
                     if let Some((path, error)) = &server.refused {
                         let reason = functions::reason_of(error);
-                        self.say(&text!("jobserver mkfifo: %s: %s", path.as_os_str().as_bytes(), reason));
+                        self.say(&text!("jobserver mkfifo: %s: %s", seen(path.as_os_str().as_bytes()), reason));
                     }
                     self.options.jobserver = Some(server.auth.clone());
                     self.server = Some(server);
@@ -798,7 +799,7 @@ impl Make {
         }
         if self.options.jobs.is_some_and(|jobs| jobs != 1) {
             if let Some(server) = &self.server {
-                let server = tr!("Using jobserver controller %s", &server.auth[..]);
+                let server = tr!("Using jobserver controller %s", seen(&server.auth));
                 self.debug(0, 'v', || server);
             }
             self.input = bu_sys::shell::duplicate_number(0).ok();
@@ -817,12 +818,12 @@ impl Make {
             if let Some(name) = given.strip_prefix(b"fnm:") {
                 if let Err(error) = File::options().write(true).open(path(name)) {
                     let reason = functions::reason_of(&error);
-                    return Err(self.fail(tr!("cannot open output sync mutex %s: %s", name, reason)));
+                    return Err(self.fail(tr!("cannot open output sync mutex %s: %s", seen(name), reason)));
                 }
                 self.options.sync_mutex = Some(given);
                 return Ok(());
             }
-            self.say(&tr!("invalid --sync-mutex string '%s'", &given[..]));
+            self.say(&tr!("invalid --sync-mutex string '%s'", seen(&given)));
         }
         self.mutex = out::new_mutex();
         self.options.sync_mutex = self.mutex.as_ref().map(|name| [b"fnm:", &name[..]].concat());
@@ -831,7 +832,7 @@ impl Make {
 
     /// Run make again, since a makefile changed.
     fn begin_again(&mut self, args: &[Vec<u8>]) -> Res<Status> {
-        self.debug(0, 'b', || [&tr!("Re-executing[%u]:", (self.restarts + 1).to_string())[..], b" ", &args.join(&b' ')].concat());
+        self.debug(0, 'b', || [&tr!("Re-executing[%u]:", self.restarts + 1)[..], b" ", &args.join(&b' ')].concat());
         self.remove_intermediates();
         if let Some(mutex) = self.mutex.take() {
             let _ = remove(&mutex, Maker::Make);

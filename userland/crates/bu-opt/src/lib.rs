@@ -1,7 +1,7 @@
 //! Table-driven option parsing. Pass arguments after argv[0].
 #![forbid(unsafe_code)]
 use bu_bytes::ByteSlice;
-use bu_messages::{Message, Part};
+use bu_messages::{raw, Message, Part};
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
@@ -93,6 +93,11 @@ pub struct Parsed<'a> {
     pub operands: Vec<&'a OsStr>,
 }
 
+/// What stands on the command line, as getopt_long(3) writes it.
+fn given(word: &[u8]) -> Message {
+    // The original writes these bytes as they are.
+    raw(word)
+}
 /// A message of getopt_long(3) without the name of the program, which the caller writes.
 fn refused(message: &str, parts: &[&dyn Part]) -> Message {
     bu_messages::library(message, parts)
@@ -113,13 +118,13 @@ fn long(table: &[Spec], word: &[u8]) -> Result<usize, Message> {
         .enumerate()
         .filter(|(_, s)| s.long && s.name.is_ascii() && s.name.as_bytes().starts_with(prefix));
     let Some((index, first)) = matches.next() else {
-        return Err(refused("%s: unrecognized option '%s%s'", &[&"--", &word]));
+        return Err(refused("%s: unrecognized option '%s%s'", &[&"--", &given(word)]));
     };
     let mut names = vec![first.name];
     names.extend(matches.map(|(_, s)| s.name));
     if names.len() > 1 {
-        let message = refused("%s: option '%s%s' is ambiguous; possibilities:", &[&"--", &word]);
-        return Err(message + " '--" + names.join("' '--") + "'");
+        let message = refused("%s: option '%s%s' is ambiguous; possibilities:", &[&"--", &given(word)]);
+        return Err(names.into_iter().fold(message, |message, name| message + " '--" + name + "'"));
     }
     Ok(index)
 }
@@ -247,7 +252,7 @@ fn read<'a>(
                 let spec = table
                     .iter()
                     .find(|s| ch.is_ascii() && s.short == Some(ch))
-                    .ok_or_else(|| refused("%s: invalid option -- '%c'", &[&&cluster[..1]]))?;
+                    .ok_or_else(|| refused("%s: invalid option -- '%c'", &[&given(&cluster[..1])]))?;
                 cluster = rest;
                 let value = match spec.arg {
                     Arg::Flag => None,
@@ -255,7 +260,7 @@ fn read<'a>(
                     Arg::Required => Some(
                         words
                             .next()
-                            .ok_or_else(|| refused("%s: option requires an argument -- '%c'", &[&ch]))?,
+                            .ok_or_else(|| refused("%s: option requires an argument -- '%c'", &[&byte]))?,
                     ),
                     Arg::Optional => None,
                 };

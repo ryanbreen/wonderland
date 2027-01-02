@@ -262,7 +262,9 @@ impl Options {
                     .filter(|n| !n.0 || n.1 == 0)
                     .map(|n| n.1)
                     .ok_or_else(|| {
-                        text!("%s: %s", raw.as_bytes().diagnostic(), tr!("invalid context length argument"))
+                        // The original writes the value as it is, and we what is no character in octal.
+                        let value = bu_messages::raw(raw.as_bytes().diagnostic().to_string());
+                        text!("%s: %s", value, tr!("invalid context length argument"))
                     })
             };
             match opt.name {

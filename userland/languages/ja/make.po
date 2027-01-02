@@ -628,6 +628,9 @@ msgstr "ルール「%s」は暗黙の必要条件「%s」を作れないので�
 msgid "Trying implicit prerequisite '%s'."
 msgstr "暗黙の必要条件「%s」を試します。"
 
+msgid "Trying rule prerequisite '%s'."
+msgstr "ルールの必要条件「%s」を試します。"
+
 msgid "'%s' ought to exist."
 msgstr "「%s」はあるはずです。"
 

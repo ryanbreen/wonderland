@@ -628,6 +628,9 @@ msgstr "舍弃规则“%s”，因为隐含先决条件“%s”不可能生成�
 msgid "Trying implicit prerequisite '%s'."
 msgstr "尝试隐含先决条件“%s”。"
 
+msgid "Trying rule prerequisite '%s'."
+msgstr "尝试规则的先决条件“%s”。"
+
 msgid "'%s' ought to exist."
 msgstr "“%s”应当存在。"
 

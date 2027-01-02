@@ -628,6 +628,9 @@ msgstr "Règle « %s » écartée à cause du prérequis implicite impossible 
 msgid "Trying implicit prerequisite '%s'."
 msgstr "Essai du prérequis implicite « %s »."
 
+msgid "Trying rule prerequisite '%s'."
+msgstr "Essai du prérequis « %s » de la règle."
+
 msgid "'%s' ought to exist."
 msgstr "« %s » devrait exister."
 

@@ -1,6 +1,7 @@
 //! A command in another language, from the environment to the bytes that it writes. The translations are
 //! made up here, and stand in a folder beside a copy of the program.
 use bu_messages::catalog::build;
+use bu_nls::format::{Builder, Category};
 use std::{
     ffi::OsStr,
     fs,
@@ -160,15 +161,38 @@ fn a_name_keeps_its_bytes() {
 #[test]
 fn dates_follow_the_language_of_times() {
     let place = Place::new("dates");
-    place.translate("qaa", &[("%b %e  %Y", "%Y! %e"), ("%b %e %H:%M", "%H! %e")]);
+    for (language, mark) in [("qaa", "!"), ("qab", "?")] {
+        let [old, recent] = [format!("%Y{mark} %b"), format!("%H{mark} %b")];
+        place.translate(language, &[("%b %e  %Y", &old), ("%b %e %H:%M", &recent)]);
+    }
+    // One locale is installed.
+    let locales = place.root.join("locales");
+    fs::create_dir_all(locales.join("qaa.UTF-8")).unwrap();
+    let mut file = Builder::new(Category::named(b"LC_TIME").unwrap(), false);
+    for element in 0..159 {
+        match element {
+            50 => file.words([0]),
+            // The character set.
+            110 => file.string(b"UTF-8"),
+            _ => file.string(format!("m{element}").as_bytes()),
+        }
+    }
+    fs::write(locales.join("qaa.UTF-8/LC_TIME"), file.finish()).unwrap();
     fs::File::create(place.root.join("old")).unwrap().set_modified(UNIX_EPOCH + Duration::from_secs(981_200_000)).unwrap();
     for (environment, expected) in [
-        (&[("LC_TIME", "qaa.UTF-8")][..], "2001!  3"),
-        (&[("LC_TIME", "qaa.UTF-8"), ("LC_MESSAGES", "C")], "2001!  3"),
+        (&[("LC_TIME", "qaa.UTF-8")][..], "2001! m15"),
+        (&[("LC_TIME", "qaa.UTF-8"), ("LC_MESSAGES", "C")], "2001! m15"),
+        // LANGUAGE has a say in the form alone.
+        (&[("LC_TIME", "qaa.UTF-8"), ("LANGUAGE", "qab")], "2001? m15"),
+        (&[("LC_TIME", "qaa.UTF-8"), ("LANGUAGE", "qzz:en:qab")], "2001? m15"),
+        (&[("LC_TIME", "qaa.UTF-8"), ("LANGUAGE", "en")], "m15  3  2001"),
+        // Not installed, either of them.
+        (&[("LC_TIME", "qab.UTF-8")], "Feb  3  2001"),
+        (&[("LC_TIME", "qaa.UTF-8"), ("LC_MESSAGES", "qab.UTF-8")], "Feb  3  2001"),
         (&[("LC_TIME", "C"), ("LANG", "qaa.UTF-8"), ("LANGUAGE", "qaa")], "Feb  3  2001"),
         (&[("LC_MESSAGES", "qaa.UTF-8")], "Feb  3  2001"),
     ] {
-        let output = place.command(environment, "-l").env("TZ", "UTC").arg(place.root.join("old")).output().unwrap();
+        let output = place.command(environment, "-l").env("TZ", "UTC").env("LOCPATH", &locales).arg(place.root.join("old")).output().unwrap();
         let said = String::from_utf8(output.stdout).unwrap();
         assert!(said.contains(&format!(" {expected} ")), "{environment:?}: {said}");
     }

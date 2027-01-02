@@ -803,8 +803,12 @@ fn month(format: &[u8]) -> Option<usize> {
 
 /// The words with spaces after each abbreviated month that is shorter than
 /// the longest one, or before one that is a number, as in `1月`. Nothing if
-/// all have one width.
+/// all have one width, or if one has a letter that is no character where LC_CTYPE is C. The original
+/// leaves all of them as they are then.
 pub(super) fn aligned(times: &Times) -> Option<Times> {
+    if Charset::of_locale() == Charset::Bytes && times.short_months.iter().any(|name| !name.is_ascii()) {
+        return None;
+    }
     let widths = times.short_months.each_ref().map(|name| width(name));
     let most = widths.into_iter().max()?;
     if widths == [most; 12] {

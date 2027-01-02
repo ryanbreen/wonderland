@@ -96,7 +96,7 @@ impl Defaults {
     }
     /// The mode of a new home: HOME_MODE, or what UMASK leaves, or 0700.
     fn home_mode(&self) -> Result<u32> {
-        let octal = |key: &str| match self.value(key, b"") {
+        let octal = |key: &'static str| match self.value(key, b"") {
             b"" => Ok(None),
             v => std::str::from_utf8(v)
                 .ok()
@@ -132,7 +132,7 @@ impl Defaults {
     /// An aging field of a new shadow entry. It is empty for -1, no limit, which
     /// also stands for a key that nothing sets. As in the original, a value that
     /// is no number is reported, and is no limit either.
-    pub(super) fn days(&self, key: &str) -> Vec<u8> {
+    pub(super) fn days(&self, key: &'static str) -> Vec<u8> {
         let value = self.value(key, b"-1");
         let days = count(value).or_else(|| {
             tr!("configuration error - cannot parse %s value: '%s'", key, shown(value)).tell();
@@ -368,19 +368,19 @@ pub(super) fn free(db: &Db, kind: &str, id: u32) -> bool {
 pub(super) fn typed(wrong: Wrong, value: &[u8]) -> Result<u32> {
     parse::id(value).ok_or_else(|| Kind::Value.with(wrong(shown(value))))
 }
-fn bad_uid(v: DisplayBytes) -> Words {
+fn bad_uid(v: Shown) -> Words {
     named!("%s: invalid user ID '%s'", v)
 }
-fn bad_gid(v: DisplayBytes) -> Words {
+fn bad_gid(v: Shown) -> Words {
     named!("%s: invalid group ID '%s'", v)
 }
-pub(super) fn bad_number(v: DisplayBytes) -> Words {
+pub(super) fn bad_number(v: Shown) -> Words {
     named!("%s: invalid numeric argument '%s'", v)
 }
-fn bad_field(v: DisplayBytes) -> Words {
+fn bad_field(v: Shown) -> Words {
     named!("%s: invalid field '%s'", v)
 }
-fn bad_comment(v: DisplayBytes) -> Words {
+fn bad_comment(v: Shown) -> Words {
     named!("%s: invalid comment '%s'", v)
 }
 /// A value that can be a field of a record.
@@ -428,7 +428,8 @@ pub(super) fn check_shell(tool: &str, root: &Path, shell: &[u8]) {
     let runs = |m: fs::Metadata| m.is_file() && m.mode() & 0o111 != 0;
     let file = root.join(path(relative(shell)));
     if !shell.is_empty() && !fs::metadata(file).is_ok_and(runs) {
-        warn(tool, named!("%s: Warning: missing or non-executable shell '%s'", shell))
+        // The original writes the value as it is.
+        warn(tool, named!("%s: Warning: missing or non-executable shell '%s'", raw(shell)))
     }
 }
 /// The password and the members that groupadd and groupmod set.
@@ -588,7 +589,7 @@ pub(super) fn give_ranges(
     }
     Ok(())
 }
-fn only_with(option: &str, other: &str) -> Words {
+fn only_with(option: &'static str, other: &'static str) -> Words {
     named!("%s: %s flag is only allowed with the %s flag", option, other)
 }
 /// Options that cannot act here, or not together.
@@ -678,7 +679,8 @@ impl Files {
             made.create_parents(root, &home.path)?;
             match home_there(root, &home.path)? {
                 Some(_) => {
-                    let home = home.path.as_os_str().as_bytes();
+                    // The same as on the command line.
+                    let home = raw(home.path.as_os_str().as_bytes());
                     warn("useradd", tr!("warning: the home directory %s already exists.", home));
                     warn("useradd", tr!("Not copying any file from skel directory into it."));
                 }
@@ -698,7 +700,7 @@ impl Files {
         if let Some(new) = self.new.as_ref().filter(|new| new.clear) {
             if let Err(e) = ac::clear_failures(root, new.ids.0) {
                 let why = tr!("the failed logins of the ID were not cleared: %s", e);
-                tr!("%s: warning: %s", tool, why).tell_line();
+                tr!("%s: warning: %s", program(tool), why).tell_line();
             }
         }
         if let Some(removal) = &self.removal {
@@ -712,7 +714,7 @@ impl Files {
         if from != to {
             failed = ac::rehome(root, path(home), from, to).unwrap_or_else(|why| vec![why]);
             if let Err(e) = ac::give_mailbox(root, path(user), from.0, to.0) {
-                text!("%s: warning: the owner of the mailbox did not change: %s", tool, e).tell_line();
+                text!("%s: warning: the owner of the mailbox did not change: %s", program(tool), e).tell_line();
             }
         }
         if new != user {
@@ -738,7 +740,7 @@ impl Files {
 fn name_files(tool: &str, failed: &[Message]) {
     const SHOWN: usize = 10;
     for why in failed.iter().take(SHOWN) {
-        text!("%s: %s", tool, why).tell_line();
+        text!("%s: %s", program(tool), why).tell_line();
     }
     if failed.len() > SHOWN {
         bu_sys::eprintln!("{tool}: and {} more", failed.len() - SHOWN);
@@ -1023,16 +1025,16 @@ impl Removal {
         let others: Vec<_> = db.users.iter().map(|u| (&u[0], &u[5])).chain(theirs).collect();
         let homes: Vec<_> = others.iter().map(|(_, home)| path(home)).collect();
         if let Some(at) = ac::home_in_use(root, path(home), &homes)? {
-            let (user, home) = (shown(others[at].0), place.display());
+            let (user, home) = (shown(others[at].0), ac::shown_path(place));
             return Ok(Some(text!("user '%s' has a home in %s too", user, home)));
         }
         if let Some(why) = unasked {
-            return Ok(Some(text!("another user can have %s too: %s", place.display(), why)));
+            return Ok(Some(text!("another user can have %s too: %s", ac::shown_path(place), why)));
         }
         // Of a link only the link goes.
         if mounts && fs::symlink_metadata(place).is_ok_and(|m| m.is_dir()) {
             if let Some(mount) = ac::mounted_in(place)? {
-                return Ok(Some(text!("%s is a mount point", mount.display())));
+                return Ok(Some(text!("%s is a mount point", ac::shown_path(&mount))));
             }
         }
         Ok(None)
@@ -1048,7 +1050,8 @@ impl Removal {
             Some(Ok(place)) => {
                 fs::remove_file(place).map_err(|e| text!("%smail spool: %s", UNREMOVED, e))
             }
-            Some(Err(why)) => Err(why.clone().into()),
+            // English, and written in `new`.
+            Some(Err(why)) => Err(raw(why)),
             None if tool == "deluser" => Ok(()),
             None => absent(b" mail spool", &[b"/var/mail/", &self.user[..]].concat()),
         };
@@ -1058,13 +1061,14 @@ impl Removal {
                 Ok(m) if m.is_symlink() => fs::remove_file(place).map_err(ioerr),
                 _ => ac::remove_home(place),
             }
-                .map_err(|e| text!("%sdirectory %s: %s", UNREMOVED, place.display(), e)),
-            Some(Err(why)) => Err(why.clone().into()),
+                .map_err(|e| text!("%sdirectory %s: %s", UNREMOVED, ac::shown_path(place), e)),
+            // English, and written in `new`.
+            Some(Err(why)) => Err(raw(why)),
             None if tool == "deluser" => Ok(()),
             None => absent(b" home directory", home),
         };
         match (mail, home) {
-            (Err(mail), Err(home)) => Err(text!("%s\n%s: %s", mail, tool, home)),
+            (Err(mail), Err(home)) => Err(text!("%s\n%s: %s", mail, program(tool), home)),
             (mail, home) => mail.and(home),
         }
         .map_err(|why| Kind::Files.with(why))

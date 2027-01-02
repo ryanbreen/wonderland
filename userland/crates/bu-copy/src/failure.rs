@@ -1,5 +1,6 @@
 //! Errors that say what failed, such as "cannot open 'a' for reading: ...".
 use super::*;
+use bu_quote::Quoted;
 
 /// The text is the whole message, with the name of the file. That of `io::Error::other(tr!(..))` is only
 /// the reason.
@@ -37,19 +38,19 @@ pub(crate) fn just_created(src: &Path, dst: &Path) -> io::Error {
 }
 
 /// `what` is a message with the quoted name of `path`.
-pub(crate) fn cannot(path: &Path, what: fn(String) -> Message) -> impl FnOnce(io::Error) -> io::Error + '_ {
+pub(crate) fn cannot(path: &Path, what: fn(Quoted) -> Message) -> impl FnOnce(io::Error) -> io::Error + '_ {
     move |error| failed(error, || what(bu_quote::diagnostic(path)))
 }
 
-pub(crate) fn stat(name: String) -> Message {
+pub(crate) fn stat(name: Quoted) -> Message {
     tr!("cannot stat %s", name)
 }
-pub(crate) fn access(name: String) -> Message {
+pub(crate) fn access(name: Quoted) -> Message {
     tr!("cannot access %s", name)
 }
-pub(crate) fn remove(name: String) -> Message {
+pub(crate) fn remove(name: Quoted) -> Message {
     tr!("cannot remove %s", name)
 }
-pub(crate) fn back_up(name: String) -> Message {
+pub(crate) fn back_up(name: Quoted) -> Message {
     tr!("cannot backup %s", name)
 }

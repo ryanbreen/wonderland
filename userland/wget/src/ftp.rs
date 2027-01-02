@@ -479,8 +479,7 @@ impl<'a> Session<'a> {
                 (name.unwrap_or(b"anonymous".to_vec()), PASSWORD.into())
             }
         };
-        let shown = String::from_utf8_lossy(&user).into_owned();
-        opt.say(tr!("Logging in as %s ... ", shown));
+        opt.say(tr!("Logging in as %s ... ", seen(&user)));
         if opt.show {
             opt.always(format_args!("\n"));
         }
@@ -524,8 +523,8 @@ impl<'a> Session<'a> {
             own.home = home.to_vec();
         }
         let kind = [kind.to_ascii_uppercase()];
-        let letter = char::from(kind[0]);
-        own.step(tr!("done.\n") + "==> TYPE " + letter + " ... ");
+        let letter = seen(char::from(kind[0]).to_string());
+        own.step(tr!("done.\n") + "==> TYPE " + &letter + " ... ");
         if !own.send("TYPE", &kind)?.starts_with(b"2") {
             own.step(format_args!("\n"));
             opt.say(tr!("Unknown type `%c', closing control connection.\n", letter));
@@ -612,7 +611,7 @@ impl<'a> Session<'a> {
         })
     }
     /// What the log has in place of the commands and replies of -S.
-    fn step(&self, text: impl Part) {
+    fn step(&self, text: impl Say) {
         if !self.opt.show {
             self.opt.say(text)
         }
@@ -1004,13 +1003,13 @@ impl<'a> Visit<'_, 'a> {
         }
     }
     fn head(&self, shown: &Url, name: &Name, tries: u64) {
-        let shown = self.show(shown);
+        let shown = seen(self.show(shown));
         let name = bu_quote::marked(name);
         let turn = match tries {
             1 => "          ".into(),
-            _ => text!("  %s", tr!("(try:%2d)", format_args!("{tries:2}"))),
+            _ => text!("  %s", tr!("(try:%2d)", tries)),
         };
-        self.opt.say(text!("--%s--  %s\n%s => %s\n", clock(), shown, turn, name));
+        self.opt.say(text!("--%s--  %s\n%s => %s\n", seen(clock()), shown, turn, name));
     }
     /// Take the data connection, with TLS if there is to be any, and wait for
     /// what it brings first.
@@ -1065,7 +1064,8 @@ impl<'a> Visit<'_, 'a> {
                 Talk::Secure(_) if cut => tr!("The TLS connection was non-properly terminated."),
                 _ => reason(&error),
             };
-            opt.note(tr!("%s (%s) - Data connection: %s; ", clock(), speed(count, spent, opt.progress.bits), text));
+            let (time, speed) = (seen(clock()), seen(speed(count, spent, opt.progress.bits)));
+            opt.note(tr!("%s (%s) - Data connection: %s; ", time, speed, text));
             // A server that is silent here has nothing to say there either.
             if !passed(&error) {
                 if opt.show {
@@ -1147,7 +1147,7 @@ impl<'a> Visit<'_, 'a> {
             }
             session = self.session.as_mut().expect("the transfer used it");
             let speed = speed(size, spent, opt.progress.bits);
-            let known = text!("%s (%s) - ", clock(), speed);
+            let known = text!("%s (%s) - ", seen(clock()), seen(&speed));
             if !session.verdict(&known)?.starts_with(b"2") {
                 opt.note(known + tr!("Data transfer aborted.\n"));
                 self.steady = true;
@@ -1202,8 +1202,9 @@ impl<'a> Visit<'_, 'a> {
     /// The last line about a file.
     fn finish(&self, shown: &str, name: &Name, size: u64, came: u64, spent: Duration, tries: u64) {
         let opt = self.opt;
-        let speed = speed(came, spent, opt.progress.bits);
-        let time = clock();
+        let speed = seen(speed(came, spent, opt.progress.bits));
+        let clock = clock();
+        let time = seen(&clock);
         if name.0 == "-" {
             opt.say(tr!("%s (%s) - written to stdout [%s]\n\n", time, speed, size));
         } else {
@@ -1211,7 +1212,7 @@ impl<'a> Visit<'_, 'a> {
             opt.say(tr!("%s (%s) - %s saved [%s]\n\n", time, speed, quoted, size));
         }
         opt.brief(format_args!(
-            "{time} URL: {shown} [{size}] -> \"{name}\" [{tries}]\n"
+            "{clock} URL: {shown} [{size}] -> \"{name}\" [{tries}]\n"
         ));
     }
 
@@ -1383,7 +1384,7 @@ impl<'a> Visit<'_, 'a> {
             if !name.is_empty() && !pattern || spider::matches(opt, &next) {
                 return true;
             }
-            opt.say(tr!("%s is excluded/not-included through regex.\n", show(&next)));
+            opt.say(tr!("%s is excluded/not-included through regex.\n", seen(show(&next))));
             false
         };
         let items = items.into_iter().enumerate().filter(wanted);
@@ -1603,8 +1604,8 @@ impl<'a> Visit<'_, 'a> {
                 return;
             };
             let sized = |n: u64| match n {
-                0..1024 => n.to_string(),
-                _ => format!("{n} ({})", human(n)),
+                0..1024 => text!("%s", n),
+                _ => text!("%s (%s)", n, seen(human(n))),
             };
             let rest = match start {
                 0 => Message::default(),
@@ -1656,7 +1657,7 @@ impl<'a> Visit<'_, 'a> {
         let (count, spent) = result?;
         self.job.received = self.job.received.saturating_add(count);
         let session = self.session.as_mut().expect("the transfer used it");
-        let known = text!("%s (%s) - ", clock(), speed(count, spent, opt.progress.bits));
+        let known = text!("%s (%s) - ", seen(clock()), seen(speed(count, spent, opt.progress.bits)));
         let answer = session.verdict(&known)?;
         let whole = start + count;
         if !answer.starts_with(b"2") || size.is_some_and(|size| size > whole) {

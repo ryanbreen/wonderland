@@ -628,6 +628,9 @@ msgstr "Kural “%s” olanaksız örtük gerek “%s” yüzünden reddedildi."
 msgid "Trying implicit prerequisite '%s'."
 msgstr "Örtük gerek “%s” deneniyor."
 
+msgid "Trying rule prerequisite '%s'."
+msgstr "Kuralın gereği “%s” deneniyor."
+
 msgid "'%s' ought to exist."
 msgstr "“%s” var olmalı."
 

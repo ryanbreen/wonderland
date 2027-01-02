@@ -414,7 +414,7 @@ impl Options {
             let v = if choices.is_empty() {
                 raw.to_str().unwrap_or_default()
             } else {
-                bu_choice::choose(&format!("--{}", opt.name), raw, choices)
+                bu_choice::choose(Message::from("--") + opt.name, raw, choices)
                     .map_err(|message| Refusal::usage(message, 1))?
             };
             let shown = || bu_quote::marked(raw);

@@ -142,7 +142,7 @@ impl Security {
         let mut roots = None;
         if let Some(name) = &self.directory {
             if !name.is_empty() && std::fs::read_dir(name).is_err() {
-                let name = name.to_string_lossy();
+                let name = seen(name.as_bytes());
                 opt.note(tr!("ERROR: Cannot open directory %s.\n", name));
             }
             roots = Some(Authorities::directory(Path::new(name)));
@@ -152,12 +152,12 @@ impl Security {
             let code = if text.is_ok() { 0 } else { -64 };
             match text.ok().and_then(|text| Authorities::issuers(&text)) {
                 Some(more) => {
-                    let name = name.to_string_lossy();
+                    let name = seen(name.as_bytes());
                     opt.say(tr!("Loaded CA certificate '%s'\n", name));
                     roots.get_or_insert_default().join(more)
                 }
                 None => {
-                    let name = name.to_string_lossy();
+                    let name = seen(name.as_bytes());
                     opt.note(tr!("ERROR: Failed to open cert %s: (%d).\n", name, code));
                 }
             }
@@ -201,7 +201,7 @@ impl Security {
         let Some(name) = self.revoked.as_ref().filter(|_| self.lists.get().is_none()) else {
             return Ok(());
         };
-        let shown = name.to_string_lossy();
+        let shown = seen(name.as_bytes());
         let text = std::fs::read(name);
         let code = if text.is_ok() { -34 } else { -64 };
         let Some(lists) = text.ok().and_then(|text| Revocations::read(&text)) else {
@@ -222,7 +222,7 @@ impl Security {
         way: Way,
     ) -> Result<(TcpStream, Client<TcpStream>)> {
         let end = |text: Message, code: u8| {
-            opt.note(text + '\n');
+            opt.note(text + "\n");
             if !way.ftp {
                 opt.note(tr!("Unable to establish SSL connection.\n"));
             }
@@ -475,7 +475,7 @@ impl Options {
                 let shown = String::from_utf8_lossy(host);
                 let named = !numeric(host);
                 if named {
-                    self.say(tr!("Resolving %s... ", format_args!("{shown} ({shown})")));
+                    self.say(tr!("Resolving %s... ", seen(format!("{shown} ({shown})"))));
                 }
                 let limit = self.name_timeout.filter(|time| !time.is_zero());
                 let found = match limit.filter(|_| named) {
@@ -555,11 +555,12 @@ impl Options {
         let start = |address: SocketAddr| {
             let port = address.port();
             if numeric(host) {
-                let host = bracketed(host);
+                let host = seen(bracketed(host));
                 self.say(tr!("Connecting to %s:%d... ", host, port));
             } else {
-                let (host, ip) = (String::from_utf8_lossy(host), address.ip());
-                self.say(tr!("Connecting to %s|%s|:%d... ", format_args!("{host} ({host})"), ip, port));
+                let (host, ip) = (seen(host), address.ip());
+                let host = text!("%s (%s)", host, host);
+                self.say(tr!("Connecting to %s|%s|:%d... ", host, ip, port));
             }
         };
         let (limit, read) = self.limits();
@@ -687,7 +688,7 @@ impl Options {
             web::address(text, self).map_err(|(url, why)| tr!("Error parsing proxy URL %s: %s.\n", url, why));
         let parsed = parsed.and_then(|proxy| match proxy.scheme {
             Scheme::Http => Ok(proxy),
-            _ => Err(tr!("Error in proxy URL %s: Must be HTTP.\n", masked(text))),
+            _ => Err(tr!("Error in proxy URL %s: Must be HTTP.\n", seen(masked(text)))),
         });
         parsed.map(Some).map_err(|error| {
             self.note(error);
@@ -757,7 +758,7 @@ impl Line {
             }
         }
         if let Some(line) = kept {
-            let host = bracketed(&line.host);
+            let host = seen(bracketed(&line.host));
             opt.say(tr!("Reusing existing connection to %s:%d.\n", host, line.port));
             return Ok(line);
         }
@@ -803,7 +804,7 @@ fn pass(tcp: &mut TcpStream, url: &Url, proxy: &Url, opt: &Options) -> Result<()
     let reply = Response::read_raw(&mut input, true, &mut Vec::new());
     let text = match reply {
         Ok(reply) if reply.status == 200 => return Ok(()),
-        Ok(reply) => String::from_utf8_lossy(&reply.reason).into(),
+        Ok(reply) => seen(&reply.reason),
         Err(e) => reason(&e),
     };
     opt.note(tr!("Proxy tunneling failed: %s", text));
@@ -1033,7 +1034,7 @@ pub(super) fn send<'a>(
         }
         Err(e) if e.kind() == InvalidData => {
             opt.say(format_args!("-1\n"));
-            opt.note(tr!("%s ERROR %d: %s.\n", clock(), -1, tr!("Malformed status line")));
+            opt.note(tr!("%s ERROR %d: %s.\n", seen(clock()), -1, tr!("Malformed status line")));
             return Err(retry(4));
         }
         Err(e) => {

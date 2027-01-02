@@ -99,7 +99,7 @@ The offsets of `-D` are those of the names in what is written, also with `--colo
   The first one that is not empty names the locale whose order names have, also with `-X`. In that of a language, such as `en_US.UTF-8`, they come as a, B, c. In C, POSIX, and C.UTF-8 the bytes decide, so capital letters come before small ones and accented letters after both: B, a, c.
 
 - **`LC_ALL`**, **`LC_TIME`**, **`LANG`**\
-  The first one that is not empty names the locale, and its language is that of the names of months and days in a long listing. Under C, POSIX, or a locale that is not installed, they are in English. [locale(1)](locale.md) says where the files of a locale are.
+  The first one that is not empty names the locale, and its language is that of the names of months and days in a long listing. The form of a date is that of the language too, where a translation of it is installed. LANGUAGE can name another language for the form, but not for the names. Under C and POSIX, and if any variable names a locale that is not installed, dates are as in English. [locale(1)](locale.md) says where the files of a locale are.
 
 - **`LC_ALL`**, **`LC_NUMERIC`**, **`LANG`**\
   The first one that is not empty names the locale. A decimal mark in a size of `-h` is that of the locale. `--block-size='1` also puts its marks between groups of digits. [locale(1)](locale.md) says where the files of a locale are. If they are not installed, numbers are those of the C locale.

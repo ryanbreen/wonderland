@@ -628,6 +628,9 @@ msgstr "Odrzucono regułę „%s” z powodu niemożliwej niejawnej zależności
 msgid "Trying implicit prerequisite '%s'."
 msgstr "Próba niejawnej zależności „%s”."
 
+msgid "Trying rule prerequisite '%s'."
+msgstr "Próba zależności „%s” reguły."
+
 msgid "'%s' ought to exist."
 msgstr "„%s” powinno istnieć."
 

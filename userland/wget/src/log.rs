@@ -142,7 +142,7 @@ fn numbered() -> io::Result<(File, String)> {
                 name = format!("wget-log.{index}");
             }
             Err(e) => {
-                return Err(io::Error::new(e.kind(), text!("%s: %s", name, e)));
+                return Err(io::Error::new(e.kind(), text!("%s: %s", seen(name), e)));
             }
         }
     }
@@ -151,6 +151,13 @@ fn numbered() -> io::Result<(File, String)> {
 /// Text of a server without anything that a terminal obeys.
 pub(super) fn plain(text: &[u8]) -> String {
     String::from_utf8_lossy(&bu_quote::shown(text, true)).into_owned()
+}
+/// A part of a message that is no name in quotation marks: what a server, a file, or the user says,
+/// and a time, a size, or a speed in the letters of `clock`, `human`, and `speed`.
+pub(super) fn seen(text: impl AsRef<[u8]>) -> Message {
+    // The original writes it as it is. `Options::always`, by which all that a server says comes
+    // out, puts the control characters in octal.
+    raw(&*String::from_utf8_lossy(text.as_ref()))
 }
 /// The same for a message, which has rows and columns of its own.
 pub(super) fn harmless(text: &str) -> String {
@@ -173,11 +180,11 @@ pub(super) fn harmless(text: &str) -> String {
 impl Options {
     /// Every message ends up here, and what a server has in it cannot move the
     /// cursor or rewrite the screen.
-    pub fn always(&self, text: impl Part) {
+    pub fn always(&self, text: impl Say) {
         let plain = |text: &[u8], out: &mut Vec<u8>| {
             out.extend_from_slice(harmless(&String::from_utf8_lossy(text)).as_bytes());
         };
-        self.draw(&text.message().with_plain(plain))
+        self.draw(&text.said().with_plain(plain))
     }
     /// The same for a bar, which rewrites its own row. A reader of the log that
     /// goes away ends the program, and a full disk under the log does not.
@@ -201,25 +208,25 @@ impl Options {
         }
     }
     /// What only a run without -q and -nv says.
-    pub fn say(&self, text: impl Part) {
+    pub fn say(&self, text: impl Say) {
         if !self.quiet && !self.terse {
             self.always(text)
         }
     }
     /// What only -q hides.
-    pub fn note(&self, text: impl Part) {
+    pub fn note(&self, text: impl Say) {
         if !self.quiet {
             self.always(text)
         }
     }
     /// What -d adds, also to -q.
-    pub fn trace(&self, text: impl Part) {
+    pub fn trace(&self, text: impl Say) {
         if self.debug {
             self.always(text)
         }
     }
     /// What -nv says in place of the rest.
-    pub fn brief(&self, text: impl Part) {
+    pub fn brief(&self, text: impl Say) {
         if !self.quiet && self.terse {
             self.always(text)
         }
@@ -238,9 +245,9 @@ impl Options {
     pub fn head(&self, url: &Url, tries: u64) {
         let turn = match tries {
             0 | 1 => Message::default(),
-            _ => tr!("(try:%2d)", format_args!("{tries:2}")) + "  ",
+            _ => tr!("(try:%2d)", tries) + "  ",
         };
-        self.say(text!("--%s--  %s%s\n", clock(), turn, show(url)));
+        self.say(text!("--%s--  %s%s\n", seen(clock()), turn, seen(show(url))));
     }
     /// The file that -b takes for the log on its own.
     pub fn chosen(&self) -> Option<&OsStr> {
@@ -265,7 +272,7 @@ impl Options {
                 .append(append)
                 .truncate(!append)
                 .open(&name)
-                .map_err(|e| io::Error::new(e.kind(), text!("%s: %s", name.to_string_lossy(), e)))?
+                .map_err(|e| io::Error::new(e.kind(), text!("%s: %s", seen(name.as_bytes()), e)))?
         });
         Ok(())
     }

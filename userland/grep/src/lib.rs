@@ -10,7 +10,7 @@ use bu_walk::{
     Follow,
 };
 pub use options::TABLE as OPTIONS;
-use bu_messages::{text, tr};
+use bu_messages::{raw, text, tr, Message};
 use options::{Binary, Dirs, Name, Options};
 use output::{Output, Palette, Row};
 use search::Search;
@@ -38,11 +38,16 @@ fn unseen() -> io::Result<bool> {
     Ok((out.dev(), out.ino()) == (null.dev(), null.ino()))
 }
 
-fn report(message: impl bu_messages::Part) {
+fn report(message: Message) {
     text!("grep: %s\n", message).tell();
 }
 fn report_error(path: &OsStr, error: &io::Error) {
-    report(text!("%s: %s", path.as_bytes(), error));
+    report(text!("%s: %s", shown(path), error));
+}
+/// The name of a file in a message.
+fn shown(name: &OsStr) -> Message {
+    // The original writes the name as it is, as before each line that it finds.
+    raw(name.as_bytes())
 }
 
 struct Run<'a, W> {
@@ -537,7 +542,7 @@ impl<W: Write> Run<'_, W> {
                 Event::Cycle if path != start && !o.accepts(short, true, false) => {}
                 Event::Cycle => {
                     if !o.silent {
-                        report(tr!("%s: warning: recursive directory loop", name.as_bytes()));
+                        report(tr!("%s: warning: recursive directory loop", shown(name)));
                     }
                 }
                 Event::Leaf(kind) => {
@@ -584,7 +589,8 @@ impl<W: Write> Run<'_, W> {
                     return e;
                 }
                 let name = match name.0 {
-                    Some(name) => text!("%s", format_args!("{}", name.display())),
+                    // The same, but for what is no character.
+                    Some(name) => raw(name.display().to_string()),
                     None => tr!("(standard input)"),
                 };
                 let failed = bu_diag::reason(&e);
@@ -625,7 +631,7 @@ impl<W: Write> Run<'_, W> {
         {
             self.failed = true;
             if !o.silent {
-                report(tr!("%s: input file is also the output", name.as_bytes()));
+                report(tr!("%s: input file is also the output", shown(name.text())));
             }
             return Ok(());
         }
@@ -883,7 +889,7 @@ impl<W: Write> Run<'_, W> {
         self.room = input.buffer;
         if printer.suppressed && o.binary == Binary::Detect {
             printer.out.flush()?;
-            report(tr!("%s: binary file matches", name.as_bytes()));
+            report(tr!("%s: binary file matches", shown(name.text())));
         }
         printer.summary(count)?;
         if let Some(e) = read_error {

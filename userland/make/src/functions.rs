@@ -1,5 +1,6 @@
 //! The functions that a reference can call.
-use bu_messages::{text, tr, Message};
+use bu_messages::{raw, text, tr, Message};
+use crate::text::seen;
 use crate::{
     text::{is_blank, is_space, push_word, replace_words, split_directory, trim, trim_end, trim_start, words, Pattern, Set, Str, Words as List},
     vars::Frame,
@@ -149,7 +150,7 @@ impl Make {
             }
         }
         let Some(end) = end else {
-            return Err(self.fail(tr!("unterminated call to function '%s': missing '%c'", name, [close])));
+            return Err(self.fail(tr!("unterminated call to function '%s': missing '%c'", seen(name), close)));
         };
         if function.is_lazy() {
             self.check_count(function, args.len(), fewest)?;
@@ -169,7 +170,7 @@ impl Make {
         if count >= fewest {
             return Ok(());
         }
-        let name = String::from_utf8_lossy(function.row().0);
+        let name = seen(function.row().0);
         Err(self.fail(tr!("insufficient number of arguments (%u) to function '%s'", count, name)))
     }
 
@@ -482,7 +483,7 @@ impl Make {
         }
         match std::str::from_utf8(text).ok().and_then(|text| text.parse().ok()) {
             Some(number) => Ok(number),
-            None => Err(self.fail(tr!("%s: '%s' out of range", what(), text))),
+            None => Err(self.fail(tr!("%s: '%s' out of range", what(), seen(text)))),
         }
     }
 
@@ -495,7 +496,7 @@ impl Make {
         } else if let Some(name) = request.strip_prefix(b"<") {
             (name, true, false)
         } else {
-            return Err(self.fail(tr!("file: invalid file operation: %s", request)));
+            return Err(self.fail(tr!("file: invalid file operation: %s", seen(request))));
         };
         let name = trim_start(name);
         if name.is_empty() {
@@ -505,7 +506,7 @@ impl Make {
             return Err(self.fail(tr!("file: too many arguments")));
         }
         let path = Path::new(OsStr::from_bytes(name));
-        let unopened = |error: &std::io::Error| tr!("open: %s: %s", name, reason_of(error));
+        let unopened = |error: &std::io::Error| tr!("open: %s: %s", seen(name), reason_of(error));
         if reads {
             let mut file = match File::open(path) {
                 Ok(file) => file,
@@ -513,7 +514,7 @@ impl Make {
                 Err(error) => return Err(self.fail(unopened(&error))),
             };
             if let Err(error) = file.read_to_end(out) {
-                return Err(self.fail(tr!("read: %s: %s", name, reason_of(&error))));
+                return Err(self.fail(tr!("read: %s: %s", seen(name), reason_of(&error))));
             }
             if out.last() == Some(&b'\n') {
                 out.pop();
@@ -531,7 +532,7 @@ impl Make {
                 text.push(b'\n');
             }
             if let Err(error) = file.write_all(&text) {
-                return Err(self.fail(tr!("write: %s: %s", name, reason_of(&error))));
+                return Err(self.fail(tr!("write: %s: %s", seen(name), reason_of(&error))));
             }
         }
         self.tree.forget();
@@ -565,20 +566,21 @@ impl Make {
 
 /// A message that ends make.
 pub fn fatal(text: &[u8]) -> Message {
-    text!("*** %s%s", text, tr!(".  Stop."))
+    // A message already.
+    text!("*** %s%s", raw(text), tr!(".  Stop."))
 }
 
 /// A message about a value.
 fn shown(what: &Message, value: &[u8]) -> Message {
     match value.is_empty() {
         true => tr!("%s: empty value", what),
-        false => text!("%s: '%s'", what, value),
+        false => text!("%s: '%s'", what, seen(value)),
     }
 }
 
 /// The words of the system for an error.
 pub fn reason_of(error: &std::io::Error) -> Message {
-    bu_messages::system(&bu_sys::errno::reason(error))
+    bu_messages::reason(error)
 }
 
 fn suffix_at(word: &[u8]) -> Option<usize> {

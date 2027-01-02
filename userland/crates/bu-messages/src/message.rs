@@ -1,13 +1,18 @@
 //! A message as it is written: bytes, in the character set of the locale.
 //!
 //! The words of a translation are converted when the message is put together, and its parts go in as they
-//! are. So a `Message` is no text in Rust's sense, and has no `Display`: `format!` and `eprintln!` do not
-//! compile with one. `text!` joins messages, and `tell` writes one to standard error.
-use crate::{charset::Charset, help::width};
+//! are. What can hold anything is no part, and has to be escaped first. So a `Message` is no text in Rust's
+//! sense, and has no `Display`: `format!` and `eprintln!` do not compile with one. `text!` joins messages,
+//! and `tell` writes one to standard error.
+use crate::{
+    charset::Charset,
+    help::width,
+    template::Form,
+};
 use std::{
     borrow::Cow,
     error::Error,
-    fmt::{self, Display, Write as _},
+    fmt::{self, Display},
     io::{self, Write as _},
     ops::{Add, AddAssign, Deref, Range},
 };
@@ -21,17 +26,18 @@ pub struct Message {
     codes: Vec<Range<usize>>,
 }
 
-/// What can stand in a message. Text and bytes stand as they are, and an `io::Error` says its reason in
-/// the language of the user. `format_args!("{}", x)` makes a part of anything else.
+/// What can stand in a message: a number, another message, an `io::Error`, which says its reason in the
+/// language of the user, and words of the program itself. Text from elsewhere is none.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is no part of a message",
+    label = "may hold anything, such as a control character",
+    note = "a name or a value goes through `bu_quote::marked` or `bu_quote::diagnostic`, a path too, and an error stands as itself",
+    note = "a `char` is one only by its number, as `u32::from(c)` for %c, and a new line is the text \"\\n\"",
+    note = "where the original writes the bytes as they are, write `raw(..)`, and the reason beside it: docs/translations.md"
+)]
 pub trait Part {
-    fn put(&self, out: &mut Message);
-
-    /// It alone.
-    fn message(&self) -> Message {
-        let mut out = Message::default();
-        self.put(&mut out);
-        out
-    }
+    /// Write it as the template asks. `tr!` and its like call this.
+    fn put(&self, out: &mut Message, form: Form);
 }
 
 impl Message {
@@ -162,12 +168,6 @@ impl AsRef<[u8]> for Message {
         &self.bytes
     }
 }
-impl fmt::Write for Message {
-    fn write_str(&mut self, text: &str) -> fmt::Result {
-        self.bytes.extend_from_slice(text.as_bytes());
-        Ok(())
-    }
-}
 impl fmt::Debug for Message {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{:?}", String::from_utf8_lossy(&self.bytes))
@@ -191,90 +191,145 @@ impl PartialEq<String> for Message {
 impl<P: Part> Add<P> for Message {
     type Output = Self;
     fn add(mut self, part: P) -> Self {
-        part.put(&mut self);
+        part.put(&mut self, Form::TEXT);
         self
     }
 }
 impl<P: Part> AddAssign<P> for Message {
     fn add_assign(&mut self, part: P) {
-        part.put(self);
+        part.put(self, Form::TEXT);
     }
 }
 
 impl<T: Part + ?Sized> Part for &T {
-    fn put(&self, out: &mut Message) {
-        (**self).put(out);
+    fn put(&self, out: &mut Message, form: Form) {
+        (**self).put(out, form);
+    }
+}
+impl<T: Part + ?Sized> Part for std::rc::Rc<T> {
+    fn put(&self, out: &mut Message, form: Form) {
+        (**self).put(out, form);
     }
 }
 impl Part for Message {
-    fn put(&self, out: &mut Message) {
+    fn put(&self, out: &mut Message, form: Form) {
+        let gap = match form.width {
+            0 => 0,
+            width => width.saturating_sub(self.columns()),
+        };
+        let spaces = std::iter::repeat_n(b' ', gap);
+        if !form.is_left {
+            out.bytes.extend(spaces.clone());
+        }
         let start = out.bytes.len();
         out.bytes.extend_from_slice(&self.bytes);
         for codes in &self.codes {
             out.coded(start + codes.start..start + codes.end);
         }
+        if form.is_left {
+            out.bytes.extend(spaces);
+        }
     }
 }
-impl<T: Part + ?Sized> Part for std::rc::Rc<T> {
-    fn put(&self, out: &mut Message) {
-        (**self).put(out);
-    }
-}
-impl<const N: usize> Part for [u8; N] {
-    fn put(&self, out: &mut Message) {
-        self[..].put(out);
-    }
-}
-impl Part for [u8] {
-    fn put(&self, out: &mut Message) {
-        out.bytes.extend_from_slice(self);
+/// Words of the program itself. Text from elsewhere does not live as long.
+impl Part for &'static str {
+    fn put(&self, out: &mut Message, form: Form) {
+        // The program wrote them.
+        raw(self).put(out, form);
     }
 }
 impl Part for io::Error {
-    fn put(&self, out: &mut Message) {
-        crate::reason(self).put(out);
+    fn put(&self, out: &mut Message, form: Form) {
+        crate::reason(self).put(out, form);
     }
 }
 
-macro_rules! bytes {
-    ($($type:ty),+) => {$(
+macro_rules! numbers {
+    ($($type:ty, $unsigned:ty);+) => {$(
         impl Part for $type {
-            fn put(&self, out: &mut Message) {
-                (**self).put(out);
-            }
-        }
-        impl From<$type> for Message {
-            fn from(text: $type) -> Self {
-                text.message()
+            fn put(&self, out: &mut Message, form: Form) {
+                let text = form.number(*self as i128, (*self as $unsigned).into());
+                // A number.
+                raw(text).put(out, form);
             }
         }
     )+};
 }
-bytes!(String, Vec<u8>, Cow<'_, str>, Cow<'_, [u8]>);
-
-impl Part for str {
-    fn put(&self, out: &mut Message) {
-        out.bytes.extend_from_slice(self.as_bytes());
+numbers!(u8, u8; u16, u16; u32, u32; u64, u64; i8, u8; i16, u16; i32, u32; i64, u64);
+impl Part for usize {
+    fn put(&self, out: &mut Message, form: Form) {
+        (*self as u64).put(out, form);
     }
 }
-impl From<&str> for Message {
-    fn from(text: &str) -> Self {
-        text.message()
+impl Part for isize {
+    fn put(&self, out: &mut Message, form: Form) {
+        (*self as i64).put(out, form);
+    }
+}
+impl Part for f64 {
+    fn put(&self, out: &mut Message, form: Form) {
+        // A number.
+        raw(form.fraction(*self)).put(out, form);
     }
 }
 
 macro_rules! shown {
     ($($type:ty),+) => {$(
         impl Part for $type {
-            fn put(&self, out: &mut Message) {
-                let _ = write!(out, "{self}");
+            fn put(&self, out: &mut Message, form: Form) {
+                // Numbers and their marks, or escaped.
+                raw(self.to_string()).put(out, form);
             }
         }
     )+};
 }
-shown!(char, u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize, f64, fmt::Arguments<'_>);
-shown!(bu_bytes::DisplayBytes<'_>, std::path::Display<'_>, std::slice::EscapeAscii<'_>);
-shown!(std::net::IpAddr, std::net::SocketAddr);
+shown!(std::net::IpAddr, std::net::SocketAddr, std::slice::EscapeAscii<'_>);
+
+/// Bytes as they are, as a part of a message. What can name a file, or comes from a server or a file, goes
+/// through `bu_quote::marked` or `bu_quote::diagnostic` instead, because a control character in it would reach the
+/// terminal. This is for the places where the original writes the bytes as they are, and the reason stands beside each.
+pub fn raw(bytes: impl AsRef<[u8]>) -> Message {
+    Message { bytes: bytes.as_ref().to_vec(), codes: Vec::new() }
+}
+
+impl From<&'static str> for Message {
+    fn from(text: &'static str) -> Self {
+        // Words of the program itself.
+        raw(text)
+    }
+}
+
+/// What a command can say as a whole. Text that it put together itself is fine here, for the many that speak
+/// English, and is no [`Part`] of a message.
+pub trait Say {
+    fn said(&self) -> Message;
+}
+impl<T: Say + ?Sized> Say for &T {
+    fn said(&self) -> Message {
+        (**self).said()
+    }
+}
+impl Say for Message {
+    fn said(&self) -> Message {
+        self.clone()
+    }
+}
+impl Say for io::Error {
+    fn said(&self) -> Message {
+        crate::reason(self)
+    }
+}
+macro_rules! say {
+    ($($type:ty),+) => {$(
+        impl Say for $type {
+            fn said(&self) -> Message {
+                // The English text of a whole message.
+                raw(self.to_string())
+            }
+        }
+    )+};
+}
+say!(str, String, Cow<'_, str>, fmt::Arguments<'_>, bu_bytes::DisplayBytes<'_>);
 
 /// A message as an error. `reason` gives it back.
 #[derive(Debug)]

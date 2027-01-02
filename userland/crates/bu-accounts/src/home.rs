@@ -3,7 +3,7 @@
 use crate::carry::Copied;
 use crate::store::{io, owner, sync_dir};
 use crate::way::{Home, reach_home};
-use crate::{Result, home_path, parse};
+use crate::{Result, home_path, parse, shown_path};
 use bu_messages::{text, tr, Message, Part};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
@@ -141,7 +141,7 @@ impl Made {
             }
             renamed => {
                 io(renamed).map_err(|why| {
-                    text!("cannot rename directory %s to %s: %s", from.display(), to.display(), why)
+                    text!("cannot rename directory %s to %s: %s", shown_path(&from), shown_path(&to), why)
                 })?;
                 self.moved = Some((from, to));
             }
@@ -202,7 +202,7 @@ pub fn rehome(root: &Path, home: &Path, old: Ids, new: Ids) -> Result<Vec<Messag
         return Ok(vec![]);
     };
     let path = found.path();
-    let named = |why: &dyn Part| text!("%s: %s", path.display(), why);
+    let named = |why: &dyn Part| text!("%s: %s", shown_path(&path), why);
     if !found.is_dir {
         return Err(named(&"not a directory, so nothing changes there"));
     }
@@ -222,7 +222,7 @@ pub fn rehome(root: &Path, home: &Path, old: Ids, new: Ids) -> Result<Vec<Messag
         std::io::Result::Ok(Level { dir, path, names })
     };
     let mut failed = Vec::new();
-    let mut note = |path: &Path, why| failed.push(text!("%s: %s", path.display(), why));
+    let mut note = |path: &Path, why| failed.push(text!("%s: %s", shown_path(path), why));
     let mut open = Vec::new();
     match top.try_clone().and_then(|dir| level(dir, path.clone())) {
         Ok(dir) => open.push(dir),
@@ -273,7 +273,7 @@ pub fn mailbox(root: &Path, user: &Path) -> Result<PathBuf> {
     let mut dir = root.to_path_buf();
     for (part, open) in [("var", 0o022), ("mail", 0o002)] {
         dir.push(part);
-        let m = io(fs::symlink_metadata(&dir)).map_err(|e| text!("%s: %s", dir.display(), e))?;
+        let m = io(fs::symlink_metadata(&dir)).map_err(|e| text!("%s: %s", shown_path(&dir), e))?;
         let sticky = part == "mail" && m.mode() & 0o1000 != 0;
         if !m.is_dir() || m.uid() != owner() || m.mode() & open != 0 && !sticky {
             return Err(tr!("unsafe mail directory"));

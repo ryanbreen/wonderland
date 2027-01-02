@@ -260,7 +260,7 @@ pub(super) fn begin_log(opt: &Options) {
 /// Say that the file of --rejected-log cannot be written. The files are worth more than it.
 fn unlogged(opt: &Options, error: &io::Error) {
     let name = opt.rejected_log.as_deref().unwrap_or_default();
-    let (name, why) = (Path::new(name).display(), bu_diag::reason(error));
+    let (name, why) = (seen(name.as_bytes()), bu_diag::reason(error));
     opt.note(text!("%s: %s\n", name, why));
 }
 /// Add a line for a link that is not followed.
@@ -307,6 +307,7 @@ impl Pattern {
     pub fn new(text: &[u8], perl: bool) -> std::result::Result<Self, String> {
         if perl {
             let regex = bu_pcre::Regex::new_bytes(text);
+            // Display: that library speaks English.
             return regex.map(Self::Perl).map_err(|e| e.to_string());
         }
         let options = bu_regex::Options {
@@ -314,6 +315,7 @@ impl Pattern {
             ..Default::default()
         };
         let regex = bu_regex::Regex::new_bytes(text, options);
+        // Display: as above.
         regex.map(Self::Posix).map_err(|e| e.to_string())
     }
     fn fits(&self, text: &[u8]) -> bool {

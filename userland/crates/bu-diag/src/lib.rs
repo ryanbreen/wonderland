@@ -1,7 +1,8 @@
 //! GNU command diagnostics. Commands choose their documented failure status.
 #![forbid(unsafe_code)]
-pub use bu_messages::{reason, Part};
-use bu_messages::{text, tr, Message};
+pub use bu_messages::{reason, Message, Part, Say};
+use bu_messages::{raw, text, tr};
+pub use bu_quote::Quoted;
 use std::{
     ffi::OsStr,
     fmt::Display,
@@ -32,16 +33,15 @@ pub fn file_error(error: &io::Error) -> String {
     reason(error).text().map_or_else(|| bu_sys::errno::reason(error), str::to_owned)
 }
 
-fn operand_message(name: &OsStr, reason: impl Part) -> Message {
-    text!("%s: %s", bu_quote::diagnostic(name), reason)
+fn operand_message(name: &OsStr, reason: impl Say) -> Message {
+    text!("%s: %s", bu_quote::diagnostic(name), reason.said())
 }
 
-pub fn input_name(file: &OsStr) -> String {
-    if file.as_bytes().contains(&b':') {
-        return bu_quote::diagnostic(file);
+pub fn input_name(file: &OsStr) -> Quoted {
+    match file.as_bytes().contains(&b':') {
+        true => bu_quote::diagnostic(file),
+        false => bu_quote::plain(file),
     }
-    String::from_utf8(bu_quote::Style::ShellEscape.quote_bytes(file.as_bytes()))
-        .expect("shell-escape encodes every malformed byte")
 }
 
 /// A stream whose errors begin with a label, so that the text that reaches
@@ -81,12 +81,13 @@ impl<W: Write> Write for Labeled<W> {
 }
 /// `LABEL: reason`, as an error of the same kind.
 pub fn labeled(label: impl Display, error: io::Error) -> io::Error {
-    io::Error::new(error.kind(), text!("%s: %s", format_args!("{label}"), error))
+    // The caller quotes the name in it, or says what it is in English.
+    io::Error::new(error.kind(), text!("%s: %s", raw(label.to_string()), error))
 }
 /// Open an operand, or standard input for a dash. The name begins every
 /// error, from the open and from each read.
 pub fn input(name: &OsStr) -> io::Result<Labeled<Box<dyn io::BufRead>>> {
-    let label = input_name(name);
+    let label = input_name(name).into();
     match bu_io::input(name) {
         Ok(input) => Ok(Labeled(input, label)),
         Err(e) => Err(labeled(label, e)),
@@ -163,7 +164,7 @@ impl<W: Write> Output<W> {
         let _ = self.flush();
         match self.failed {
             Some(e) if status == 0 => {
-                text!("%s: %s\n", name, write_failure(&e)).tell();
+                text!("%s: %s\n", program(name), write_failure(&e)).tell();
                 failure.into()
             }
             _ => status.into(),
@@ -205,16 +206,22 @@ pub fn print_version(name: &str, version: &str) -> io::Result<()> {
     stdout(|out| writeln!(out, "{}", version_text(name, version)))
 }
 
+/// The name of the program that speaks, which begins its messages.
+pub fn program(name: &str) -> Message {
+    // It is the program's own, and no operand.
+    raw(name)
+}
+
 /// The line after a message about wrong use.
 pub fn try_help(name: &str) -> Message {
-    tr!("Try '%s --help' for more information.", name)
+    tr!("Try '%s --help' for more information.", program(name))
 }
 
 pub struct Diagnostics<'a>(pub &'a str);
 impl Diagnostics<'_> {
-    pub fn error(&self, reason: impl Part, status: u8) -> ExitCode {
+    pub fn error(&self, reason: impl Say, status: u8) -> ExitCode {
         if let Ok(mut err) = bu_io::stderr() {
-            let message = bu_quote::message_marks(&text!("%s: %s\n", self.0, reason));
+            let message = bu_quote::message_marks(&text!("%s: %s\n", program(self.0), reason.said()));
             let _ = err.write_all(&message);
         }
         status.into()
@@ -233,13 +240,15 @@ impl Diagnostics<'_> {
             })
             .ok()
     }
-    pub fn operand(&self, operand: impl AsRef<OsStr>, reason: impl Part) -> ExitCode {
+    pub fn operand(&self, operand: impl AsRef<OsStr>, reason: impl Say) -> ExitCode {
         self.error(operand_message(operand.as_ref(), reason), FAILURE)
     }
     /// `cmd: NAME: reason` with the name's bytes as given, unquoted, as the
     /// util-linux and e2fsprogs tools print device and file names.
-    pub fn plain_operand(&self, operand: impl AsRef<OsStr>, reason: impl Part) -> ExitCode {
-        text!("%s: %s: %s\n", self.0, operand.as_ref().as_bytes(), reason).tell();
+    pub fn plain_operand(&self, operand: impl AsRef<OsStr>, reason: impl Say) -> ExitCode {
+        // As the originals of its callers write a name.
+        let operand = raw(operand.as_ref().as_bytes());
+        text!("%s: %s: %s\n", program(self.0), operand, reason.said()).tell();
         FAILURE.into()
     }
     /// Treat a failed operand as EOF so buffered output can still be flushed.
@@ -287,11 +296,12 @@ impl Diagnostics<'_> {
     }
 
     pub fn usage_os(&self, reason: &OsStr, status: u8) -> ExitCode {
-        text!("%s: %s\n%s\n", self.0, reason.as_bytes(), try_help(self.0)).tell();
+        // A whole message, which its program put together.
+        text!("%s: %s\n%s\n", program(self.0), raw(reason.as_bytes()), try_help(self.0)).tell();
         status.into()
     }
-    pub fn usage(&self, reason: impl Part, status: u8) -> ExitCode {
-        self.error(text!("%s\n%s", reason, try_help(self.0)), status)
+    pub fn usage(&self, reason: impl Say, status: u8) -> ExitCode {
+        self.error(text!("%s\n%s", reason.said(), try_help(self.0)), status)
     }
     /// SIGPIPE normally ends the process. If the caller ignores it, a reader that
     /// has gone is an error like any other. After `quiet_sigpipe`, the writers of
@@ -312,7 +322,7 @@ impl Diagnostics<'_> {
     }
     pub fn report_version(&self, version: &str, status: u8) -> ExitCode {
         let mut out = Reports::default();
-        out.line(format_args!("{}", version_text(self.0, version)));
+        out.line(version_text(self.0, version));
         out.finish(self, status.into())
     }
     pub fn help(&self, text: &str, status: u8) -> ExitCode {
@@ -339,9 +349,9 @@ fn operand_diagnostic_quotes_bad_bytes() {
 #[derive(Default)]
 pub struct Reports(Option<io::Error>);
 impl Reports {
-    pub fn line(&mut self, message: impl Part) {
+    pub fn line(&mut self, message: impl Say) {
         if self.0.is_none() {
-            self.0 = stdout(|out| out.write_all(&text!("%s\n", message))).err();
+            self.0 = stdout(|out| out.write_all(&text!("%s\n", message.said()))).err();
         }
     }
     pub fn bytes(&mut self, pieces: &[&[u8]]) {

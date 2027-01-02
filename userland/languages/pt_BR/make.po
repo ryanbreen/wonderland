@@ -628,6 +628,9 @@ msgstr "Regra “%s” rejeitada pelo pré-requisito implícito impossível “%
 msgid "Trying implicit prerequisite '%s'."
 msgstr "Tentando o pré-requisito implícito “%s”."
 
+msgid "Trying rule prerequisite '%s'."
+msgstr "Tentando o pré-requisito “%s” da regra."
+
 msgid "'%s' ought to exist."
 msgstr "“%s” deveria existir."
 

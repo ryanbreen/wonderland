@@ -341,8 +341,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     io::ErrorKind::AlreadyExists
                     | io::ErrorKind::QuotaExceeded
                     | io::ErrorKind::ReadOnlyFilesystem
-                    | io::ErrorKind::StorageFull => q(&dst),
-                    _ if symbolic => q(&dst),
+                    | io::ErrorKind::StorageFull => q(&dst).into(),
+                    _ if symbolic => q(&dst).into(),
                     _ => format!("{} => {}", q(&dst), q(src)),
                 };
                 let reason = bu_diag::file_error(&e);
@@ -365,6 +365,6 @@ use std::{
     },
     path::{Path, PathBuf},
 };
-fn q(p: &Path) -> String {
+fn q(p: &Path) -> bu_quote::Quoted {
     bu_quote::diagnostic(p)
 }

@@ -1,6 +1,7 @@
 //! Runs recipes: their lines one after the other, with a shell where they need one, and several
 //! recipes at once if there are free jobs.
-use bu_messages::{text, tr, Message};
+use bu_messages::{raw, text, tr, Message};
+use crate::text::seen;
 use crate::{
     files::{FileId, Recipe, Stamp, State, Status},
     functions::reason_of,
@@ -185,8 +186,9 @@ fn place_text(place: &Place) -> Vec<u8> {
 }
 
 /// Each target has a number of its own, which stands where the original has an address.
-fn child_text(file: FileId) -> String {
-    format!("0x{file:012x}")
+fn child_text(file: FileId) -> Message {
+    // Digits.
+    raw(format!("0x{file:012x}"))
 }
 
 /// Whether the shell is one of those whose prefixes in `.ONESHELL` recipes make takes away.
@@ -371,7 +373,7 @@ impl Make {
             }
         }
         let place = recipe.place(recipe.first_line());
-        let line = tr!("%s: update target '%s' due to: %s", place_text(&place), &file.name, &why);
+        let line = tr!("%s: update target '%s' due to: %s", seen(place_text(&place)), seen(&file.name), seen(&why));
         self.out.write(&(line + "\n"));
     }
 
@@ -457,8 +459,8 @@ impl Make {
         let done = if let Some((library, member)) = crate::archive::parts(&name) {
             crate::archive::touch(library, member)
         } else {
-            let about = |error: io::Error| text!("touch: %s: %s", &name, reason_of(&error));
-            let unopened = |error: io::Error| text!("touch: %s", tr!("open: %s: %s", &name, reason_of(&error)));
+            let about = |error: io::Error| text!("touch: %s: %s", seen(&name), reason_of(&error));
+            let unopened = |error: io::Error| text!("touch: %s", tr!("open: %s: %s", seen(&name), reason_of(&error)));
             let opened = fs::OpenOptions::new().write(true).create(true).truncate(false).open(path(&name));
             opened.map_err(unopened).and_then(|file| {
                 let now = std::time::SystemTime::now();
@@ -588,12 +590,12 @@ impl Make {
         if !self.options.debug.jobs {
             return;
         }
-        let (child, process) = (child_text(job.file), job.pid.to_string());
+        let (child, process) = (child_text(job.file), job.pid);
         let name = &self.files[job.file].name;
         if first {
-            self.debug(0, 'j', || tr!("Putting child %p (%s) PID %s%s on the chain.", child, name, process, b""));
+            self.debug(0, 'j', || tr!("Putting child %p (%s) PID %s%s on the chain.", child, seen(name), process, ""));
         }
-        self.debug(0, 'j', || tr!("Live child %p (%s) PID %s %s", child, name, process, b""));
+        self.debug(0, 'j', || tr!("Live child %p (%s) PID %s %s", child, seen(name), process, ""));
     }
 
     /// Do something whose messages belong to the output of a job.
@@ -733,11 +735,11 @@ impl Make {
         let command = &job.commands[job.next - 1];
         let (line, ignore) = (command.line, command.ignore);
         let place = job.recipe.place(line);
-        let start: &[u8] = if ignore { b"" } else { b"*** " };
-        let (at, name) = (place_text(&place), &self.files[job.file].name[..]);
+        let start = if ignore { "" } else { "*** " };
+        let (at, name) = (seen(place_text(&place)), seen(&self.files[job.file].name));
         let ignored = if ignore { tr!(" (ignored)") } else { Message::default() };
         let shuffle = self.options.shuffle.map(|shuffle| [b" shuffle=", &crate::options::shuffle_text(shuffle)[..]].concat());
-        let shuffle = shuffle.unwrap_or_default();
+        let shuffle = seen(shuffle.unwrap_or_default());
         let text = match status.signal() {
             Some(signal) => {
                 let signal = bu_sys::signal::describe(signal);
@@ -746,7 +748,7 @@ impl Make {
                 text!("%s[%s: %s] %s%s", start, at, name, why, shuffle)
             }
             None => {
-                let code = status.code().unwrap_or(1).to_string();
+                let code = status.code().unwrap_or(1);
                 tr!("%s[%s: %s] Error %d%s%s", start, at, name, code, ignored, shuffle)
             }
         };
@@ -779,8 +781,8 @@ impl Make {
             let name = file.kept_name();
             let say = || {
                 self.say(&match other == id {
-                    true => tr!("*** Deleting file '%s'", name),
-                    false => tr!("*** [%s] Deleting file '%s'", target, name),
+                    true => tr!("*** Deleting file '%s'", seen(name)),
+                    false => tr!("*** [%s] Deleting file '%s'", seen(target), seen(name)),
                 });
             };
             let before = match file.stamp {
@@ -807,7 +809,7 @@ impl Make {
     fn finish(&mut self, mut job: Job, status: Status) {
         self.leave(&mut job);
         if job.pid != 0 {
-            self.debug(0, 'j', || tr!("Removing child %p PID %s%s from chain.", child_text(job.file), job.pid.to_string(), b""));
+            self.debug(0, 'j', || tr!("Removing child %p PID %s%s from chain.", child_text(job.file), job.pid, ""));
         }
         self.files[job.file].flags.pretended = job.pretends;
         if status == Status::Good {
@@ -841,10 +843,10 @@ impl Make {
         let Some(at) = self.work.jobs.iter().position(|job| job.pid == pid) else { return Ok(()) };
         let mut job = self.work.jobs.remove(at);
         self.debug(0, 'j', || {
-            let (child, process) = (child_text(job.file), pid.to_string());
+            let child = child_text(job.file);
             match status.success() {
-                true => tr!("Reaping winning child %p PID %s %s", child, process, b""),
-                false => tr!("Reaping losing child %p PID %s %s", child, process, b""),
+                true => tr!("Reaping winning child %p PID %s %s", child, pid, ""),
+                false => tr!("Reaping losing child %p PID %s %s", child, pid, ""),
             }
         });
         // A make below says with this status that something is to be done.

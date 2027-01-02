@@ -511,9 +511,7 @@ impl Listing<'_> {
                 if let Ok(id) = id {
                     if !active.insert(id) {
                         self.status = 2;
-                        let name = bu_quote::Style::ShellEscape;
-                        let name = name.quote_heading(dir.as_os_str().as_bytes());
-                        let name = String::from_utf8_lossy(&name);
+                        let name = bu_quote::plain_heading(&dir);
                         let text = tr!("%s: not listing already-listed directory", name);
                         self.errors.push(text);
                         self.report(out)?;

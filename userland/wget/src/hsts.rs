@@ -99,7 +99,7 @@ impl Options {
                 Some(text) => known.hosts = read(&text),
                 None => {
                     known.off = true;
-                    let name = name.display();
+                    let name = seen(name.as_os_str().as_bytes());
                     self.note(tr!("Will not apply HSTS. The HSTS database must be a regular and \
                          non-world-writable file.\n\
                          ERROR: could not open HSTS store at '%s'. HSTS will be disabled.\n", name));

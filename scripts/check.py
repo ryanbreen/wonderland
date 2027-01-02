@@ -34,7 +34,8 @@ The policy checks:
 - command pages: scripts/command-pages.py makes docs/commands from the manual pages as it is now;
 - help text: scripts/help-text.py makes what :help shows in vi from the manual pages as they are;
 - translations: no translation of a message has other parts than the message. It names the messages
-  that a language lacks, which is no failure (scripts/translations.py);
+  that a language lacks, which is no failure. No command with translations writes an error as text, which
+  can have a message inside (scripts/translations.py);
 - container: the Debian image in container/ has a place for every command
   (scripts/container.py says how to give it one);
 - stripped: each program with release settings of its own in userland/Cargo.toml asks for

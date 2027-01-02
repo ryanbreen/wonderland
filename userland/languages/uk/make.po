@@ -628,6 +628,9 @@ msgstr "Правило «%s» відкинуто через неможливу �
 msgid "Trying implicit prerequisite '%s'."
 msgstr "Спроба неявної залежності «%s»."
 
+msgid "Trying rule prerequisite '%s'."
+msgstr "Спроба залежності «%s» правила."
+
 msgid "'%s' ought to exist."
 msgstr "«%s» має існувати."
 

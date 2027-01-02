@@ -31,7 +31,8 @@ mod target;
 mod tests;
 mod warc;
 mod web;
-use bu_messages::{text, tr, trn, words, Message, Part};
+use bu_messages::{raw, text, tr, trn, words, Message, Part, Say};
+use log::seen;
 use bu_sys::Entry;
 use bu_time::{Timestamp, Zone};
 use options::Options;
@@ -605,7 +606,7 @@ impl<'a> Job<'a> {
                     url.then(|| web::address(link, opt).ok())?
                 }
                 None => {
-                    let link = log::plain(link);
+                    let link = seen(log::plain(link));
                     opt.note(tr!("%s: Cannot resolve incomplete link %s.\n", place, link));
                     None
                 }
@@ -702,7 +703,7 @@ impl<'a> Job<'a> {
             match file.transpose() {
                 Ok(file) => self.output = file,
                 Err(e) => {
-                    let name = name.to_string_lossy();
+                    let name = seen(name.as_bytes());
                     // The original says so with -q too.
                     opt.always(text!("%s: %s\n", name, bu_diag::reason(&e)));
                     self.status = 1;
@@ -771,7 +772,7 @@ impl<'a> Job<'a> {
             drop(self.output.take());
             let count = std::mem::take(&mut self.saved).convert(opt)?;
             let time = progress::lasted(start.elapsed());
-            let time = time.trim_end_matches('s');
+            let time = seen(time.trim_end_matches('s'));
             opt.say(tr!("Converted links in %d files in %s seconds.\n", count, time));
         }
         Ok(())
@@ -785,17 +786,20 @@ impl<'a> Job<'a> {
                 let list = self.broken.iter().map(|(url, ())| log::plain(url));
                 let list = list.collect::<Vec<_>>().join("\n");
                 let head = trn!(count, "Found %d broken link.\n\n", "Found %d broken links.\n\n", count);
-                opt.note(head + list + "\n\n");
+                opt.note(head + seen(list) + "\n\n");
             }
         }
     }
     /// The closing lines of a run with more than one file.
     fn total(&self, all: Duration) {
         let opt = self.opt;
+        let (time, all, size) = (seen(clock()), seen(progress::lasted(all)), seen(human(self.received)));
+        let speed = seen(progress::speed(self.received, self.spent, opt.progress.bits));
+        let spent = seen(progress::lasted(self.spent));
         opt.note(tr!("FINISHED --%s--\nTotal wall clock time: %s\n\
-             Downloaded: %d files, %s in %s (%s)\n", clock(), progress::lasted(all), self.files, human(self.received), progress::lasted(self.spent), progress::speed(self.received, self.spent, opt.progress.bits)));
+             Downloaded: %d files, %s in %s (%s)\n", time, all, self.files, size, spent, speed));
         if self.over() {
-            opt.note(tr!("Download quota of %s EXCEEDED!\n", human(opt.quota)));
+            opt.note(tr!("Download quota of %s EXCEEDED!\n", seen(human(opt.quota))));
         }
     }
 }
@@ -898,6 +902,7 @@ fn leave(opt: &Options) -> Result<bool> {
 
 /// Why a transfer failed. A refused login comes from a crate that says so in English.
 fn why(error: &io::Error) -> Message {
+    // Display: that crate has English words, which are looked up here.
     let refused = auth::is_denied(error).then(|| bu_messages::known(&error.to_string()));
     refused.flatten().unwrap_or_else(|| bu_diag::reason(error))
 }

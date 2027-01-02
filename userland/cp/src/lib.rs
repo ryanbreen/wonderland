@@ -5,7 +5,8 @@ use bu_copy::{
     Xattr,
 };
 use bu_diag::Diagnostics;
-use bu_messages::{text, tr, words, Message};
+use bu_diag::program;
+use bu_messages::{raw, text, tr, words, Message};
 use bu_opt::{Arg, Spec};
 use bu_sys::signal;
 use std::io::BufRead;
@@ -87,7 +88,12 @@ const INSTALL: [Spec; 11] = [
     Spec::new("preserve-timestamps", Some('p'), Arg::Flag),
     Spec::new("preserve-context", None, Arg::Flag),
 ];
-fn quote(p: &Path) -> String {
+/// Why the accounts could not be asked, as chown says it, with a colon before it.
+fn unasked(why: String) -> Message {
+    // English words of ours.
+    raw(why)
+}
+fn quote(p: &Path) -> bu_quote::Quoted {
     bu_quote::diagnostic(p)
 }
 thread_local! {
@@ -228,12 +234,12 @@ impl Install {
         }
         if let Some(owner) = asked.owner {
             let message = || tr!("invalid user %s", bu_quote::diagnostic(owner));
-            let invalid = |why| d.error(message() + why, 1);
+            let invalid = |why| d.error(message() + unasked(why), 1);
             self.owner = Some(chown::user(owner).map_err(invalid)?.0);
         }
         if let Some(group) = asked.group {
             let message = || tr!("invalid group %s", bu_quote::diagnostic(group));
-            let invalid = |why| d.error(message() + why, 1);
+            let invalid = |why| d.error(message() + unasked(why), 1);
             self.group = Some(chown::group(group).map_err(invalid)?);
         }
         opts.operation = Operation::Install {
@@ -892,11 +898,12 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         let result = engine.run(src, &dst, |there| {
             let mode = there.status.permissions().mode() & 0o7777;
             let bits = bu_sys::mode_string(mode);
-            let (to, bits, octal) = (quote(there.name), &bits[1..], format!("{mode:04o}"));
+            // The nine letters of a mode.
+            let (to, bits) = (quote(there.name), raw(&bits[1..]));
             let question = match there.protected {
-                true if replaces => tr!("%s: replace %s, overriding mode %04lo (%s)? ", name, to, octal, bits),
-                true => tr!("%s: unwritable %s (mode %04lo, %s); try anyway? ", name, to, octal, bits),
-                false => tr!("%s: overwrite %s? ", name, to),
+                true if replaces => tr!("%s: replace %s, overriding mode %04lo (%s)? ", program(name), to, mode, bits),
+                true => tr!("%s: unwritable %s (mode %04lo, %s); try anyway? ", program(name), to, mode, bits),
+                false => tr!("%s: overwrite %s? ", program(name), to),
             };
             question.tell();
             let mut answer = Vec::new();

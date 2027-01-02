@@ -42,8 +42,8 @@
 //! that is cut short. A directory that is not empty and has no state file, or
 //! that lacks any other file that its state implies, is a refusal.
 use crate::store::{flush, keep_old};
-use crate::{master, replace_set, Result};
-use bu_messages::{text, tr, Message};
+use crate::{master, shown_path, replace_set, Result};
+use bu_messages::{raw, text, tr, Message};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -337,7 +337,7 @@ fn supplant(dir: &Path, path: &Path) -> Result<()> {
         swapped => swapped,
     };
     let taken = taken
-        .map_err(|e| tr!("cannot replace lock %s: %s", path.display(), failure(e)))
+        .map_err(|e| tr!("cannot replace lock %s: %s", shown_path(path), failure(e)))
         .and_then(|()| held(&old, path));
     if taken.is_err() {
         let marker = fs::symlink_metadata(marker).map_err(failure)?;
@@ -354,7 +354,7 @@ fn supplant(dir: &Path, path: &Path) -> Result<()> {
 fn supplant_stepwise(dir: &Path, path: &Path) -> Result<()> {
     let old = away(dir, path);
     let marker = dir.join(PID);
-    let failed = |e| tr!("cannot replace lock %s: %s", path.display(), failure(e));
+    let failed = |e| tr!("cannot replace lock %s: %s", shown_path(path), failure(e));
     fs::rename(path, &old).map_err(failed)?;
     let free = held(&old, path);
     let put = if free.is_ok() { &marker } else { &old };
@@ -407,7 +407,7 @@ fn give_back(dir: &Path, path: &Path, marker: &fs::Metadata, hook: Hook) -> Resu
 /// Fails unless the lock is that of a process that is gone. A file that names
 /// no process may be anyone's, so it stays. Messages have the name `shown`.
 fn held(path: &Path, shown: &Path) -> Result<()> {
-    let shown = shown.display();
+    let shown = shown_path(shown);
     if !fs::symlink_metadata(path).map_err(failure)?.is_file() {
         return Err(tr!("lock %s is not a file", shown));
     }
@@ -550,7 +550,7 @@ pub fn keep_originals(root: &Path) -> Vec<Message> {
     let replaced = databases(root).iter().filter(|(name, _)| replacement(&dir, name).exists());
     let kept = replaced.map(|(name, mode)| {
         keep_old(&root.join("etc"), name, *mode, &original(&dir, name))
-            .map_err(|why| tr!("the old %s is not kept as %s: %s", name, format_args!("{name}-"), why))
+            .map_err(|why| tr!("the old %s is not kept as %s: %s", name, Message::from(*name) + "-", why))
     });
     kept.filter_map(|kept| kept.err()).collect()
 }
@@ -901,14 +901,11 @@ pub fn unfinished(root: &Path) -> bool {
 pub fn reclaim(root: &Path, hook: Hook) -> Result<()> {
     let etc = root.join("etc");
     let context = |dir: &Path, e| {
-        let dir = dir.as_os_str();
-        match dir.to_str() {
-            Some(dir) => tr!("%s; the account journal is in %s", e, dir),
-            None => {
-                let dir = dir.as_encoded_bytes().escape_ascii();
-                tr!("%s; the account journal is in %s", e, dir)
-            }
-        }
+        let shown = match dir.to_str() {
+            Some(_) => shown_path(dir),
+            None => Message::default() + dir.as_os_str().as_encoded_bytes().escape_ascii(),
+        };
+        tr!("%s; the account journal is in %s", e, shown)
     };
     let names = list(&etc, hook).map_err(|e| context(&etc.join(format!("{PRIVATE}*")), e))?;
     for name in names {
@@ -958,7 +955,8 @@ pub fn read(root: &Path, name: &str, mode: u32) -> Result<Option<Vec<u8>>> {
         && m.nlink() == 1
         && m.mode() & 0o7777 == mode;
     if !exact && !crate::store::readable_secret(name, mode, &m, uid) {
-        return Err(tr!("unsafe %s ownership, type, link count, or mode", name));
+        // The program names the database, or its own copy of one.
+        return Err(tr!("unsafe %s ownership, type, link count, or mode", raw(name)));
     }
     let mut file = File::open(path).map_err(failure)?;
     let opened = file.metadata().map_err(failure)?;
@@ -986,7 +984,7 @@ mod tests {
             fs::write(&path, "1").unwrap();
             let theirs = fs::metadata(&path).unwrap().ino();
             let why = replace(&dir, &path).unwrap_err();
-            assert_eq!(why, text!("lock %s already used by PID 1", path.display()));
+            assert_eq!(why, text!("lock %s already used by PID 1", shown_path(&path)));
             assert_eq!(fs::metadata(&path).unwrap().ino(), theirs);
             assert!(!displaced(&dir, &path).exists());
             fs::write(&path, "2147483646").unwrap();

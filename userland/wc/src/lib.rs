@@ -225,7 +225,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
             if let Some(e) = error {
                 let label = if implicit {
-                    "'standard input'".to_owned()
+                    "'standard input'".into()
                 } else {
                     bu_diag::input_name(name)
                 };

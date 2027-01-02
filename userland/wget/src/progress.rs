@@ -220,7 +220,7 @@ impl<'a> Meter<'a> {
                 if skipped > 0 {
                     text = text!("\n        %s", tr!("[ skipping %sK ]", skipped));
                 }
-                text += format_args!("\n{skipped:6}K");
+                text += text!("\n%6dK", skipped);
                 for dot in 0..dots.dots {
                     text += if dot % group == 0 { " ," } else { "," };
                 }
@@ -374,18 +374,19 @@ impl<'a> Meter<'a> {
             None => format!("--.-K{mark}"),
         };
         let time = match (done, self.whole) {
-            (Some(time), _) => within + spent(time, " "),
+            (Some(time), _) => within + seen(spent(time, " ")),
             (None, Some(whole)) if now >= Duration::from_secs(3) && self.got > 0 => {
                 let rest = whole.saturating_sub(there) as f64;
                 let left = rest * now.as_secs_f64() / self.got as f64;
-                tr!("    eta %s", long(left, " "))
+                tr!("    eta %s", seen(long(left, " ")))
             }
             _ => Message::default(),
         };
         let blank = " ".repeat((15 + more).saturating_sub(time.columns()));
         bar.ticks += 1;
         let size = short(there);
-        self.show(Message::default() + format_args!("\r{name} {percent}[{line}]{size:>8}  {rate}") + time + blank);
+        let line = format!("\r{name} {percent}[{line}]{size:>8}  {rate}");
+        self.show(seen(line) + time + seen(blank));
     }
 }
 impl Bar {

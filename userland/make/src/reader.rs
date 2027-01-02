@@ -1,5 +1,6 @@
 //! Reads makefiles: conditionals, variables, directives, and rules.
 use bu_messages::{text, tr, Message};
+use crate::text::seen;
 use crate::{
     files::{Added, Dep, FileId, Line, Recipe, Rule, RuleDep},
     text::{
@@ -242,7 +243,7 @@ impl Make {
         match word {
             b"endif" => {
                 if extra(rest) {
-                    self.say_here(&tr!("extraneous text after '%s' directive", b"endif"));
+                    self.say_here(&tr!("extraneous text after '%s' directive", "endif"));
                 }
                 if conditions.pop().is_none() {
                     return Err(self.fail(tr!("extraneous '%s'", "endif")));
@@ -272,7 +273,7 @@ impl Make {
                     condition.active = !condition.done;
                     condition.done = true;
                     if extra(rest) {
-                        self.say_here(&tr!("extraneous text after '%s' directive", b"else"));
+                        self.say_here(&tr!("extraneous text after '%s' directive", "else"));
                     }
                 }
             }
@@ -335,7 +336,7 @@ impl Make {
         let first = self.expand(first)?;
         let second = self.expand(second)?;
         if !trim(tail).is_empty() {
-            self.say_here(&tr!("extraneous text after '%s' directive", word));
+            self.say_here(&tr!("extraneous text after '%s' directive", seen(word)));
         }
         Ok((first == second) == (word == b"ifeq"))
     }
@@ -454,7 +455,7 @@ impl Make {
             return Err(self.fail(tr!("empty variable name")));
         }
         if !trim(extra).is_empty() {
-            self.say_here(&tr!("extraneous text after '%s' directive", b"define"));
+            self.say_here(&tr!("extraneous text after '%s' directive", "define"));
         }
         let started = self.place.clone();
         let mut value: Vec<u8> = Vec::new();
@@ -475,7 +476,7 @@ impl Make {
                     if depth == 0 {
                         if !trim(&without_comment(&inner[5..])).is_empty() {
                             self.place = started.as_ref().map(|place| Place { file: place.file.clone(), line: number });
-                            self.say_here(&tr!("extraneous text after '%s' directive", b"endef"));
+                            self.say_here(&tr!("extraneous text after '%s' directive", "endef"));
                         }
                         break number;
                     }
@@ -526,7 +527,7 @@ impl Make {
         let name = without_dot(name);
         self.debug(0, 'v', || {
             let optional = if optional { tr!(" (don't care)") } else { Message::default() };
-            tr!("Reading makefile '%s'", name) + tr!(" (search path)") + optional + tr!(" (no ~ expansion)") + "..."
+            tr!("Reading makefile '%s'", seen(name)) + tr!(" (search path)") + optional + tr!(" (no ~ expansion)") + "..."
         });
         // A makefile that includes itself ends here and not on the stack.
         let turn = self.makefiles.len();
@@ -557,7 +558,7 @@ impl Make {
             Err(error) => {
                 let reason = crate::functions::reason_of(&error);
                 (self.place, self.value_place) = (None, None);
-                return Err(self.fail(text!("%s: %s", &read, reason)));
+                return Err(self.fail(text!("%s: %s", seen(&read), reason)));
             }
         };
         let file = self.file(without_dot(&read));
@@ -777,7 +778,7 @@ impl Make {
                 Some(stem) => stem.into(),
                 None => {
                     // It gets the recipe all the same, but no prerequisites.
-                    self.say_here(&tr!("target '%s' doesn't match the target pattern", &name[..]));
+                    self.say_here(&tr!("target '%s' doesn't match the target pattern", seen(&name)));
                     fits = false;
                     name.as_slice().into()
                 }
@@ -799,7 +800,7 @@ impl Make {
             let target = &self.files[file];
             let double = open.kind == Kind::Double;
             if target.flags.target && (if double { target.double.is_empty() } else { !target.double.is_empty() }) {
-                return Err(self.fail(tr!("target file '%s' has both : and :: entries", &name[..])));
+                return Err(self.fail(tr!("target file '%s' has both : and :: entries", seen(&name))));
             }
             self.files[file].flags.target = true;
             let file = if double { self.file_of_double(file) } else { file };
@@ -825,7 +826,7 @@ impl Make {
         if open.grouped {
             for &file in group.iter().rev() {
                 if std::mem::replace(&mut self.files[file].flags.grouped, true) {
-                    let text = tr!("warning: overriding group membership for target '%s'", &self.files[file].name[..]);
+                    let text = tr!("warning: overriding group membership for target '%s'", seen(&self.files[file].name));
                     let place = recipe.as_ref().map(|recipe| recipe.place(recipe.first_line()));
                     self.say_at(place.as_ref(), &text);
                     // The group that it leaves still needs what it needs, but does not make it.
@@ -839,14 +840,14 @@ impl Make {
 
     fn warn_twice(&mut self, name: &[u8], old: &Rc<Recipe>, new: &Rc<Recipe>) {
         if Rc::ptr_eq(old, new) {
-            self.say_here(&tr!("target '%s' given more than once in the same rule", name));
+            self.say_here(&tr!("target '%s' given more than once in the same rule", seen(name)));
             return;
         }
         let here = self.place.take();
         self.place = Some(new.place(new.first_line()));
-        self.say_here(&tr!("warning: overriding recipe for target '%s'", name));
+        self.say_here(&tr!("warning: overriding recipe for target '%s'", seen(name)));
         self.place = Some(old.place(old.first_line()));
-        self.say_here(&tr!("warning: ignoring old recipe for target '%s'", name));
+        self.say_here(&tr!("warning: ignoring old recipe for target '%s'", seen(name)));
         self.place = here;
     }
 

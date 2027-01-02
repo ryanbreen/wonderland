@@ -686,7 +686,8 @@ impl Call<'_> {
             return Ok(());
         };
         if !missed.elsewhere {
-            return Err(format!("auth log: {missed}").into());
+            let start = bu_diag::Message::from("auth log: ");
+            return Err(start + missed.why);
         }
         if !self.elsewhere.replace(true) {
             say(&[b"unable to write log file ", &missed.why]);

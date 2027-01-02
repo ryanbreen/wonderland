@@ -1,6 +1,6 @@
 use crate::options::{Binary, Name, Options};
 use bu_bytes::Charset;
-use bu_messages::tr;
+use bu_messages::{raw, tr};
 use std::{
     collections::HashMap,
     io::{self, Write},
@@ -35,7 +35,8 @@ impl Palette {
                 .map(|s| format!("mt={s}"));
             if let Some(mt) = &old {
                 if colors.is_empty() {
-                    let colors = &mt[3..];
+                    // Digits and semicolons.
+                    let colors = raw(&mt[3..]);
                     let old = tr!("warning: GREP_COLOR='%s' is deprecated; use GREP_COLORS='mt=%s'", colors, colors);
                     bu_messages::text!("grep: %s", old).tell_line();
                 }

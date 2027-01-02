@@ -50,7 +50,7 @@ const OPTIONS: &[Spec] = &[
 ];
 
 /// The format that an option stands for. The error is the whole message.
-fn preset(name: &str, unit: Option<&OsStr>) -> Result<&'static str, String> {
+fn preset(name: &'static str, unit: Option<&OsStr>) -> Result<&'static str, String> {
     let iso = name == "iso-8601";
     let choices: bu_choice::Choices = match name {
         "iso-8601" => &[&["hours"], &["minutes"], &["date"], &["seconds"], &["ns"]],
@@ -59,7 +59,7 @@ fn preset(name: &str, unit: Option<&OsStr>) -> Result<&'static str, String> {
     };
     let unit = unit.unwrap_or(OsStr::new("date"));
     Ok(
-        match bu_choice::choose(&format!("--{name}"), unit, choices).map_err(|why| why.lossy())? {
+        match bu_choice::choose(bu_diag::Message::from("--") + name, unit, choices).map_err(|why| why.lossy())? {
             "date" => "%Y-%m-%d",
             "hours" => "%Y-%m-%dT%H%:z",
             "minutes" => "%Y-%m-%dT%H:%M%:z",

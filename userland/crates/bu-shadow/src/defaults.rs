@@ -29,7 +29,7 @@ pub fn changes(a: &Args) -> Result<bool> {
         let change = SETTINGS.iter().any(|(_, key, _)| *key == Some(option.name));
         any |= change;
         if !change && !matches!(option.name, "defaults" | "root" | "prefix") {
-            let text = named!("%s: options %s and %s conflict", "-D", format_args!("--{}", option.name));
+            let text = named!("%s: options %s and %s conflict", "-D", Message::from("--") + option.name);
             return Err(Kind::Combination.with(text));
         }
     }

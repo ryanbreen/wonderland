@@ -34,8 +34,10 @@ impl std::fmt::Display for Name {
 }
 
 impl Part for Name {
-    fn put(&self, out: &mut Message) {
-        format_args!("{self}").put(out);
+    fn put(&self, out: &mut Message, form: bu_messages::Form) {
+        // What is no letter is in octal already, and `Options::always` does the same with what a
+        // terminal obeys.
+        raw(self.to_string()).put(out, form);
     }
 }
 
@@ -773,7 +775,7 @@ impl Target {
                 _ => (&self.dirs[..depth - 1], &*self.dirs[depth - 1]),
             };
             let place = opt.placed(dirs, name).to_string();
-            let place = place.trim_end_matches('/');
+            let place = seen(place.trim_end_matches('/'));
             opt.note(text!("%s: %s\n", place, bu_diag::reason(&e)));
             e
         };
@@ -979,7 +981,7 @@ impl Target {
         opt.say(format_args!("\n"));
         if error.kind() == io::ErrorKind::InvalidData {
             // The server is at fault, not the output.
-            opt.note(format_args!("wget: {error}\n"));
+            opt.note(text!("wget: %s\n", bu_diag::reason(error)));
             return told(4);
         }
         opt.note(tr!("Cannot write to %s (%s).\n", name, bu_diag::reason(error)));

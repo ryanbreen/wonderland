@@ -10,7 +10,10 @@
 The messages come from the sources: what `tr!` and its like have, and each part of a text of --help. The
 translations are the files userland/languages/LANG/GROUP.po. docs/translations.md says how all of it works.
 scripts/check.py runs the first form. A message without a translation is named there, and stands in
-English until it has one. That is no failure, but an entry with other parts than its message is.
+English until it has one. That is no failure, but an entry with other parts than its message is. So is
+an error that such a command writes as text and not as a part of a message: an io::Error can have a message
+inside, which would lose its bytes and the letters of the locale that way. And so is a `raw(..)` without
+a comment in the line above that says why these bytes can stand in a message as they are.
 """
 import json
 import re
@@ -295,11 +298,94 @@ def unnamed():
             yield folder
 
 
+# The names that a source gives to errors, beside the usual ones.
+ERROR = re.compile(r"\bErr\(\s*(?:mut )?(\w+)\)|\b(?:map_err|inspect_err|unwrap_or_else|or_else)\(\s*(?:move )?\|(\w+)|"
+                   r"\b(\w+): &?(?:mut )?(?:std::)?io::Error\b")
+USUAL = {"e", "err", "error", "why"}
+ENGLISH = re.compile(r"\b(?:errno::reason|file_error|write_reason|write_error)\(")
+FORMAT = re.compile(r"\b(?:format|format_args|print|println|eprint|eprintln|write|writeln|panic)!\s*[(\[]")
+
+
+def arguments(source, at):
+    """What stands between a bracket, which ends at this place, and the one that closes it."""
+    start, depth = at, 1
+    while at < len(source) and depth:
+        string = STRING.match(source, at)
+        if string:
+            at = string.end()
+            continue
+        depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(source[at], 0)
+        at += 1
+    return source[start:at - 1]
+
+
+def errors_as_text(source):
+    """The lines that write an error as text, where it can hold a message. A comment `// Display: why`
+    in the line above allows one that cannot."""
+    source = re.split(r"#\[cfg\(test\)\]\s*mod \w+ \{", source)[0]
+    code = re.sub(r"(?m)^(\s*)//.*$", r"\1", source)
+    # A name counts only in the function that gives it to an error.
+    starts = [m.start() for m in re.finditer(r"(?m)^ *(?:pub(?:\([^)]*\))? )?(?:const )?fn ", code)]
+    found = set()
+    for start, end in zip([0, *starts], [*starts, len(code)]):
+        body = code[start:end]
+        names = {name for m in ERROR.finditer(body) for name in m.groups() if name and name != "_"}
+        if names:
+            names |= {name for name in USUAL if re.search(rf"[|(]{name}[|)]", body)}
+        names = "|".join(sorted(names)) or r"(?!)"
+        places = [m.start() for m in re.finditer(rf"\b(?:{names})\.to_string\(\)|\bto_string\(&?(?:{names})\)", body)]
+        places += [m.start() for m in ENGLISH.finditer(body)]
+        for m in FORMAT.finditer(body):
+            own = arguments(body, m.end())
+            text = STRING.search(own)
+            if text and (re.search(rf"\{{(?:{names})(?::[^}}?]*)?\}}", text[0]) or
+                         re.search(rf"[,=]\s*&?(?:{names})\s*(?:,|$)", own[text.end():])):
+                places.append(m.start())
+        found.update(code.count("\n", 0, start + place) for place in places)
+    lines = source.split("\n")
+    return [n + 1 for n in sorted(found) if n == 0 or not lines[n - 1].strip().startswith("// Display: ")]
+
+
+def texts_of_errors():
+    """Where a command that speaks the user's language writes an error as text."""
+    wrong = []
+    folders = [(folder, helps) for folders, helps in COMMANDS.values() for folder in folders]
+    for folder, helps in folders + [(name, None) for name in SHARED_FOLDERS if name.endswith(("-choice", "-quote", "-opt"))]:
+        for path in sorted((ROOT / "userland" / folder / "src").rglob("*.rs")):
+            source = path.read_text(encoding="utf-8")
+            # Of the folders with other commands too, the sources that have messages count. Those of bin/
+            # are commands of their own, which speak English.
+            own = helps is None or MACRO.search(source) or "text!(" in source and "commands" not in path.parts
+            if path.name == "tests.rs" or path.stem.endswith("_tests") or "bin" in path.parts or not own:
+                continue
+            name = path.relative_to(ROOT).as_posix()
+            wrong += [f"{name}:{line}: an error as text: make it a part of a message, or write bu_diag::reason(&error). "
+                      "If it cannot hold a message, say so above it in a comment `// Display: why`"
+                      for line in errors_as_text(source)]
+    return wrong
+
+
+def bare():
+    """The uses of `raw(..)` of bu-messages that have no reason beside them."""
+    for path in sorted((ROOT / "userland").glob("*/src/**/*.rs")) + sorted((ROOT / "userland/crates").glob("*/src/**/*.rs")):
+        source = path.read_text(encoding="utf-8")
+        if not re.search(r"bu_messages::raw\b|bu_messages::\{[^}]*\braw\b", source):
+            continue
+        lines = source.split("\n")
+        for n, line in enumerate(lines):
+            above = [own.strip() for own in lines[max(n - 2, 0):n]]
+            if re.search(r"(?<![.\w])raw\(", line.split("//")[0]) and not any(own.startswith("//") for own in above):
+                yield f"{path.relative_to(ROOT).as_posix()}:{n + 1}: raw(..) without its reason in a comment above it"
+
+
 def report(chosen=None, verbose=False):
     """Print what is missing. The answer is whether an entry is wrong."""
     known, failed = messages(), False
     for folder in dict.fromkeys(unnamed()):
         print(f"userland/{folder} begins to speak other languages: add it to COMMANDS in scripts/translations.py")
+        failed = True
+    for line in [*texts_of_errors(), *bare()]:
+        print(line)
         failed = True
     for folder in sorted(path for path in LANGUAGES.iterdir() if path.is_dir()):
         if chosen and folder.name not in chosen:

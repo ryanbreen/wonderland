@@ -1,7 +1,7 @@
 //! The account files under `/etc`, or under the tree that -R names: their
 //! locks, their owners and modes, and replacing them whole.
-use crate::{home_path, master, parse};
-use bu_messages::{reason, text, tr, Message};
+use crate::{home_path, master, parse, shown_path};
+use bu_messages::{raw, reason, text, tr, Message};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -74,7 +74,7 @@ fn checked_as(path: &Path, directory: bool, mode: u32, ids: (u32, u32)) -> Resul
             !m.is_file() || m.nlink() != 1
         })
     {
-        return Err(tr!("unsafe %s ownership, type, link count, or mode", path.display()));
+        return Err(tr!("unsafe %s ownership, type, link count, or mode", shown_path(&path)));
     }
     Ok(m)
 }
@@ -388,7 +388,8 @@ pub fn lookup(passwd: &str, group: &str, name: &str) -> Option<Account> {
     })
 }
 fn read_file(root: &Path, name: &str, mode: u32) -> Result<String> {
-    String::from_utf8(read_bytes(root, name, mode)?).map_err(|e| e.to_string().into())
+    // Display: Rust says in English where the text is no UTF-8.
+    String::from_utf8(read_bytes(root, name, mode)?).map_err(|e| raw(e.to_string()))
 }
 
 /// Whether a password file may be read as it stands. Distributions give
@@ -472,7 +473,7 @@ impl Drop for Scratch {
 /// and restore the original bytes on a reported rename or sync failure.
 pub fn replace_set(
     root: &Path,
-    writes: &[(&str, u32, Vec<u8>, Vec<u8>)],
+    writes: &[(&'static str, u32, Vec<u8>, Vec<u8>)],
     checkpoint: &mut dyn FnMut() -> Result<()>,
 ) -> Result<()> {
     let mut staged = Vec::new();
@@ -780,7 +781,8 @@ pub fn audit(root: &Path, program: &str, target: &str, success: bool) {
     };
     if let Err(why) = log(root, &record) {
         let why = tr!("no record of this in the auth log: %s", why.why);
-        text!("%s\n", tr!("%s: warning: %s", program, why)).tell();
+        // The name of the command itself.
+        text!("%s\n", tr!("%s: warning: %s", raw(program), why)).tell();
     }
 }
 
@@ -853,7 +855,7 @@ pub fn log(
     written.and(sent).map_err(|why| {
         let told = tell_syslogd(root, record.program, line.trim_end());
         Missed {
-            why: text!("%s: %s", path.display(), why),
+            why: text!("%s: %s", shown_path(&path), why),
             elsewhere: told.is_ok() || kept,
         }
     })

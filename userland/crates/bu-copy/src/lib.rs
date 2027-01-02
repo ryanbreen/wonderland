@@ -352,7 +352,7 @@ impl std::fmt::Display for OwnershipError {
 impl std::error::Error for OwnershipError {}
 
 /// The name without quotes, if it needs none.
-fn plain(path: &Path) -> String {
+fn plain(path: &Path) -> bu_quote::Quoted {
     bu_diag::input_name(path.as_os_str())
 }
 fn same_file(src: &Path, dst: &Path) -> io::Error {
@@ -535,7 +535,7 @@ impl Engine {
         let name = name.or_else(|| self.detour.as_ref().and_then(stands_for));
         name.map_or(Cow::Borrowed(path), Cow::Owned)
     }
-    pub fn shown(&self, path: &Path) -> String {
+    pub fn shown(&self, path: &Path) -> bu_quote::Quoted {
         bu_quote::diagnostic(&*self.name(path))
     }
 

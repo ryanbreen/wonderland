@@ -29,14 +29,14 @@ pub(super) fn password(opt: &Options) -> Option<OsString> {
 /// Put into a URL what it lacks of a login, which the program of --use-askpass
 /// tells.
 pub(super) fn login(program: &OsStr, url: &mut Url) -> Result<()> {
-    let start = format!("{}://", scheme(url));
-    let host = line::bracketed(&url.host);
+    let start = text!("%s://", scheme(url));
+    let host = seen(line::bracketed(&url.host));
     let user = match &url.login {
         Some(login) if login.contains(&b':') => return Ok(()),
         Some(user) => url::decode(user),
         None => ask(program, &tr!("Username for '%s%s': ", start, host))?,
     };
-    let shown = String::from_utf8_lossy(&user);
+    let shown = seen(&user);
     let secret = ask(
         program,
         &tr!("Password for '%s%s@%s': ", start, shown, host),
@@ -46,7 +46,7 @@ pub(super) fn login(program: &OsStr, url: &mut Url) -> Result<()> {
 }
 /// The first line that the program writes.
 fn ask(program: &OsStr, prompt: &Message) -> Result<Vec<u8>> {
-    let name = program.to_string_lossy();
+    let name = seen(program.as_bytes());
     let child = process::Command::new(program)
         .arg(OsStr::from_bytes(prompt))
         .stdout(process::Stdio::piped())

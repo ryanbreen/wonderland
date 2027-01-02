@@ -29,8 +29,16 @@ In the locales C, POSIX, and C.UTF-8, without any locale, and in English, a comm
 said, and looks for no translation. So a script that reads what a command says should set `LC_ALL=C`, as it
 should for the original.
 
-The dates of `ls -l` are no messages. Their form and the names of the months come from the locale of `LC_TIME`, and only if
-that is not C or POSIX.
+The dates of `ls -l` are no messages. Their form and the names of the months come from the locale of `LC_TIME`, where that is
+installed. It is English in C, POSIX, and C.UTF-8, and also if any of the variables names a locale that is not installed, whatever
+catalogs there are for its language.
+
+`LANGUAGE` has a say in the form of a date, and none in the names of the months. So with `LC_TIME=fr_FR.UTF-8` and `LANGUAGE=de`, a date
+has the form of a German one with a French month. That is what the original does on Debian 13. We asked it about 1,728 combinations of the
+five variables, with locales that are installed, others that are not, and languages that have only a catalog, and `ls` does the
+same in all of them. `LANGUAGE=en:de` gives the German form, because there is no catalog for English. One thing is not the same: with a
+Korean or a simplified Chinese date while `LC_CTYPE` is C, the original has question marks for the letters of the form, and `ls` has the
+English form.
 
 What a command writes is in the character set of the locale. A mark that the set does not have is written in
 another way, such as `...` for `…`. A message with a letter that it does not have stays English.
@@ -127,18 +135,35 @@ The crate is `userland/crates/bu-messages`. A message is a template and its part
 filled in after that:
 
 ```rust
-use bu_messages::{text, tr, trn};
+use bu_messages::{raw, text, tr, trn, Message};
 
-tr!("cannot open %s: %s", bu_quote::marked(name), error)   // an io::Error says its reason
-trn!(count, "%d file", "%d files", count)                  // the plural that the language has for this count
-text!("%s: %s\n", "make", message)                         // the same without a translation, to join messages
+tr!("cannot access %s", bu_quote::marked(path))                  // a name: escaped, in the marks of the language
+tr!("%s: %04lo (%.1f%%)", bu_quote::diagnostic(path), mode, part) // numbers: as the English template says, here 0644 and 9.5
+tr!("cannot open %s: %s", bu_quote::marked(path), error)         // an error: an io::Error itself, and not its text
+trn!(count, "%d file", "%d files", count)                        // a plural: the form that the language has for this count
+// The original writes the value as it is.
+tr!("invalid type: %s", raw(value))                              // bytes as they are, and above it why that is right
+text!("%s: %s\n", "make", message)                               // the same without a translation: words of ours, and a message
 ```
 
-Each of them gives a `Message`: bytes, in the character set of the locale. Only the words of the template are
-converted. The parts go in as they are: text, bytes, numbers, errors, and other messages, and `format_args!("{}", x)` for
-anything else. So a name or the text of a server has to be escaped before it becomes a part, just as in
-English, and nothing looks at the finished message again.
+A name or a value that is no part does not compile: a `String`, a `&str` that is not `'static`, a `Cow`, a `char`, bytes, a path's
+`display()`, and `format_args!`. Parts are numbers, an `io::Error`, literals, other messages, an address, and
+what the functions of `bu-quote` return. For `%c`, give the number of the character, as `u32::from(c)`: one that does not print is in octal.
 
+- Each macro gives a `Message`: bytes, in the character set of the locale. Only the words of the template are
+  converted. The parts go in as they are, and nothing looks at the finished message again. So a part has to be safe
+  before it becomes one.
+- `bu_quote::marked` puts a name in the marks of the language, `diagnostic` in those that `cp` and `rm` have for it, and
+  `plain` in none unless it needs them. Each of them escapes what a terminal would obey.
+- `raw(..)` is for the places where the original writes the bytes as they are, and for text that the program has made
+  itself, such as a time. The reason stands in a comment above it, and `scripts/check.py` asks for that. Where a command has many such
+  places for one reason, one function of its own has the `raw`, as `seen` in `make` and `wget`.
+- A number obeys the English template as in C: `%d`, `%u`, `%o`, `%x`, `%c`, and `%f` with `0`, `-`, `+`, `#`, a width, and a precision. So give the number
+  itself, never a text that you made of it. What C could not write here does not compile: an unknown letter, `'`, or a precision for text.
+  A width counts for text too, in columns. `%s` takes a number as well, as it is. A translation has a say in the order of the parts alone.
+- An `io::Error` can have a message inside. As text, by `{error}` or `to_string()`, it would be UTF-8 in every locale.
+  `scripts/check.py` names each such place of a command that is brought over. Where an error can have no message, a comment
+  `// Display: why` in the line above says so.
 - Give a message to `Diagnostics::error` or its neighbors in `bu-diag`, write it with `tell` or `tell_line` to standard
   error, or write its bytes with `write_all`.
 - `message + "\n"` and `message += part` add to one.
@@ -146,9 +171,10 @@ English, and nothing looks at the finished message again.
   around a `Message` does not do that by itself: give it a function that returns the message, and write that.
 - A message is no `String` and has no `Display`, because it need not be UTF-8. So `format!` and `eprintln!` with one do not
   compile, and the compiler finds each place to change. `lossy` makes a `String` of one, for the commands that are not
-  brought over and speak English.
+  brought over and speak English. `Diagnostics::error` and its neighbors also take a whole `String`, for the same commands.
 - `columns` says how wide a message is on a terminal.
 - The template is a literal. A program that gives it another number of parts does not compile.
+- A type of your own is a part if it implements `Part`, whose `put` writes a part that is safe already.
 - Use the words of the original's template, with its `%s`, `%d`, or `%lu`, because its catalog is asked for
   exactly that. `scripts/installed-catalogs.py` says whether it has it.
 - Translate a whole sentence, never pieces that are put together. Other languages have another order.
@@ -169,11 +195,12 @@ A command that does not call `bu_messages::begin` speaks English, whatever the s
    shows the names on a system that has them.
 2. Put each message into `tr!` or `trn!`, and give the text of `--help` to `bu_messages::help`. Do the same in the
    crates that only this command uses, and let their functions give a `Message` where they gave a `String`.
-   Quote names with `bu_quote::marked`, and replace `bu_diag::file_error` by `bu_diag::reason`.
+   Quote names with `bu_quote::marked`, and give the `io::Error` itself where `bu_diag::file_error` made a text of it. Where no
+   template is around it, `bu_diag::reason` gives the message.
    When a shared crate changes, run `cargo check` on its other users for Linux too, because some of their code is for no other
    system. A function that only English programs call can give them `lossy` text, as those for logins do.
 3. Add the command to `COMMANDS` in `scripts/translations.py`, with the folders that have its messages. The script fails for a folder
-   that calls `begin` and is not there.
+   that calls `begin` and is not there. From then on, it looks for errors as text in these folders too.
 4. Ask which templates the original's catalogs know, and make ours the same where only a part's kind or a mark differs:
 
    ```sh
@@ -200,7 +227,8 @@ everything that there is to translate. Nothing else names the languages but the 
 ## The tools
 
 - `scripts/translations.py` finds the messages in the sources, and says what each language lacks, which entries no source has any more,
-  and which have other parts than their message. `scripts/check.py` runs it. A missing translation is named there and is no failure.
+  and which have other parts than their message. It also finds errors that are written as text, and a `raw(..)` without its reason.
+  `scripts/check.py` runs it. A missing translation is named there and is no failure.
 - `scripts/installed-catalogs.py` asks the catalogs of the originals about messages of ours, and prints numbers and our
   own messages only.
 - `scripts/compare-languages.py` runs the originals and ours in other languages, and prints which lines differ, by number only.

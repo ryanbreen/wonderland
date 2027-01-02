@@ -628,6 +628,9 @@ msgstr "Regel ‘%s’ verworpen vanwege onmogelijke impliciete vereiste ‘%s�
 msgid "Trying implicit prerequisite '%s'."
 msgstr "Impliciete vereiste ‘%s’ wordt geprobeerd."
 
+msgid "Trying rule prerequisite '%s'."
+msgstr "Vereiste ‘%s’ van de regel wordt geprobeerd."
+
 msgid "'%s' ought to exist."
 msgstr "‘%s’ zou moeten bestaan."
 

@@ -29,8 +29,8 @@ fn covered(text: &[u8], read: impl Fn(&[u8]) -> Result<Url>) -> Result<Url> {
 }
 /// Read a URL as a person writes it: a name without a scheme is HTTP. The
 /// error has the URL, and why it is none.
-pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, (String, Message)> {
-    let wrong = |text: &[u8], reason| Err((masked(text), reason));
+pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, (Message, Message)> {
+    let wrong = |text: &[u8], reason| Err((seen(masked(text)), reason));
     let mut full = text.to_vec();
     let slashes = text.windows(3).position(|w| w == b"://");
     let place = split(text, b'/').0;
@@ -42,7 +42,7 @@ pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, (S
         full = [b"http://", text].concat();
         // As in the original, this is no part of the log, and -q leaves it.
         if !opt.background {
-            let text = log::harmless(&masked(text));
+            let text = seen(log::harmless(&masked(text)));
             tr!("Prepended http:// to '%s'", text).tell_line();
         }
     } else if slashes.is_none_or(|at| !spoken(&text[..at])) {
@@ -276,7 +276,7 @@ fn exchange<'a>(
         let (reply, input) = send(url, proxy.as_ref(), opt, &user, head, &request, body)?;
         if !opt.no_cookies {
             opt.cookies.jar().store(url, &reply.head, now(), |domain| {
-                opt.note(tr!("Cookie coming from %s attempted to set domain to %s\n", log::plain(&url.host), log::plain(domain)));
+                opt.note(tr!("Cookie coming from %s attempted to set domain to %s\n", seen(log::plain(&url.host)), seen(log::plain(domain))));
             });
         }
         opt.learn(url, &reply.head);
@@ -291,7 +291,7 @@ fn exchange<'a>(
             input.pass(reply.head, true);
             let token = String::from_utf8_lossy(&token).into_owned();
             let field = format!("NTLM {token}");
-            opt.note(tr!("Authentication selected: %s\n", field.trim_end()));
+            opt.note(tr!("Authentication selected: %s\n", seen(field.trim_end())));
             continue;
         }
         let unknown = who.is_some() && !known(&reply.head);
@@ -322,8 +322,7 @@ fn exchange<'a>(
             fields.iter().find(own)
         };
         if let Some(field) = starts(b"Digest").or_else(|| starts(b"Basic")) {
-            let field = String::from_utf8_lossy(field);
-            opt.note(tr!("Authentication selected: %s\n", field));
+            opt.note(tr!("Authentication selected: %s\n", seen(field)));
         }
     }
     unreachable!("a refused login ends the loop")
@@ -796,7 +795,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         let opt = self.opt;
         let status = reply.status;
         let place = reply.header(b"Location").map(<[u8]>::to_vec);
-        let shown = String::from_utf8_lossy(place.as_deref().unwrap_or_default()).into_owned();
+        let shown = seen(place.as_deref().unwrap_or_default());
         match &place {
             None => opt.say(tr!("Location: %s%s\n", tr!("unspecified"), "")),
             Some(_) => opt.say(tr!("Location: %s%s\n", shown, tr!(" [following]"))),
@@ -887,10 +886,10 @@ impl<'a> Fetch<'_, '_, 'a> {
         let text = if text.is_empty() {
             tr!("(no description)")
         } else {
-            text.into()
+            seen(text)
         };
         self.opt
-            .note(tr!("%s ERROR %d: %s.\n", clock(), status, text));
+            .note(tr!("%s ERROR %d: %s.\n", seen(clock()), status, text));
         self.opt.say(format_args!("\n"));
     }
 
@@ -1015,7 +1014,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         let opt = self.opt;
         let sized = |n: u64| match n {
             0..1024 => text!("%s", n),
-            _ => text!("%s (%s)", n, human(n)),
+            _ => text!("%s (%s)", n, seen(human(n))),
         };
         let mut text = match (part, announced(reply)) {
             _ if opt.ignore_length => tr!("ignored"),
@@ -1024,9 +1023,9 @@ impl<'a> Fetch<'_, '_, 'a> {
             (None, Some(size)) => sized(size),
         };
         if let Some(kind) = media(reply) {
-            text += format_args!(" [{}]", String::from_utf8_lossy(kind));
+            text += text!(" [%s]", seen(kind));
         }
-        opt.say(tr!("Length: ") + text + '\n');
+        opt.say(tr!("Length: ") + text + "\n");
     }
 
     /// Save the body of a reply.
@@ -1164,11 +1163,11 @@ impl<'a> Fetch<'_, '_, 'a> {
             Ok(sizes) => sizes,
             Err((error, wire)) => {
                 self.job.received = self.job.received.saturating_add(wire);
-                let speed = speed(wire, spent, opt.progress.bits);
+                let speed = seen(speed(wire, spent, opt.progress.bits));
                 let at = start + wire;
                 // The end can come in the line between two chunks as well.
                 let cut = error.kind() == io::ErrorKind::UnexpectedEof || bu_http::Cut::is(&error);
-                let (time, why) = (clock(), reason(&error));
+                let (time, why) = (seen(clock()), reason(&error));
                 opt.say(match (cut, whole) {
                     (true, _) => tr!("%s (%s) - Connection closed at byte %s. ", time, speed, at),
                     (_, Some(whole)) => tr!("%s (%s) - Read error at byte %s/%s (%s). ", time, speed, at, whole, why),
@@ -1191,8 +1190,8 @@ impl<'a> Fetch<'_, '_, 'a> {
         }
         let here = start + size;
         if let Some(whole) = whole.filter(|whole| partial && here < *whole) {
-            let speed = speed(wire, spent, opt.progress.bits);
-            opt.say(tr!("%s (%s) - The server sent only a part, up to byte %d/%s. ", clock(), speed, here, whole));
+            let speed = seen(speed(wire, spent, opt.progress.bits));
+            opt.say(tr!("%s (%s) - The server sent only a part, up to byte %d/%s. ", seen(clock()), speed, here, whole));
             return Ok(Step::Rest);
         }
         // Not before the last part, as a tag can stand in two of them.
@@ -1227,8 +1226,9 @@ impl<'a> Fetch<'_, '_, 'a> {
     fn finish(&self, size: u64, total: Option<u64>, wire: u64, spent: Duration) {
         let opt = self.opt;
         let name = self.target.shown(opt);
-        let speed = speed(wire, spent, opt.progress.bits);
-        let time = clock();
+        let speed = seen(speed(wire, spent, opt.progress.bits));
+        let clock = clock();
+        let time = seen(&clock);
         if opt.output.as_deref() == Some(OsStr::new("-")) {
             opt.say(match total {
                 Some(total) => tr!("%s (%s) - written to stdout %s[%s/%s]\n\n", time, speed, "", size, total),
@@ -1245,7 +1245,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         let url = self.plain.as_ref().unwrap_or(&self.url);
         let url = show(&self.job.bare(url.clone()));
         opt.brief(format_args!(
-            "{time} URL:{url} [{size}{total}] -> \"{name}\" [{}]\n",
+            "{clock} URL:{url} [{size}{total}] -> \"{name}\" [{}]\n",
             self.tries
         ));
     }

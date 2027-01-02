@@ -1,5 +1,6 @@
 //! The expansion of references to variables and functions.
 use bu_messages::tr;
+use crate::text::seen;
 use crate::{
     functions::Function,
     text::{closing, is_space, replace_words, Pattern, Str},
@@ -134,7 +135,7 @@ impl Make {
                 }
                 return Ok(());
             }
-            return Err(self.fail(tr!("Recursive variable '%s' references itself (eventually)", name)));
+            return Err(self.fail(tr!("Recursive variable '%s' references itself (eventually)", seen(name))));
         }
         self.active.push((this, called));
         let value = value.clone();
@@ -155,7 +156,7 @@ impl Make {
             [letter, b'D' | b'F'] if b"@%*<^+?".contains(letter) => &name[..1],
             _ => name,
         };
-        self.say_here(&tr!("warning: undefined variable '%s'", name));
+        self.say_here(&tr!("warning: undefined variable '%s'", seen(name)));
     }
 }
 

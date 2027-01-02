@@ -149,7 +149,7 @@ fn repeated(rows: &Table) -> BTreeSet<&[u8]> {
 }
 /// Whether the change of a database makes good records, and says which record it is
 /// for. What the change leaves alone can be in any state.
-fn check(name: &str, old: &Table, new: &Table) -> Result<()> {
+fn check(name: &'static str, old: &Table, new: &Table) -> Result<()> {
     if old == new {
         return Ok(());
     }
@@ -164,7 +164,8 @@ fn check(name: &str, old: &Table, new: &Table) -> Result<()> {
         if own(old) != own(new) {
             let tool = if name.starts_with('g') { "grpck" } else { "pwck" };
             let user = shown(twice);
-            return Err(kind().with(tr!("%s has more than one entry of '%s', which %s can repair", format_args!("/etc/{name}"), user, tool)));
+            let file = Message::from("/etc/") + name;
+            return Err(kind().with(tr!("%s has more than one entry of '%s', which %s can repair", file, user, tool)));
         }
     }
     let known: HashSet<_> = old.iter().collect();
@@ -212,8 +213,21 @@ pub fn present(kind: &str, name: &[u8]) -> Failure {
         _ => named!("%s: user '%s' already exists", shown(name)),
     })
 }
-pub fn shown(name: &[u8]) -> bu_bytes::DisplayBytes<'_> {
-    bu_diag::option_value(OsStr::from_bytes(name))
+pub fn shown(name: &[u8]) -> Shown<'_> {
+    Shown(bu_diag::option_value(OsStr::from_bytes(name)))
+}
+/// A name or a value as the originals show it, with each byte that is no character in octal.
+pub struct Shown<'a>(bu_bytes::DisplayBytes<'a>);
+impl std::fmt::Display for Shown<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+impl Part for Shown<'_> {
+    fn put(&self, out: &mut Message, form: Form) {
+        // The originals write the rest as it is, and only root runs them.
+        raw(self.0.to_string()).put(out, form);
+    }
 }
 pub fn members(value: &[u8]) -> impl Iterator<Item = &[u8]> {
     value.split(|b| *b == b',').filter(|v| !v.is_empty())
@@ -346,7 +360,7 @@ impl Db {
             let known = index(&self.groups, &group[0]).is_some();
             let (group, name) = (shown(&group[0]), shown(name));
             let remedy = match known {
-                true => tr!("%s takes the name out", format_args!("groupmems -g '{group}' -d '{name}'")),
+                true => tr!("%s takes the name out", text!("groupmems -g '%s' -d '%s'", group, name)),
                 false => tr!("only gshadow has that group, and grpconv takes it out"),
             };
             return Err(Kind::Exists.with(tr!(

@@ -6,7 +6,7 @@
 //! file. The new home belongs to root alone until it is complete. Nothing that
 //! changes while it is copied counts as copied, and nothing that changed later is
 //! removed.
-use crate::Result;
+use crate::{shown_path, Result};
 use crate::store::{io, owner, sync_dir};
 use bu_messages::{text, Message};
 use bu_sys::xattr;
@@ -53,7 +53,7 @@ impl Copied {
     /// reach. Both places are ones that `home_path` gave.
     pub fn new(from: &Path, to: &Path) -> Result<Self> {
         if let Some(inner) = mounted_in(from)? {
-            return Err(text!("%s is a mount point", inner.display()));
+            return Err(text!("%s is a mount point", shown_path(&inner)));
         }
         io(without_acls(to))?;
         let mut copied = Self {
@@ -64,13 +64,7 @@ impl Copied {
             parent: None,
             name: from,
         };
-        let shown = |name: &Path, why| {
-            format!(
-                "cannot copy {}: {}",
-                from.join(name).display(),
-                bu_sys::errno::reason(&why)
-            )
-        };
+        let shown = |name: &Path, why: std::io::Error| text!("cannot copy %s: %s", shown_path(&from.join(name)), why);
         let mut open = vec![];
         open.push(level(&top, PathBuf::new()).map_err(|why| shown(Path::new(""), why))?);
         while let Some(outer) = open.last_mut() {
@@ -169,7 +163,7 @@ impl Copied {
     pub fn remove(self) -> Vec<Message> {
         let mut kept = vec![];
         if let Err(why) = self.clear(&mut kept) {
-            kept.push(text!("%s: %s", self.from.display(), why));
+            kept.push(text!("%s: %s", shown_path(&self.from), why));
         }
         kept
     }
@@ -184,7 +178,7 @@ impl Copied {
         fchown(&dir, Some(owner()), None)?;
         dir.set_permissions(fs::Permissions::from_mode(0o700))?;
         let mut note = |name: &Path, why: std::io::Error| {
-            kept.push(text!("%s: %s", self.from.join(name).display(), why));
+            kept.push(text!("%s: %s", shown_path(&self.from.join(name)), why));
         };
         let mut open = vec![level(&top, PathBuf::new())?];
         while let Some(outer) = open.last_mut() {
@@ -317,10 +311,8 @@ fn attributes(from: &File, path: &Path, to: &Path, m: &Metadata) -> Io<()> {
             if name.starts_with(b"security.") && why.kind() == ErrorKind::PermissionDenied {
                 continue;
             }
-            let (name, why) = (String::from_utf8_lossy(&name), bu_sys::errno::reason(&why));
-            return Err(std::io::Error::other(format!(
-                "extended attribute {name}: {why}"
-            )));
+            let text = text!("extended attribute %s: %s", name.escape_ascii(), why);
+            return Err(std::io::Error::other(text));
         }
     }
     fs::set_permissions(to, fs::Permissions::from_mode(m.mode() & 0o7777))?;
@@ -398,7 +390,7 @@ pub fn mounted_in(dir: &Path) -> Result<Option<PathBuf>> {
         return Ok(None);
     }
     let dir = io(fs::canonicalize(dir))?;
-    let table = table().map_err(|why| text!("cannot tell what is mounted in %s: %s", dir.display(), why))?;
+    let table = table().map_err(|why| text!("cannot tell what is mounted in %s: %s", shown_path(&dir), why))?;
     let inside = fs::read_link("/proc/self/ns/pid").is_ok_and(|space| space != Path::new(PROCESSES));
     let wide = match inside {
         true => vec![],

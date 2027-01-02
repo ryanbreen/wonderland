@@ -628,6 +628,9 @@ msgstr "捨棄規則「%s」，因為隱含必要條件「%s」不可能產生�
 msgid "Trying implicit prerequisite '%s'."
 msgstr "嘗試隱含必要條件「%s」。"
 
+msgid "Trying rule prerequisite '%s'."
+msgstr "嘗試規則的必要條件「%s」。"
+
 msgid "'%s' ought to exist."
 msgstr "「%s」應當存在。"
 

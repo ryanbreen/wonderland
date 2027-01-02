@@ -2,7 +2,7 @@
 //! directory. So a link leads below that root, as it does for a process that has
 //! it as its own, and nobody can turn a step that is done to another place.
 use crate::store::io;
-use crate::{Result, parse};
+use crate::{Result, parse, shown_path};
 use bu_messages::{text, tr};
 use bu_sys::Entry;
 use std::collections::BTreeMap;
@@ -318,7 +318,7 @@ pub fn home_in_use(root: &Path, home: &Path, others: &[&Path]) -> Result<Option<
             Ok(()) => drop(homes.insert(io(place(&way.end().dir))?, at)),
             Err(why) if absent(&why) => {}
             Err(why) => {
-                return Err(text!("cannot tell where the home %s is: %s", home.display(), why));
+                return Err(text!("cannot tell where the home %s is: %s", shown_path(home), why));
             }
         }
     }

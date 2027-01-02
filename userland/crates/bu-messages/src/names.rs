@@ -38,12 +38,17 @@ pub fn locales(languages: Vec<Vec<u8>>) -> impl Iterator<Item = OsString> {
 }
 
 /// The same for the messages of our own programs, which need no names with a character set, because
-/// a catalog says itself which one it has. They are English where the list comes to English.
+/// a catalog says itself which one it has. They are English where the list comes to English. Only a date goes
+/// on from there to the next language, as it does in the original, which has no catalog for English.
 pub(crate) fn own(category: &str, set: impl Fn(&str) -> Option<OsString>) -> Vec<OsString> {
     let is_english = |name: &Vec<u8>| {
         name.strip_prefix(b"en").is_some_and(|rest| matches!(rest.first(), None | Some(b'_' | b'.' | b'@')))
     };
-    let languages = languages(category, set).into_iter().take_while(|name| !is_english(name)).collect();
+    let mut languages = languages(category, set);
+    if category != "LC_TIME" {
+        languages.truncate(languages.iter().position(is_english).unwrap_or(languages.len()));
+    }
+    languages.retain(|name| !is_english(name));
     let is_plain = |name: &OsString| {
         let name = name.as_bytes();
         name.iter().all(|b| b.is_ascii_alphanumeric() || b"_@-".contains(b))
@@ -130,6 +135,13 @@ mod tests {
             let found = environment.iter().find(|(key, _)| *key == name);
             found.map(|(_, value)| OsString::from(value))
         }
+    }
+
+    #[test]
+    fn a_date_goes_past_english() {
+        let environment = [("LC_TIME", "fr_FR.UTF-8"), ("LANGUAGE", "en:de:C:ja")];
+        assert_eq!(own("LC_TIME", with(&environment)), ["de"]);
+        assert!(own("LC_MESSAGES", with(&[("LANG", "fr"), ("LANGUAGE", "en:de")])).is_empty());
     }
 
     #[test]

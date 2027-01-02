@@ -18,7 +18,7 @@ mod template;
 
 use catalog::Catalog;
 use charset::Charset;
-pub use message::{Message, Part};
+pub use message::{raw, Message, Part, Say};
 use std::{
     env,
     ffi::OsString,
@@ -28,7 +28,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Mutex, OnceLock},
 };
-pub use template::fits;
+pub use template::{fits, Form};
 use template::Piece;
 #[doc(hidden)]
 pub use template::count;
@@ -53,7 +53,8 @@ pub fn begin(domains: &'static [&'static str]) {
     let _ = DOMAINS.set(domains);
 }
 
-/// A [`Message`] and its parts, each of them a [`Part`]: text, a number, bytes, an error, or another message.
+/// A [`Message`] and its parts, each of them a [`Part`]: a number, which is written as its place says, an error, another
+/// message, as `bu_quote::marked` makes one of a name, or words of the program itself.
 #[macro_export]
 macro_rules! tr {
     ($message:literal $(, $part:expr)* $(,)?) => {{
@@ -272,10 +273,14 @@ pub fn known(message: &str) -> Option<Message> {
     look(DOMAINS.get()?, message, None, &|_| true).map(said)
 }
 
-/// Formats of dates in the language of LC_TIME, or nothing where that is C. The language of the messages
-/// has no say in them, as in the original.
+/// Formats of dates in the language of LC_TIME, or in that of LANGUAGE if it names another one. Nothing where
+/// LC_TIME is C, and where a variable names a locale that is not installed, because the months are English
+/// then. LC_MESSAGES has no say. All of this is as in the original.
 pub fn dates<const N: usize>(formats: [&str; N]) -> Option<[Message; N]> {
     let domains = DOMAINS.get()?;
+    if !bu_nls::times::Times::are_own() {
+        return None;
+    }
     let speaker = Speaker::new("LC_TIME")?;
     Some(formats.map(|format| {
         let mut out = Message::default();
@@ -287,40 +292,47 @@ pub fn dates<const N: usize>(formats: [&str; N]) -> Option<[Message; N]> {
 
 /// A message with its parts. `tr!` calls it.
 pub fn filled(message: &str, parts: &[&dyn Part]) -> Message {
-    fill(template(message, None), message, parts)
+    fill(template(message, None), message, message, parts)
 }
 
 /// The same without a translation. `text!` calls it.
 pub fn english(message: &str, parts: &[&dyn Part]) -> Message {
-    fill(None, message, parts)
+    fill(None, message, message, parts)
 }
 
 /// A message with a count. `trn!` calls it.
 pub fn numbered(count: u64, one: &str, many: &str, parts: &[&dyn Part]) -> Message {
-    let english = if count == 1 { one } else { many };
-    fill(template(one, Some((many, count))), english, parts)
+    match template(one, Some((many, count))) {
+        // It can have all the parts where our first form has not.
+        Some(found) => fill(Some(found), many, many, parts),
+        None => english(if count == 1 { one } else { many }, parts),
+    }
 }
 
-fn fill(found: Option<Found>, english: &str, parts: &[&dyn Part]) -> Message {
+/// `whole` is the English message that says how the parts are written.
+fn fill(found: Option<Found>, english: &str, whole: &str, parts: &[&dyn Part]) -> Message {
     let mut out = Message::default();
+    let forms = template::forms(whole);
     let (template, set) = found.as_ref().map_or((english, &UTF8), |(text, set)| (text, *set));
     template::fill(template, |piece| match piece {
         Piece::Text(words) => out.translated(words, set),
-        Piece::Part(n, _) => _ = parts.get(n).map(|part| part.put(&mut out)),
+        Piece::Part(n, _) => _ = parts.get(n).zip(forms.get(n)).map(|(part, &form)| part.put(&mut out, form)),
     });
     out
 }
 
 /// Words of the system, such as "No such file or directory". They are in the catalog of its C library.
 pub fn system(words: &str) -> Message {
-    look(LIBRARY, words, None, &|_| true).map_or_else(|| words.into(), said)
+    // Without a translation, the words of a constant.
+    look(LIBRARY, words, None, &|_| true).map_or_else(|| raw(words), said)
 }
 
 /// The same for words that the program's own catalogs can have too, such as those of a mistake in a
 /// regular expression.
 pub fn system_or_known(words: &str) -> Message {
     let found = look(LIBRARY, words, None, &|_| true).map(said);
-    found.or_else(|| known(words)).unwrap_or_else(|| words.into())
+    // The same.
+    found.or_else(|| known(words)).unwrap_or_else(|| raw(words))
 }
 
 /// The message that an error was made of, as by `io::Error::other(tr!(..))`.
@@ -333,7 +345,8 @@ fn carried(error: &io::Error) -> Option<&Message> {
 pub fn reason(error: &io::Error) -> Message {
     match carried(error) {
         Some(message) => message.clone(),
-        None if error.get_ref().is_some() => bu_sys::errno::reason(error).into(),
+        // The words of a crate that speaks English.
+        None if error.get_ref().is_some() => raw(bu_sys::errno::reason(error)),
         None => system(&bu_sys::errno::reason(error)),
     }
 }
@@ -355,7 +368,8 @@ pub fn library(message: &str, parts: &[&dyn Part]) -> Message {
         false => parts,
     };
     let bare = |text: &str| text[if is_numbered { NUMBERED } else { NAME }.len()..].to_owned();
-    fill(found.map(|(text, set)| (bare(&text), set)), &message[NAME.len()..], parts)
+    let english = &message[NAME.len()..];
+    fill(found.map(|(text, set)| (bare(&text), set)), english, if is_numbered { message } else { english }, parts)
 }
 
 /// The text of --help. The original has other words, so only our catalogs are asked.
@@ -365,6 +379,7 @@ pub fn help(text: &str) -> Message {
             let text = help::translated(text, |part| speaker.translate(&[], part, None, &|_| true));
             said((text, &speaker.charset))
         }
-        None => text.into(),
+        // The program's own text.
+        None => raw(text),
     }
 }

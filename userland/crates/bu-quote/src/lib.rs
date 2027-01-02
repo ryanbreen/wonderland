@@ -3,8 +3,8 @@
 #![forbid(unsafe_code)]
 use bu_bytes::{ByteSlice, Charset, Unit};
 use bu_locale::Class;
-use bu_messages::{Message, Part};
-use std::{borrow::Cow, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt, sync::OnceLock};
+use bu_messages::{raw, Form, Message, Part, Say};
+use std::{borrow::Cow, ffi::OsStr, fmt, io::Write, ops::Deref, os::unix::ffi::OsStrExt, sync::OnceLock};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Style {
@@ -122,10 +122,73 @@ impl Style {
     }
 }
 
+/// A name that nothing but its quotation puts into a message: what does not print is in octal. It is text, and a
+/// part of a message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Quoted(String);
+impl Quoted {
+    fn new(style: Style, name: &OsStr) -> Self {
+        let quoted = String::from_utf8(style.quote_bytes(name.as_bytes()));
+        Self(quoted.expect("shell-escape encodes every malformed byte"))
+    }
+}
+impl Deref for Quoted {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+impl fmt::Display for Quoted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(&self.0)
+    }
+}
+impl From<Quoted> for String {
+    fn from(quoted: Quoted) -> Self {
+        quoted.0
+    }
+}
+/// Words of the program itself in the place of a name, such as `'standard input'`.
+impl From<&'static str> for Quoted {
+    fn from(words: &'static str) -> Self {
+        Self(words.into())
+    }
+}
+impl From<Quoted> for Message {
+    fn from(quoted: Quoted) -> Self {
+        quoted.said()
+    }
+}
+impl PartialEq<&str> for Quoted {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+impl Part for Quoted {
+    fn put(&self, out: &mut Message, form: Form) {
+        // Escaped by its quotation.
+        raw(&self.0).put(out, form);
+    }
+}
+impl Say for Quoted {
+    fn said(&self) -> Message {
+        Message::default() + self
+    }
+}
+
 /// File diagnostics quote even simple names, escaping nonprinting spans.
-pub fn diagnostic(name: impl AsRef<OsStr>) -> String {
-    String::from_utf8(Style::ShellEscapeAlways.quote_bytes(name.as_ref().as_bytes()))
-        .expect("shell-escape encodes every malformed byte")
+pub fn diagnostic(name: impl AsRef<OsStr>) -> Quoted {
+    Quoted::new(Style::ShellEscapeAlways, name.as_ref())
+}
+
+/// The same for a place where a name has quotation marks only if it needs them.
+pub fn plain(name: impl AsRef<OsStr>) -> Quoted {
+    Quoted::new(Style::ShellEscape, name.as_ref())
+}
+/// The same before a colon, as [`Style::quote_heading`] does it.
+pub fn plain_heading(name: impl AsRef<OsStr>) -> Quoted {
+    let quoted = Style::ShellEscape.quote_heading(name.as_ref().as_bytes());
+    Quoted(String::from_utf8(quoted).expect("shell-escape encodes every malformed byte"))
 }
 
 /// A name from an archive, for a message that GNU prints unquoted. On a
@@ -369,7 +432,9 @@ pub fn message_marks(message: &Message) -> Message {
 /// character is in octal.
 pub fn marked(value: impl AsRef<OsStr>) -> Message {
     let (open, close) = message_quotes();
-    open + Style::Locale.inside(value.as_ref().as_bytes(), Charset::of_locale(), &close, false) + close
+    let inside = Style::Locale.inside(value.as_ref().as_bytes(), Charset::of_locale(), &close, false);
+    // Escaped in the line above.
+    open + raw(inside) + close
 }
 
 /// Words of the program itself in the same marks.

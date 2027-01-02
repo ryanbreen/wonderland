@@ -1,5 +1,6 @@
 //! The options of the command line and of `MAKEFLAGS`.
 use bu_messages::tr;
+use crate::text::seen;
 use crate::{
     text::{is_space, Str},
     vars::{doubled, parse_plain, Op, Origin},
@@ -241,7 +242,7 @@ impl Make {
             while let Some((&letter, tail)) = rest.split_first() {
                 rest = tail;
                 let Some(&(_, _, takes)) = TABLE.iter().find(|row| row.1 == letter && letter > 10) else {
-                    self.option_trouble(source, &bu_messages::library("%s: invalid option -- '%c'", &[&[letter]]));
+                    self.option_trouble(source, &bu_messages::library("%s: invalid option -- '%c'", &[&seen([letter])]));
                     bad = true;
                     continue;
                 };
@@ -251,7 +252,7 @@ impl Make {
                     Value => match args.next() {
                         Some(value) => Some(value.clone()),
                         None => {
-                            let text = bu_messages::library("%s: option requires an argument -- '%c'", &[&[letter]]);
+                            let text = bu_messages::library("%s: option requires an argument -- '%c'", &[&seen([letter])]);
                             self.option_trouble(source, &text);
                             bad = true;
                             break;
@@ -296,12 +297,12 @@ impl Make {
         let row = match (exact, first) {
             (Some(row), _) => row,
             (None, None) => {
-                self.option_trouble(source, &bu_messages::library("%s: unrecognized option '%s%s'", &[&"--", &long]));
+                self.option_trouble(source, &bu_messages::library("%s: unrecognized option '%s%s'", &[&"--", &seen(long)]));
                 return Ok(true);
             }
             (None, Some(row)) => {
                 if rows.clone().any(|other| other.1 != row.1) {
-                    let mut text = bu_messages::library("%s: option '%s%s' is ambiguous; possibilities:", &[&"--", &long]);
+                    let mut text = bu_messages::library("%s: option '%s%s' is ambiguous; possibilities:", &[&"--", &seen(long)]);
                     for row in std::iter::once(row).chain(rows) {
                         text = text + " '--" + row.0 + "'";
                     }
@@ -353,7 +354,7 @@ impl Make {
                     Some(value) => std::str::from_utf8(value).ok().and_then(|text| text.parse::<u32>().ok()).filter(|&count| count > 0),
                 };
                 let Some(count) = count else {
-                    self.say(&tr!("the '-%c' option requires a positive integer argument", b"j"));
+                    self.say(&tr!("the '-%c' option requires a positive integer argument", "j"));
                     return Ok(true);
                 };
                 options.jobs = Some(count);
@@ -372,7 +373,7 @@ impl Make {
                     Some(b"none") => Sync::None,
                     Some(b"line") => Sync::Line,
                     Some(b"recurse") => Sync::Recurse,
-                    Some(other) => return Err(self.fail(tr!("unknown output-sync type '%s'", other))),
+                    Some(other) => return Err(self.fail(tr!("unknown output-sync type '%s'", seen(other)))),
                 });
             }
             b'p' => options.database = true,
@@ -396,7 +397,7 @@ impl Make {
             4 => {
                 let style = value.unwrap_or_default();
                 if style != b"fifo" && style != b"pipe" {
-                    return Err(self.fail(tr!("unknown jobserver auth style '%s'", &style[..])));
+                    return Err(self.fail(tr!("unknown jobserver auth style '%s'", seen(&style))));
                 }
                 options.jobserver_style = Some(style);
             }
@@ -409,7 +410,7 @@ impl Make {
                     Some(b"none") => None,
                     Some(other) => match std::str::from_utf8(other).ok().and_then(|text| text.parse().ok()) {
                         Some(seed) => Some(Shuffle::Seed(seed)),
-                        None => return Err(self.fail(tr!("invalid shuffle mode: %s: '%s'", tr!("Invalid value"), other))),
+                        None => return Err(self.fail(tr!("invalid shuffle mode: %s: '%s'", tr!("Invalid value"), seen(other)))),
                     },
                 };
             }
@@ -435,7 +436,7 @@ impl Make {
             Some(b'p') => debug.print = true,
             Some(b'v') => (debug.basic, debug.verbose) = (true, true),
             Some(b'w') => debug.why = true,
-            _ => return Err(self.fail(tr!("unknown debug level specification '%s'", name))),
+            _ => return Err(self.fail(tr!("unknown debug level specification '%s'", seen(name)))),
         }
         Ok(())
     }

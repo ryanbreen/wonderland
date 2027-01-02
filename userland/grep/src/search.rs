@@ -1,6 +1,6 @@
 use crate::options::Options;
 use bu_bytes::{Charset, Unit};
-use bu_messages::{text, tr, Message};
+use bu_messages::{raw, text, tr, Message};
 use bu_regex::symbol;
 use std::{borrow::Cow, collections::HashMap, io, ops::Range};
 
@@ -19,7 +19,8 @@ fn diagnostic(e: bu_regex::Error) -> Message {
 }
 /// The library of Perl's expressions speaks English.
 fn perl(e: bu_pcre::Error) -> Message {
-    e.to_string().into()
+    // Display: words of that library, which has none of the expression in them.
+    raw(e.to_string())
 }
 
 /// The bounds of the interval that REST starts with, and the text after it. A

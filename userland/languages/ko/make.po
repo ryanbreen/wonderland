@@ -628,6 +628,9 @@ msgstr "규칙 ‘%s’ 버림, 불가능한 암시적 필요 항목 ‘%s’."
 msgid "Trying implicit prerequisite '%s'."
 msgstr "암시적 필요 항목 ‘%s’ 시도."
 
+msgid "Trying rule prerequisite '%s'."
+msgstr "규칙의 필요 항목 ‘%s’ 시도."
+
 msgid "'%s' ought to exist."
 msgstr "‘%s’ 있어야 함."
 

@@ -15,8 +15,9 @@ mod store;
 mod subids;
 use bu_accounts::{self as ac, parse};
 pub use commands::{first_password, renew, sha_rounds, store_hash, yescrypt_cost};
-use bu_bytes::DisplayBytes;
-use bu_messages::{text, tr, Message};
+
+use bu_diag::program;
+use bu_messages::{raw, text, tr, Form, Message, Part};
 use failure::{denied, named, Failure, Kind, Result, Words};
 use std::{
     ffi::{OsStr, OsString},
@@ -81,17 +82,17 @@ fn new_group(v: &[u8]) -> Result<&[u8]> {
     }
 }
 /// The message for a value that cannot be what it is for.
-type Wrong = fn(DisplayBytes) -> Words;
-fn bad_base(v: DisplayBytes) -> Words {
+type Wrong = fn(Shown) -> Words;
+fn bad_base(v: Shown) -> Words {
     named!("%s: invalid base directory '%s'", v)
 }
-fn bad_home(v: DisplayBytes) -> Words {
+fn bad_home(v: Shown) -> Words {
     named!("%s: invalid home directory '%s'", v)
 }
-fn bad_shell(v: DisplayBytes) -> Words {
+fn bad_shell(v: Shown) -> Words {
     named!("%s: invalid shell '%s'", v)
 }
-fn bad_skeleton(v: DisplayBytes) -> Words {
+fn bad_skeleton(v: Shown) -> Words {
     tr!("invalid skeleton directory '%s'", v).into()
 }
 /// A home directory or a shell for a new or changed account.
@@ -139,7 +140,7 @@ fn root_path(args: &Args) -> Result<PathBuf> {
 /// Whether `root` is this system's own. One that cannot be reached is refused.
 fn is_live(root: &Path) -> Result<bool> {
     let found = fs::canonicalize(root).map_err(|e| {
-        let root = bu_diag::option_value(root.as_os_str());
+        let root = shown(root.as_os_str().as_bytes());
         Kind::Status(3).with(named!("%s: cannot access chroot directory %s: %s", root, e))
     })?;
     Ok(found == Path::new("/"))
@@ -327,7 +328,7 @@ pub fn main_under(rules: Rules, tool: &str, version: &str, argv: impl Iterator<I
         None => execute(tool, &args),
     };
     if let Some(why) = others::warning() {
-        tr!("%s: warning: %s", tool, why).tell_line();
+        tr!("%s: warning: %s", program(tool), why).tell_line();
     }
     match result {
         Ok(()) => ExitCode::SUCCESS,

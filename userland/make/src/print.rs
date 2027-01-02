@@ -6,7 +6,7 @@ use crate::{
     Make,
 };
 use bu_messages::{tr, Message};
-use bu_nls::Numbers;
+use crate::text::seen;
 use bu_time::{Timestamp, Zone};
 
 /// The second and nanosecond that a dry run gives to files, as GNU make shows them.
@@ -25,7 +25,7 @@ fn origin_text(var: &Var) -> Message {
 }
 
 fn place_text(file: &[u8], line: u32) -> Message {
-    tr!(" (from '%s', line %lu)", file, line.to_string())
+    tr!(" (from '%s', line %lu)", seen(file), line)
 }
 
 fn add(out: &mut Vec<u8>, parts: &[&[u8]]) {
@@ -57,7 +57,7 @@ fn variable(out: &mut Vec<u8>, before: &[u8], name: &[u8], var: &Var) {
 
 fn recipe_text(out: &mut Vec<u8>, recipe: &Recipe) {
     let from = match &recipe.file {
-        Some(file) => tr!(" (from '%s', line %lu):", file, recipe.first_line().to_string()),
+        Some(file) => tr!(" (from '%s', line %lu):", seen(file), recipe.first_line()),
         None => tr!(" (built-in):"),
     };
     add(out, &[&tr!("#  recipe to execute"), &from]);
@@ -71,6 +71,7 @@ impl Make {
         let zone = Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc());
         let seconds = crate::tree::now() / 1_000_000_000;
         let date = Timestamp::new(seconds, 0).ok().and_then(|time| zone.format(time, "%a %b %e %H:%M:%S %Y").ok()).unwrap_or_default();
+        let date = seen(date);
         let mut out = Vec::new();
         for line in self.version_text().split(|&byte| byte == b'\n').filter(|line| !line.is_empty()) {
             add(&mut out, &[b"# ", line]);
@@ -106,26 +107,24 @@ impl Make {
                 variable(out, b"# ", name, var);
             }
         }
-        add(out, &[&tr!("\n# %u pattern-specific variable values", self.pattern_vars.len().to_string())]);
+        add(out, &[&tr!("\n# %u pattern-specific variable values", self.pattern_vars.len())]);
     }
 
     fn print_directories(&self, out: &mut Vec<u8>) {
         let (files, directories) = self.tree.counts();
         add(out, &[&tr!("\n# Directories\n"), b"\n"]);
-        let directories = directories.to_string();
         add(out, &[&match files {
             0 => tr!("# No files, no impossibilities in %lu directories.", directories),
-            _ => tr!("# %u files, no impossibilities in %lu directories.", files.to_string(), directories),
+            _ => tr!("# %u files, no impossibilities in %lu directories.", files, directories),
         }]);
     }
 
     fn print_rules(&self, out: &mut Vec<u8>) {
         add(out, &[&tr!("\n# Implicit Rules")]);
-        let mut terminal = 0;
-        let mut count = 0;
+        let (mut count, mut terminal) = (0u32, 0u32);
         for (at, rule) in self.rules.iter().enumerate().filter(|(_, rule)| !rule.targets.is_empty()) {
             count += 1;
-            terminal += usize::from(rule.terminal);
+            terminal += u32::from(rule.terminal);
             add(out, &[b"\n", &self.rule_text(at)]);
             if let Some(recipe) = &rule.recipe {
                 recipe_text(out, recipe);
@@ -134,9 +133,7 @@ impl Make {
         if count == 0 {
             add(out, &[&tr!("\n# No implicit rules.")]);
         } else {
-            let share = terminal as f64 / f64::from(count) * 100.0;
-            let share = format!("{share:.1}").replace('.', &String::from_utf8_lossy(&Numbers::current().point));
-            let (count, terminal) = (count.to_string(), terminal.to_string());
+            let share = f64::from(terminal) / f64::from(count) * 100.0;
             add(out, &[&tr!("\n# %u implicit rules, %u (%.1f%%) terminal.", count, terminal, share)]);
         }
     }
@@ -220,7 +217,7 @@ impl Make {
         says(flags.searched, &tr!("#  Implicit rule search has been done."));
         says(!flags.searched, &tr!("#  Implicit rule search has not been done."));
         if let Some(stem) = file.stem.as_deref().or((flags.started && file.recipe.is_some()).then_some(b"")) {
-            says(true, &tr!("#  Implicit/static pattern stem: '%s'", stem));
+            says(true, &tr!("#  Implicit/static pattern stem: '%s'", seen(stem)));
         }
         says(flags.intermediate, &tr!("#  File is an intermediate prerequisite."));
         // What was found without a rule cannot go away either.
@@ -229,7 +226,7 @@ impl Make {
         if !file.peers.is_empty() {
             let mut text = tr!("#  Also makes:");
             for &peer in &file.peers {
-                text = text + " " + &self.files[peer].name;
+                text = text + " " + seen(&self.files[peer].name);
             }
             says(true, &text);
         }
@@ -249,7 +246,7 @@ impl Make {
                     let stamp = Timestamp::new(seconds, part);
                     let form = if part == 0 { "%Y-%m-%d %H:%M:%S" } else { "%Y-%m-%d %H:%M:%S.%N" };
                     let text = stamp.ok().and_then(|time| zone.format(time, form).ok()).unwrap_or_default();
-                    says(true, &tr!("#  Last modified %s", text));
+                    says(true, &tr!("#  Last modified %s", seen(text)));
                 }
                 None => says(true, &tr!("#  File does not exist.")),
             },
@@ -286,7 +283,7 @@ impl Make {
         if self.vpaths.is_empty() {
             add(out, &[&tr!("# No 'vpath' search paths.")]);
         } else {
-            add(out, &[&tr!("\n# %u 'vpath' search paths.", self.vpaths.len().to_string())]);
+            add(out, &[&tr!("\n# %u 'vpath' search paths.", self.vpaths.len())]);
         }
         if self.general_path.is_empty() {
             add(out, &[&tr!("\n# No general ('VPATH' variable) search path.")]);

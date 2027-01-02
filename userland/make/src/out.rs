@@ -1,6 +1,7 @@
 //! What make itself writes: messages, and the lines of recipes. With -O they go to the job that
 //! they belong to, and come out with its output.
 use bu_messages::{tr, Message};
+use crate::text::seen;
 use crate::{
     tree::{remove, Maker},
     Make, Place,
@@ -68,10 +69,10 @@ pub fn choose_directory() -> Vec<Message> {
             Ok(_) => tr!("not a directory"),
             Err(error) => crate::functions::reason_of(&error),
         };
-        texts.push(tr!("%s value %s: %s", variable, name.as_bytes(), reason));
+        texts.push(tr!("%s value %s: %s", variable, seen(name.as_bytes()), reason));
     }
     if !texts.is_empty() {
-        texts.push(tr!("using default temporary directory '%s'", b"/tmp"));
+        texts.push(tr!("using default temporary directory '%s'", "/tmp"));
     }
     texts
 }

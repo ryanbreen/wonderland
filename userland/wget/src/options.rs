@@ -395,7 +395,7 @@ pub(super) struct Stop(pub Message, pub u8);
 /// `line` is a whole line.
 fn usage(line: Message, code: u8) -> Stop {
     let more = tr!("Try `%s --help' for more options.\n", "wget");
-    Stop(line + usage_line() + '\n' + more, code)
+    Stop(line + usage_line() + "\n" + more, code)
 }
 /// What the C library says of an option.
 fn misused(message: &str, parts: &[&dyn Part]) -> Stop {
@@ -492,13 +492,13 @@ fn long(name: &str, word: &str) -> std::result::Result<(usize, bool), Stop> {
         }
     }
     match &fits[..] {
-        [] => Err(misused("%s: unrecognized option '%s%s'", &[&"--", &word])),
+        [] => Err(misused("%s: unrecognized option '%s%s'", &[&"--", &seen(word)])),
         [(index, off, _)] => Ok((*index, *off)),
         _ => {
             let (off, own): (Vec<_>, Vec<_>) = fits.iter().partition(|fit| fit.1);
             let names = off.iter().chain(&own).map(|fit| format!(" '--{}'", fit.2));
-            let text = bu_messages::library("%s: option '%s%s' is ambiguous; possibilities:", &[&"--", &name]);
-            Err(usage(text!("wget: %s%s\n", text, names.collect::<String>()), 2))
+            let text = bu_messages::library("%s: option '%s%s' is ambiguous; possibilities:", &[&"--", &seen(name)]);
+            Err(usage(text!("wget: %s%s\n", text, seen(names.collect::<String>())), 2))
         }
     }
 }
@@ -507,7 +507,7 @@ impl Options {
     /// Set `name`, one of the names in the table without its dashes. The error
     /// is the whole message, which has `label` for the option or the setting.
     fn set(&mut self, label: &str, name: &str, value: OsString) -> std::result::Result<(), Message> {
-        let raw = value.as_bytes();
+        let (raw, label) = (value.as_bytes(), &seen(label));
         let quoted = || bu_quote::marked(&value);
         let on = || match &raw.to_ascii_lowercase()[..] {
             b"on" | b"yes" | b"1" => Ok(true),
@@ -812,7 +812,7 @@ impl Options {
     /// None for a file that cannot be read.
     fn read_settings(&mut self, name: &OsStr) -> std::result::Result<(), Option<Message>> {
         let text = std::fs::read(name).map_err(|_| None)?;
-        let place = name.to_string_lossy();
+        let place = seen(name.as_bytes());
         let mut wrong = Message::default();
         for (index, line) in text.split(|b| *b == b'\n').enumerate() {
             let at = index + 1;
@@ -851,7 +851,7 @@ impl Options {
         }
         if let Some(name) = config {
             return self.read_settings(name).map_err(|text| {
-                let name = name.to_string_lossy();
+                let name = seen(name.as_bytes());
                 let text = text.unwrap_or_default();
                 Stop(text + &tr!("Exiting due to error in %s\n", name), 2)
             });
@@ -861,7 +861,7 @@ impl Options {
                 if let Err(e) = std::fs::metadata(&name) {
                     return Err(Stop(
                         tr!("%s: WGETRC points to %s, which couldn't be accessed because of \
-                             error: %s.\n", "wget", name.to_string_lossy(), bu_diag::reason(&e)),
+                             error: %s.\n", "wget", seen(name.as_bytes()), bu_diag::reason(&e)),
                         1,
                     ));
                 }
@@ -1034,7 +1034,7 @@ impl Options {
                     let no = if off { "no-" } else { "" };
                     return Err(misused(
                         "%s: option '%s%s' doesn't allow an argument",
-                        &[&"--", &format!("{no}{name}")],
+                        &[&"--", &(Message::from(no) + seen(name))],
                     ));
                 }
                 let value = match (kind, attached) {
@@ -1044,7 +1044,7 @@ impl Options {
                     (Flag, None) => "1".into(),
                     (Maybe, None) => "1".into(),
                     (Value, None) => args.pop_front().ok_or_else(|| {
-                        misused("%s: option '%s%s' requires an argument", &[&"--", &name])
+                        misused("%s: option '%s%s' requires an argument", &[&"--", &seen(name)])
                     })?,
                 };
                 // --no-verbose turns --verbose off, and --no-parent is one of its own.
@@ -1057,17 +1057,17 @@ impl Options {
                 let mut letters = &raw[1..];
                 while let Some((&letter, rest)) = letters.split_first() {
                     letters = rest;
-                    let shown = char::from(letter);
+                    let shown = seen(char::from(letter).to_string());
                     if letter == b'n' {
                         // What follows are the letters of -nc, -nv, and so on.
                         if letters.is_empty() {
-                            return Err(misused("%s: option requires an argument -- '%c'", &[b"n"]));
+                            return Err(misused("%s: option requires an argument -- '%c'", &[&"n"]));
                         }
                         for letter in std::mem::take(&mut letters) {
                             let own = [b'n', *letter];
                             let entry = TABLE.iter().find(|entry| entry.1.as_bytes() == own);
                             let Some((_, _, Fixed(value), setting)) = entry else {
-                                let shown = char::from(*letter);
+                                let shown = seen(char::from(*letter).to_string());
                                 return Err(usage(tr!("%s: illegal option -- `-n%c'\n", "wget", shown), 1));
                             };
                             words.push(("no".into(), *setting, value.into()));
@@ -1099,7 +1099,7 @@ impl Options {
         for (_, setting, _) in &words {
             let text = match *setting {
                 "help" => bu_messages::help(HELP),
-                "version" => (bu_diag::version_text("wget", env!("CARGO_PKG_VERSION")) + "\n").into(),
+                "version" => seen(bu_diag::version_text("wget", env!("CARGO_PKG_VERSION")) + "\n"),
                 _ => continue,
             };
             return Err(Stop(text, 0));
@@ -1243,7 +1243,7 @@ impl Options {
                 let pattern = spider::Pattern::new(text.as_bytes(), self.perl);
                 *regex = Some(pattern.map_err(|error| {
                     let text = bu_quote::marked(text);
-                    Stop(tr!("Invalid regular expression %s, %s\n", text, error), 1)
+                    Stop(tr!("Invalid regular expression %s, %s\n", text, seen(error)), 1)
                 })?);
             }
         }

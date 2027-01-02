@@ -1,6 +1,7 @@
 //! The jobserver: a fifo or a pipe with one byte for each job that may run besides the first one
 //! of each make. Whoever takes a byte puts it back when its job is done.
 use bu_messages::{tr, Message};
+use crate::text::seen;
 use crate::tree::{remove, Maker};
 use bu_sys::{
     events::{Interest, Poller},
@@ -111,14 +112,14 @@ impl Server {
         if let Some(path) = auth.strip_prefix(b"fifo:") {
             let path = Path::new(OsStr::from_bytes(path));
             let mut server = Self::open_fifo(path)
-                .map_err(|error| Some(tr!("cannot open jobserver %s: %s", path.display(), crate::functions::reason_of(&error))))?;
+                .map_err(|error| Some(tr!("cannot open jobserver %s: %s", seen(path.as_os_str().as_bytes()), crate::functions::reason_of(&error))))?;
             server.auth = auth.to_vec();
             server.joined = true;
             return Ok(server);
         }
         let numbers: Option<Vec<i32>> = shown.split(',').map(|number| number.parse().ok()).collect();
         let Some([reader, writer]) = numbers.as_deref().and_then(|numbers| <[i32; 2]>::try_from(numbers).ok()) else {
-            return Err(Some(tr!("invalid --jobserver-auth string '%s'", shown)));
+            return Err(Some(tr!("invalid --jobserver-auth string '%s'", seen(shown))));
         };
         // They are closed if the recipe above did not say that this is a make.
         if reader < 0 || writer < 0 || shell::access(reader).is_err() || shell::access(writer).is_err() {

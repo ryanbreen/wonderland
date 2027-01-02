@@ -271,7 +271,7 @@ fn a_home_of_another_source_stays() {
         (vec![user("b", "/home/a/b")], Some("down".into()), Some(format!("user 'b' has a home in {place} too"))),
         (vec![], Some("down".into()), Some(format!("another user can have {place} too: down"))),
     ] {
-        assert_eq!(removal.shares_home(&db, &f.0, true, &(users, unasked)).unwrap(), wanted.map(Into::into));
+        assert_eq!(removal.shares_home(&db, &f.0, true, &(users, unasked)).unwrap(), wanted.map(raw));
     }
 }
 
