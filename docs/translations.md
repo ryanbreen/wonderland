@@ -44,8 +44,8 @@ For each language, a command asks in this order:
 2. our own catalog for that language.
 
 Then comes the next language, and English at the end. The catalogs of the originals come first, because a command
-then says what the other programs of the system say. We tried it on Debian 13 with 109 mistakes and everyday runs
-of the commands above. In German, 99 come out word for word as the originals write them, and the other ten have words or quotation
+then says what the other programs of the system say. We tried it on Debian 13 with 111 mistakes and everyday runs
+of the commands above. In German, 101 come out word for word as the originals write them, and the other ten have words or quotation
 marks that no catalog of the original has in German and ours has. With our catalogs first, a command
 would say nearly everything in other words than its neighbors. Texts of `--help` are always from our catalogs,
 because they are not the original's texts.
@@ -142,7 +142,8 @@ English, and nothing looks at the finished message again.
 - Give a message to `Diagnostics::error` or its neighbors in `bu-diag`, write it with `tell` or `tell_line` to standard
   error, or write its bytes with `write_all`.
 - `message + "\n"` and `message += part` add to one.
-- `io::Error::other(tr!(..))` carries a message, and `bu_diag::reason(&error)` gives it back.
+- `io::Error::other(tr!(..))` carries a message, and `bu_diag::reason(&error)` gives it back. An error type of your own
+  around a `Message` does not do that by itself: give it a function that returns the message, and write that.
 - A message is no `String` and has no `Display`, because it need not be UTF-8. So `format!` and `eprintln!` with one do not
   compile, and the compiler finds each place to change. `lossy` makes a `String` of one, for the commands that are not
   brought over and speak English.
@@ -169,6 +170,8 @@ A command that does not call `bu_messages::begin` speaks English, whatever the s
 2. Put each message into `tr!` or `trn!`, and give the text of `--help` to `bu_messages::help`. Do the same in the
    crates that only this command uses, and let their functions give a `Message` where they gave a `String`.
    Quote names with `bu_quote::marked`, and replace `bu_diag::file_error` by `bu_diag::reason`.
+   When a shared crate changes, run `cargo check` on its other users for Linux too, because some of their code is for no other
+   system. A function that only English programs call can give them `lossy` text, as those for logins do.
 3. Add the command to `COMMANDS` in `scripts/translations.py`, with the folders that have its messages. The script fails for a folder
    that calls `begin` and is not there.
 4. Ask which templates the original's catalogs know, and make ours the same where only a part's kind or a mark differs:
