@@ -845,7 +845,7 @@ impl Parser<'_> {
     }
 
     /// Look at the ends of each range, and at what the locale has between them.
-    fn ranges(&self, items: &mut [Item], negate: bool) -> Result<()> {
+    fn ranges(&self, items: &mut Vec<Item>, negate: bool) -> Result<()> {
         let plain_digits = self.plain_digits && !negate;
         let is_plain = |item: &Item| match item {
             Item::Range(lo, hi) => plain_digits && lo.is_ascii_digit() && hi.is_ascii_digit(),
@@ -854,6 +854,11 @@ impl Parser<'_> {
         };
         let is_plain = self.prog.charset == Charset::Bytes || items.iter().all(is_plain);
         let places = if is_plain { None } else { (self.places)() };
+        // The bytes of the C locale are taken as they are, and a letter is in the range if
+        // either of its cases is.
+        if self.prog.icase && self.prog.charset != Charset::Bytes {
+            self.capitals(items, places.is_none());
+        }
         for item in items {
             if let (Item::Equivalent(c), Some(places)) = (&item, &places) {
                 *item = Item::Runs(places.same(*c));
@@ -865,10 +870,7 @@ impl Parser<'_> {
                 }
                 continue;
             };
-            let place = |c| {
-                let c = if self.prog.icase { super::upper(c) } else { c };
-                places.place(c).ok_or(Error::Collation)
-            };
+            let place = |c| places.place(c).ok_or(Error::Collation);
             let (first, last) = (place(lo)?, place(hi)?);
             *item = match first > last {
                 true => self.nothing()?,
@@ -876,6 +878,22 @@ impl Parser<'_> {
             };
         }
         Ok(())
+    }
+
+    /// Without case, a range goes from the capital of its first end to that of its
+    /// last, and a letter is in it if its capital is.
+    fn capitals(&self, items: &mut Vec<Item>, by_number: bool) {
+        let mut rest = Vec::new();
+        for item in items.iter_mut() {
+            let Item::Range(lo, hi) = item else { continue };
+            (*lo, *hi) = (super::upper(*lo), super::upper(*hi));
+            // The small letters between its ends are in it only by their capitals.
+            if by_number && ('B'..='`').contains(lo) && *hi > 'z' {
+                rest.push(Item::Range('{', *hi));
+                *hi = '`';
+            }
+        }
+        items.append(&mut rest);
     }
 
     /// A range whose end comes before its start.

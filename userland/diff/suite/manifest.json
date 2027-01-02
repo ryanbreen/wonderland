@@ -449,6 +449,7 @@
     {"id": "labels-before-color", "argv": ["--label=a", "--label=b", "--label=c", "--color=x", "one", "two"], "source": "gnu", "fixture": "mixed"},
     {"id": "width-before-option", "argv": ["-W", "x", "--h=1", "one", "two"], "source": "gnu", "fixture": "mixed"},
     {"id": "directory-ends-merge", "argv": ["-D", "X", "--from-file=dir", "dir", "one", "none"], "source": "gnu", "fixture": "mixed"},
-    {"id": "input-ends-directory", "argv": ["--from-file=dir", "-", "none"], "source": "gnu", "fixture": "mixed"}
+    {"id": "input-ends-directory", "argv": ["--from-file=dir", "-", "none"], "source": "gnu", "fixture": "mixed"},
+    {"id": "missing-after-options", "argv": ["a", "-u"], "source": "gnu"}
   ]
 }

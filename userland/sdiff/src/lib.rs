@@ -70,7 +70,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             _ => {}
         }
     }
-    match run(parsed) {
+    let last = args.last().cloned().unwrap_or_else(|| "sdiff".into());
+    match run(parsed, &last) {
         Ok(status) => ExitCode::from(status),
         Err(e) => match e.get_ref().and_then(|e| e.downcast_ref::<Usage>()) {
             Some(Usage(name, reason)) => refuse(name, reason),
@@ -206,7 +207,7 @@ fn choose(
     }
 }
 
-fn run(p: Parsed) -> io::Result<u8> {
+fn run(p: Parsed, last: &OsStr) -> io::Result<u8> {
     let mut patterns = Vec::new();
     let (mut expand, mut ignore_tabs, mut tab) = (false, false, 8);
     let mut opts = bu_diff::Options::default();
@@ -299,7 +300,7 @@ fn run(p: Parsed) -> io::Result<u8> {
     };
     let [a, b] = p.operands.as_slice() else {
         return Err(match p.operands.as_slice() {
-            [] => usage("missing operand after", OsStr::new("sdiff")),
+            [] => usage("missing operand after", last),
             [only] => usage("missing operand after", only),
             [_, _, extra, ..] => usage("extra operand", extra),
             _ => unreachable!(),

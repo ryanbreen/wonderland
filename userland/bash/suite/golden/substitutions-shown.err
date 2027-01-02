@@ -1,0 +1,9 @@
+++ echo 1
+++ echo 2
++ for i in $(echo 1; echo 2)
++ :
++ for i in $(echo 1; echo 2)
++ :
++ case $(echo a; :) in
+++ echo a
+++ :

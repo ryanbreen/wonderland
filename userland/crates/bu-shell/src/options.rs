@@ -273,14 +273,10 @@ pub struct Shown {
 /// it has none.
 pub fn assignment_line(shell: &Shell, name: &[u8]) -> Option<Bytes> {
     let charset = shell.charset();
-    let variable = shell.variables.get(name)?;
-    let (array, value) = if variable.reference {
-        (None, variable.text().cloned())
-    } else {
-        let array = shell.with_variable(name, |v| v.is_array().then(|| v.written(charset)));
-        let array = array.filter(|_| shell.bash);
-        (array.flatten(), shell.value(name))
-    };
+    let (array, value) = shell.with_listed(name, |v| {
+        let array = (v.is_array() && shell.bash).then(|| v.written(charset));
+        (array, v.text().cloned())
+    })?;
     let value = match array {
         Some(list) => list?,
         None => {

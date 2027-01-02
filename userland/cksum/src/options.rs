@@ -152,6 +152,16 @@ pub(super) fn parse<'a>(
     if opts.raw && parsed.operands.len() > 1 {
         return Err(diag.error("the --raw option is not supported with multiple files", 1));
     }
+    if opts.tag && mode == Some(false) {
+        return Err(diag.usage(
+            if name == "cksum" {
+                "--text mode is only supported with --untagged"
+            } else {
+                "--tag does not support --text mode"
+            },
+            1,
+        ));
+    }
     if opts.check {
         if opts.zero {
             return Err(diag.usage(
@@ -174,16 +184,6 @@ pub(super) fn parse<'a>(
     } else if let Some((_, option)) = verifying.iter().find(|(given, _)| *given) {
         return Err(diag.usage(
             format!("the --{option} option is meaningful only when verifying checksums"),
-            1,
-        ));
-    }
-    if opts.tag && mode == Some(false) {
-        return Err(diag.usage(
-            if name == "cksum" {
-                "--text mode is only supported with --untagged"
-            } else {
-                "--tag does not support --text mode"
-            },
             1,
         ));
     }

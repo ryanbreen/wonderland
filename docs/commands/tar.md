@@ -4,7 +4,7 @@
 
 Create, edit, compare, list, or extract archives.
 
-Compared with **GNU tar 1.35**, the version in Debian 13, in 433 of its [449 test cases](../../userland/tar/suite).
+Compared with **GNU tar 1.35**, the version in Debian 13, in 435 of its [451 test cases](../../userland/tar/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -106,7 +106,7 @@ Choose one operation. Creation walks directories recursively. Listing and extrac
   Read subsequent lists as NUL-separated names, including embedded newlines. This enables verbatim mode. The negative form restores newline separation and ordinary list processing.
 
 - **`--verbatim-files-from`**, **`--no-verbatim-files-from`**\
-  Take each entry literally, preserving backslashes and treating option lines as names. The negative form restores option and escape processing without changing the separator. In ordinary lists, `-CDIR` and `-C` DIR change the directory for following names. An option that no list can have is reported with its line number. Tar continues reading later names and exits with status 2.
+  Take each entry literally, preserving backslashes and treating option lines as names. The negative form restores option and escape processing without changing the separator. In ordinary lists, `-CDIR` and `-C` DIR change the directory for following names, and so does `--directory`. A line can have several options, and quotes around a name, as in `-C` 'my files'. An option that no list can have is reported with its line number. Tar continues reading later names and exits with status 2.
 
 - **`--unquote`**, **`--no-unquote`**\
   Decode backslash escapes in subsequent operands and ordinary list entries (the default), or leave backslashes intact. A backslash can introduce one to three octal digits. For example, \\377 represents the byte 255.

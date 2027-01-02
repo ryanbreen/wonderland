@@ -92,6 +92,7 @@
     {"id": "prefix-spaces", "argv": ["-p", "  "], "source": "gnu"},
     {"id": "late-width", "argv": ["-u", "-40"], "source": "gnu"},
     {"id": "short-width-replaced", "argv": ["-5u", "-w", "8"], "source": "gnu"},
-    {"id": "last-width-counts", "argv": ["-w", "y", "-w", "8"], "source": "gnu"}
+    {"id": "last-width-counts", "argv": ["-w", "y", "-w", "8"], "source": "gnu"},
+    {"id": "long-paragraph", "argv": [], "source": "gnu"}
   ]
 }

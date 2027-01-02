@@ -1,0 +1,2 @@
+declare -A m=([key]="v" )
+declare -A n=(["a b"]="1" )

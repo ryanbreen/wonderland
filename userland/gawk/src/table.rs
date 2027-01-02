@@ -226,6 +226,8 @@ pub(super) struct Table {
     /// All else, and how many of them are integers. None of these has a place in the row.
     entries: Vec<Entry>,
     loose: usize,
+    /// Whether the first subscript that came into the empty table was a text.
+    texts: bool,
     // Each used slot holds a hash and the position of its entry plus one.
     // The length is a power of two, and a third of the slots stay free.
     index: Vec<(u32, u32)>,
@@ -244,6 +246,7 @@ impl Table {
     }
     fn clear_apart(&mut self) {
         self.loose = 0;
+        self.texts = false;
         if self.entries.is_empty() {
             return;
         }
@@ -387,6 +390,7 @@ impl Table {
             self.arrange(self.index.len() * 2);
             slot = self.slot(look, hash).0;
         }
+        self.texts |= self.len() == 0 && matches!(look, Look::Bytes(_));
         self.loose += usize::from(matches!(look, Look::Int(_)));
         self.entries.push(Entry {
             hash,
@@ -537,6 +541,7 @@ impl Table {
             self.index[i].1 = at as u32 + 1;
         }
         self.entries.swap_remove(at);
+        self.texts &= self.len() > 0;
     }
     /// Give up a row that is mostly free, which a loop over the array would have to walk.
     #[cold]
@@ -563,6 +568,15 @@ impl Table {
     /// The subscripts that have no place in the row.
     pub(super) fn apart(&self) -> impl Iterator<Item = &Key> {
         self.entries.iter().map(|e| &e.key)
+    }
+    /// The integer that KEY is where a sort finds equal values, or nothing if it counts as a text
+    /// there: so do all subscripts of an array that began with a text, and those past 32 bits.
+    pub(super) fn counts(&self) -> impl Fn(&Key) -> Option<i64> + use<> {
+        let texts = self.texts;
+        move |key| match *key {
+            Key::Int(n) if !texts => i32::try_from(n).is_ok().then_some(n),
+            _ => None,
+        }
     }
     /// All integers.
     pub(super) fn numbers(&self) -> impl Iterator<Item = i64> + '_ {

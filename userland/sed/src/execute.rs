@@ -6,7 +6,7 @@ use crate::{
 };
 use bu_bytes::{ByteSlice, ByteString};
 use std::{
-    io::{self, Write},
+    io::{self, BufRead, BufReader, Write},
     os::unix::process::CommandExt,
     process::{Command, Stdio},
 };
@@ -395,7 +395,13 @@ pub fn run(
                             .arg(command.as_os_str())
                             .stdout(Stdio::piped())
                             .spawn()?;
-                        let copied = io::copy(&mut child.stdout.take().unwrap(), &mut out.dest);
+                        let mut text = BufReader::new(child.stdout.take().unwrap());
+                        // A line that was printed without its end gets it before more text.
+                        let copied = text.fill_buf().map(|ready| !ready.is_empty());
+                        let copied = copied.and_then(|some| match some {
+                            true => out.begin().and_then(|()| io::copy(&mut text, &mut out.dest)),
+                            false => Ok(0),
+                        });
                         child.wait()?;
                         copied?;
                     }

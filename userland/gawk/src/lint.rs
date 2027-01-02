@@ -33,7 +33,7 @@ pub(super) enum Once {
 }
 
 /// A number as %g has it.
-fn general(n: f64) -> String {
+pub(super) fn general(n: f64) -> String {
     let mut out = Vec::new();
     float(&mut out, n, b'g', 6);
     String::from_utf8_lossy(&out).into_owned()

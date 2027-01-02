@@ -43,6 +43,7 @@
     {"id": "end-emphasis-linux", "argv": ["-T", "linux", "sgr0"], "source": "gnu"},
     {"id": "stand-out-screen", "argv": ["-T", "screen", "smso"], "source": "gnu"},
     {"id": "end-underline-vt102", "argv": ["-T", "vt102", "rmul"], "source": "gnu"},
-    {"id": "no-faint-vt220", "argv": ["-T", "vt220", "dim"], "source": "gnu"}
+    {"id": "no-faint-vt220", "argv": ["-T", "vt220", "dim"], "source": "gnu"},
+    {"id": "unknown-terminal-alone", "argv": ["-T", "no-such-terminal"], "source": "gnu"}
   ]
 }

@@ -219,8 +219,12 @@ fn walk(
     let (seen, total, looked, before, levels) = Default::default();
     let mut count = Count { settings, out, seen, total, looked, before, levels };
     let mut failed = |path: &Path, action, err| {
-        let name = bu_quote::diagnostic(path);
-        DIAG.error(format!("cannot {action} {name}: {}", bu_diag::file_error(&err)), 1);
+        if path.as_os_str().is_empty() {
+            DIAG.error("invalid zero-length file name", 1);
+        } else {
+            let name = bu_quote::diagnostic(path);
+            DIAG.error(format!("cannot {action} {name}: {}", bu_diag::file_error(&err)), 1);
+        }
         *status = 1;
     };
     for root in paths {

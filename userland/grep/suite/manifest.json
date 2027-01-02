@@ -980,6 +980,7 @@
     {"id": "include-link-loop", "argv": ["-R", "--include=*.c", "int"], "source": "gnu", "fixture": "links"},
     {"id": "perl-same-pattern-twice", "argv": ["-P", "-e", "a", "-e", "a"], "source": "gnu"},
     {"id": "links-and-recursive", "argv": ["-R", "-r", "x", "d"], "source": "gnu", "fixture": "link-in-folder"},
-    {"id": "excluded-operand-is-opened", "argv": ["--exclude=*.skip", "hit", "a.skip", "gone.skip", "data"], "source": "gnu", "fixture": "excluded"}
+    {"id": "excluded-operand-is-opened", "argv": ["--exclude=*.skip", "hit", "a.skip", "gone.skip", "data"], "source": "gnu", "fixture": "excluded"},
+    {"id": "range-without-case", "argv": ["-in", "-e", "[a-c]x", "-e", "^[X-Z]$"], "source": "gnu"}
   ]
 }

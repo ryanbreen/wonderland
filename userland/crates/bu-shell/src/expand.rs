@@ -313,7 +313,12 @@ impl Shell {
         };
         let ignored = self.ignored_names.as_ref();
         let Some(ignored) = ignored.filter(|ignored| !ignored.is_empty()) else {
-            return pattern::glob(field, &how, &|| self.collation());
+            let mut found = pattern::glob(field, &how, &|| self.collation());
+            if self.dash {
+                // It has the names in the order of their bytes in every locale.
+                found.sort_unstable();
+            }
+            return found;
         };
         how.itself = false;
         let charset = how.rules.charset;
@@ -1024,7 +1029,7 @@ impl Shell {
                     let Some(place) = place else {
                         let name = [b"$", &spelled(name)[..]].concat();
                         self.error_about(&name, "cannot assign in this way");
-                        return Err(self.abort());
+                        return Err(self.fail_line());
                     };
                     let value = self.expand_at(Role::Value, &word.0, flags & QUOTED)?;
                     let value = value.bytes;

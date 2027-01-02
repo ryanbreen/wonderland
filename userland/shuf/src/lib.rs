@@ -68,15 +68,18 @@ use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
 /// An input up to this size is read as a whole.
 const SMALL: u64 = 8 << 20;
 
-struct LazySource(std::ffi::OsString, Option<File>);
-impl Read for LazySource {
+struct Source<'a>(&'a std::ffi::OsStr, Option<File>);
+impl Source<'_> {
+    fn open(&self) -> io::Result<File> {
+        File::open(self.0).map_err(|e| bu_diag::labeled(bu_diag::input_name(self.0), e))
+    }
+}
+impl Read for Source<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let name = bu_quote::locale(self.0);
         if self.1.is_none() {
-            let file = File::open(&self.0);
-            let file = file.map_err(|e| bu_diag::labeled(bu_diag::input_name(&self.0), e))?;
-            self.1 = Some(file);
+            self.1 = Some(self.open()?);
         }
-        let name = bu_quote::locale(&self.0);
         match self.1.as_mut().unwrap().read(buf) {
             Ok(0) => Err(io::Error::other(format!("{name}: end of file"))),
             read => read.map_err(|e| bu_diag::labeled(format!("{name}: read error"), e)),
@@ -90,12 +93,12 @@ impl Read for Pool {
     }
 }
 
-struct Draw {
-    source: BufReader<Box<dyn Read>>,
+struct Draw<'a> {
+    source: BufReader<Box<dyn Read + 'a>>,
     value: u128,
     span: u128,
 }
-impl Draw {
+impl Draw<'_> {
     /// A number below `n`.
     fn below(&mut self, n: usize) -> io::Result<usize> {
         // Up to here the span stays within 64 bits, whose divisions are much quicker.
@@ -187,7 +190,7 @@ impl Records {
 /// Draw from the records of a large file as if all of them were kept, but keep only those that
 /// are drawn: the file is read once to count its records, and once more for those. `None` when
 /// as many are asked for as there are, or more.
-fn sample(mut file: &File, wanted: usize, end: u8, draw: &mut Draw) -> io::Result<Option<Records>> {
+fn sample(mut file: &File, wanted: usize, end: u8, draw: &mut Draw<'_>) -> io::Result<Option<Records>> {
     let reading = |e| bu_diag::labeled("read error", e);
     let start = file.stream_position().map_err(reading)?;
     let mut input = BufReader::with_capacity(bu_io::PIECE, file);
@@ -296,7 +299,7 @@ fn replace(path: &OsStr, data: &[u8]) -> io::Result<()> {
 }
 
 /// What is left to do when the records are there.
-struct Emit {
+struct Emit<'a> {
     lines: Records,
     /// The first number of a range, and how many it has.
     range: Option<(usize, usize)>,
@@ -306,9 +309,9 @@ struct Emit {
     wanted: usize,
     repeat: bool,
     end: u8,
-    draw: Draw,
+    draw: Draw<'a>,
 }
-impl Emit {
+impl Emit<'_> {
     fn run(&mut self, out: &mut impl Write) -> io::Result<()> {
         if self.repeat {
             return self.repeated(out);
@@ -444,8 +447,8 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             bu_quote::locale(extra)
         )));
     }
-    let source: Box<dyn Read> = if let Some(path) = random_path {
-        Box::new(LazySource(path.to_os_string(), None))
+    let source: Box<dyn Read + '_> = if let Some(path) = random_path {
+        Box::new(Source(path, None))
     } else {
         Box::new(Pool)
     };
@@ -555,6 +558,12 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         }
     }
     let size = range.map_or(lines.places.len(), |r| r.1);
+    if let Some(path) = random_path.filter(|_| repeat || limit != Some(0)) {
+        // It must be there even if one record, or a part of an empty file, needs no draw.
+        if size == 1 || size == 0 && limit.is_some() && !echo && range.is_none() {
+            Source(path, None).open()?;
+        }
+    }
     if repeat && size == 0 && limit != Some(0) {
         return Err(io::Error::other("no lines to repeat"));
     }

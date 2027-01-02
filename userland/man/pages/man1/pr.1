@@ -79,7 +79,8 @@ Show control characters as ^X, and other bytes that are not printable ASCII in
 octal, such as \e303. With \-v control characters are in octal too.
 .TP
 .B \-w N
-Use width N for headings and multiple columns. The default is 72.
+Use width N for headings and columns. The default is 72. One column, as with \-1, is cut only where
+\-w or \-W is given.
 Use \-W N to limit a single column too. A \-w after it takes that limit away, but
 not the width.
 .TP

@@ -40,7 +40,9 @@ pub fn image(input: &Input) -> Option<Match> {
     let signed = input.slice(start, 4).is_some_and(|s| s == b"PE\0\0");
     let coff = start.checked_add(4).and_then(|at| input.slice(at, 20));
     let Some(coff) = coff.filter(|_| signed) else {
-        let old = input.slice(start, 64).and_then(|header| segmented(input, &header));
+        let old = input
+            .slice(start, 64)
+            .and_then(|header| segmented(input, &header));
         let linear = || {
             let header = input.slice(start, 20)?;
             let (words, extensions) = linear(&header)?;
@@ -72,7 +74,11 @@ pub fn image(input: &Input) -> Option<Match> {
     };
     let windows = |system: &str, use_: &str| {
         let version = |at| le16(&optional, at).unwrap_or(0);
-        let use_ = if library && use_ != "native" { "DLL" } else { use_ };
+        let use_ = if library && use_ != "native" {
+            "DLL"
+        } else {
+            use_
+        };
         match wine.filter(|_| system.starts_with("MS")) {
             Some(wine) => format!("{wine} ({use_})"),
             None => format!("{system} {}.{:02} ({use_})", version(48), version(50)),
@@ -218,6 +224,28 @@ fn linear(header: &[u8]) -> Option<(String, &'static str)> {
         _ => ", unknown CPU",
     };
     Some((text, extensions))
+}
+
+/// A COM program has no header. These start with an instruction of the 8086 that such a program
+/// often begins with: a move to AX, or a short jump ahead in the file.
+pub fn command(head: &[u8]) -> Option<Match> {
+    let &[first, second, third, fourth, ref rest @ ..] = head else {
+        return None;
+    };
+    let starts = match first {
+        0xb8 => true,
+        0xeb => second < 0x80 && head.len() > 30.max(usize::from(second) + 2),
+        _ => false,
+    };
+    let word = |b: [u8; 4]| format!("{:08x}", u32::from_be_bytes(b));
+    let mut text = format!(
+        "DOS executable (COM), start instruction 0x{}",
+        word([first, second, third, fourth])
+    );
+    if let Some(more) = rest.first_chunk() {
+        text = text + " " + &word(*more);
+    }
+    starts.then(|| Match::new(text, "application/x-dosexec").extensions("com"))
 }
 
 /// An object starts with the COFF header and has no optional one. It lacks a

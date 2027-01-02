@@ -2132,6 +2132,7 @@ dependencies = [
  "bu-opt",
  "bu-screen",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]
@@ -2435,6 +2436,7 @@ name = "diff"
 version = "0.1.5"
 dependencies = [
  "bu-bytes",
+ "bu-collate",
  "bu-color",
  "bu-diag",
  "bu-diff",

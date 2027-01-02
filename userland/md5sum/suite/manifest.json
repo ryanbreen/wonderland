@@ -185,6 +185,7 @@
       "id": "byte-input",
       "argv": [],
       "source": "gnu"
-    }
+    },
+    {"id": "tag-and-text-first", "argv": ["--tag", "-t", "-c"], "source": "gnu"}
   ]
 }

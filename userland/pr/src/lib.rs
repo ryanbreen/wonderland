@@ -402,8 +402,10 @@ fn run(args: &[OsString]) -> Result<ExitCode, ExitCode> {
         style.margins = false;
         style.discard = false;
     }
-    // One file that -m prints by itself is cut only where a width is given.
-    let multi = columns_given || style.merge && (files.len() > 1 || width_given);
+    // One column, or one file that -m prints by itself, is cut only where a
+    // width is given.
+    let several = style.columns > 1 || style.merge && files.len() > 1;
+    let multi = several || (columns_given || style.merge) && width_given;
     style.clip = page_width && !uncut;
     if let Some(string) = string {
         // The string replaces what -s asked for. The columns keep their width,

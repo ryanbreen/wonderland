@@ -451,7 +451,9 @@ pub(super) fn describe(
         }
         Some(_) => {}
     }
-    out.write_all(b"\n")?;
+    // With -0, the names of cpio alone end as those that it reads.
+    let bare = !o.tar && o.null && !detail;
+    out.write_all(if bare { b"\0" } else { b"\n" })?;
     if o.op == b't' && o.display.detailed {
         for (mark, text) in [("s", e.labels.context.clone()), ("a", e.labels.line())] {
             if let Some(text) = text {

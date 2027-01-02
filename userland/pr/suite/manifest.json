@@ -145,6 +145,8 @@
     {"id": "first-number-of-a-later-page", "argv": ["-t", "-l", "3", "-n", "-N", "5", "+2"], "source": "gnu"},
     {"id": "blank-after-a-number", "argv": ["-t", "-n 2", "-i"], "source": "gnu"},
     {"id": "one-file-merged", "argv": ["-t", "-m"], "source": "gnu"},
-    {"id": "short-tab-stops-in-columns", "argv": ["-t", "-2", "-e4", "-w", "40"], "source": "gnu"}
+    {"id": "short-tab-stops-in-columns", "argv": ["-t", "-2", "-e4", "-w", "40"], "source": "gnu"},
+    {"id": "one-column-runs-on", "argv": ["-t", "-1"], "source": "gnu"},
+    {"id": "one-column-cut", "argv": ["-t", "-1", "-w", "50"], "source": "gnu"}
   ]
 }

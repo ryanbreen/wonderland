@@ -55,7 +55,7 @@
         "empty.log",
         "c.log"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "force-empty"
     },
     {

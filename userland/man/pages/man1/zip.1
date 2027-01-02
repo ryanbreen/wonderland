@@ -7,7 +7,8 @@ zip \- create, change, or repair a ZIP archive
 .SH DESCRIPTION
 Add the files to the archive, or replace the entries that it has for them.
 An archive name without a dot gains .zip.
-Use a dash as the archive for standard output, or as a file for standard input.
+Use a dash as the archive for standard output, or as a file for standard input. If that is
+a regular file, its entry has the time and the mode of the file.
 An archive is replaced only after the new one has been written.
 .PP
 Options can stand anywhere, and long ones can be cut short.

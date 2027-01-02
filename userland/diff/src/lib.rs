@@ -140,6 +140,8 @@ fn report_after(out: &mut impl Write, e: &[u8]) {
 struct Job<'a> {
     p: bu_opt::Parsed<'a>,
     exclude: Vec<OsString>,
+    /// The order of names, once a directory needs it.
+    collation: std::cell::OnceCell<bu_collate::Collation>,
     ignore: Vec<Regex>,
     functions: Vec<Regex>,
     format: Format,
@@ -190,6 +192,7 @@ fn run(
     let mut job = Job {
         p,
         exclude: vec![],
+        collation: Default::default(),
         ignore: vec![],
         functions: vec![],
         format: Format::Normal,
@@ -348,7 +351,14 @@ fn run(
     }
     if from.is_none() && to.is_none() {
         if names.len() < 2 {
-            let last = args.last().map_or(b"diff".as_slice(), |s| s.as_bytes());
+            // The operands come last, wherever they were.
+            let last = job
+                .p
+                .operands
+                .last()
+                .copied()
+                .or(args.last().map(|s| s.as_os_str()));
+            let last = last.map_or(b"diff".as_slice(), |s| s.as_bytes());
             return Err(usage(&[b"missing operand after '", last, b"'"]));
         }
         if let Some(name) = names.get(2) {
@@ -498,6 +508,9 @@ fn output_error(e: io::Error) -> String {
     format!("standard output: {}", bu_diag::file_error(&e))
 }
 impl Job<'_> {
+    fn collation(&self) -> &bu_collate::Collation {
+        self.collation.get_or_init(bu_collate::Collation::current)
+    }
     fn has(&self, key: &str) -> bool {
         self.p.options.iter().any(|o| o.name == key)
     }
@@ -935,10 +948,14 @@ impl Job<'_> {
                     .exclude
                     .iter()
                     .any(|p| bu_walk::matches(p, &child.name))
-                    && first.is_none_or(|first| child.name.as_os_str() >= first)
+                    && first.is_none_or(|first| {
+                        let name = child.name.as_encoded_bytes();
+                        let order = self.collation().compare(name, first.as_encoded_bytes());
+                        order.is_ge()
+                    })
             });
         }
-        let pairs = pairs::pairs(&mut lists, fold);
+        let pairs = pairs::pairs(&mut lists, fold, self.collation());
         let held = match held {
             [Some(l), Some(r)] if quick => Some([l, r]),
             held => {

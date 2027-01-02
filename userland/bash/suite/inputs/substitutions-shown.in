@@ -1,0 +1,7 @@
+f() { x=$(echo  a;echo b | tr a b
+if true;then echo c;fi
+( cd /;pwd )); y=$( (echo d) ); cat <(echo  1;echo 2) >/dev/null; }
+declare -f f
+set -x
+for i in $(echo  1;echo 2); do :; done
+case $(echo  a;:) in a) ;; esac

@@ -1,0 +1,2 @@
+environment: line 1: $1: unbound variable
+{prog}: line 1: R: readonly variable

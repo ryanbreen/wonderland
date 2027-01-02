@@ -287,7 +287,10 @@ fn vorbis_encoder(head: &[u8], text: &mut Vec<u8>) {
     };
     text.extend(b", created by: ");
     text.extend(maker);
-    let version = match name.get(maker.len() + 1..maker.len() + 9).unwrap_or_default() {
+    let version = match name
+        .get(maker.len() + 1..maker.len() + 9)
+        .unwrap_or_default()
+    {
         [b'2', b'0', b'0', b'0' | b'1', ..] if maker == makers[0] => "pre-1.0 CVS",
         b"20011217" => "1.0 RC3",
         b"20020717" => "1.0",

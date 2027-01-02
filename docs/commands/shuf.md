@@ -4,7 +4,7 @@
 
 Sample records in random order.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [23 test cases](../../userland/shuf/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [24 test cases](../../userland/shuf/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

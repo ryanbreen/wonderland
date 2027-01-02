@@ -4,7 +4,7 @@
 
 Create a private temporary file or directory.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 11 of its [13 test cases](../../userland/mktemp/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 13 of its [15 test cases](../../userland/mktemp/suite).
 
 ## Examples
 

@@ -48,7 +48,9 @@ const PLAIN: &str = "text/plain";
 const REACH: usize = 8192;
 
 type Find = fn(&[u8]) -> Option<Kind>;
-const FORMATS: [Find; 9] = [data, markup, message, object, patterns, difference, page, key, image];
+const FORMATS: [Find; 9] = [
+    data, markup, message, object, patterns, difference, page, key, image,
+];
 
 /// Text that its first bytes name, so that no words about its characters follow.
 pub fn marked(head: &[u8], text: &Text) -> Option<Match> {
@@ -323,7 +325,9 @@ fn data(text: &[u8]) -> Option<Kind> {
         return Some(kind("modulefile", "text/x-modulefile").end(Bare));
     }
     // M. Winterhoff, "Windows Help File Format", and the list of Wikipedia, "Help Contents".
-    let mut base = lines(text).take(4).filter_map(|line| line.strip_prefix(b":Base "));
+    let mut base = lines(text)
+        .take(4)
+        .filter_map(|line| line.strip_prefix(b":Base "));
     if let Some(base) = base.next().filter(|_| first.starts_with(b":")) {
         let words = [b"MS Windows help file Content, based \"", base, b"\""].concat();
         return Some(kind(words, PLAIN).extensions("cnt"));
@@ -337,7 +341,11 @@ fn data(text: &[u8]) -> Option<Kind> {
             b"CALCOOO32" => b", created by OpenOffice.org or LibreOffice Calc",
             _ => b"",
         });
-        return Some(kind(out, "application/x-sylk").extensions("slk/sylk").end(Bare));
+        return Some(
+            kind(out, "application/x-sylk")
+                .extensions("slk/sylk")
+                .end(Bare),
+        );
     }
     // RFC 8216 section 4.3.1.1.
     if first == b"#EXTM3U" {
@@ -445,7 +453,9 @@ fn settings(text: &[u8], first: &[u8]) -> Option<Kind> {
         }
         // "Command shell overview": commands that an at sign keeps quiet.
         _ if starts(first, "@rem")
-            || ["@echo off", "@set "].iter().any(|word| starts(first, word)) =>
+            || ["@echo off", "@set "]
+                .iter()
+                .any(|word| starts(first, word)) =>
         {
             return Some(kind("DOS batch file", "text/x-msdos-batch").extensions("bat"));
         }
@@ -1178,14 +1188,21 @@ fn language(line: &[u8], at: usize, number: usize, known: &mut [bool]) {
     }
     // perlrun(1): the shell gives a script to perl with this, where a system does not know
     // the line that starts with #!.
-    let exec = line.windows(5).enumerate().filter(|(_, word)| *word == b"eval ");
+    let exec = line
+        .windows(5)
+        .enumerate()
+        .filter(|(_, word)| *word == b"eval ");
     let mut called = exec.filter_map(|(at, _)| {
         let rest = line[at + 5..].trim_ascii_start();
         let rest = rest.strip_prefix(b"'").or(rest.strip_prefix(b"\""))?;
         let words = rest.strip_prefix(b"exec ")?.trim_ascii_start();
         words.split(|&b| b == b' ').next()
     });
-    if called.any(|name| name.rsplit(|&b| b == b'/').next().is_some_and(|n| n.starts_with(b"perl"))) {
+    if called.any(|name| {
+        name.rsplit(|&b| b == b'/')
+            .next()
+            .is_some_and(|n| n.starts_with(b"perl"))
+    }) {
         say("Perl script");
     }
     if at < 1024 && begins(&["=pod", "=head1", "=head2", "=encoding"]) {

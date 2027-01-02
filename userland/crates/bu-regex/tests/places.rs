@@ -35,3 +35,25 @@ fn digits_stay_digits_alone_where_grep_reads_them() {
     assert!(!finds("[^0-9]", true, "½"));
     assert!(finds("[0-9²-½]", true, "½"));
 }
+
+#[test]
+fn a_range_without_case_goes_from_capital_to_capital() {
+    let options = Options {
+        icase: true,
+        ..Options::default()
+    };
+    let has = |pattern: &str| -> Option<String> {
+        let regex = Regex::new(pattern, options).ok()?;
+        let all = "AaKkLlZz5:_|é".chars();
+        Some(
+            all.filter(|c| regex.is_match(&c.to_string()).unwrap())
+                .collect(),
+        )
+    };
+    assert_eq!(has("[a-Z]").as_deref(), Some("AaKkLlZz"));
+    assert_eq!(has("[A-k]").as_deref(), Some("AaKk"));
+    assert_eq!(has("[A-z]").as_deref(), Some("AaKkLlZz"));
+    assert_eq!(has("[L-~]").as_deref(), Some("LlZz_|"));
+    assert_eq!(has("[^L-~]").as_deref(), Some("AaKk5:é"));
+    assert_eq!(has("[Z-a]"), None);
+}

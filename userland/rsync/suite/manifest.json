@@ -212,6 +212,10 @@
     {"id": "debug-delete", "argv": ["-ab", "--debug=DEL3,BACKUP", "--delete", "--existing", "--ignore-existing", "src/", "copy"], "source": "gnu", "fixture": "project"},
     {"id": "debug-off", "argv": ["-avv", "--debug=none,del", "--info=stats0,flist0", "--delete-before", "src/", "copy"], "source": "gnu", "fixture": "project"},
     {"id": "debug-unknown", "argv": ["-a", "--debug=del,nothing2", "src/", "new"], "source": "gnu", "fixture": "project"},
-    {"id": "copy-as-unknown", "argv": ["-a", "--copy-as=nobody-here:", "-e", "sh ./over", "host:src/", "new"], "source": "gnu", "fixture": "project"}
+    {"id": "copy-as-unknown", "argv": ["-a", "--copy-as=nobody-here:", "-e", "sh ./over", "host:src/", "new"], "source": "gnu", "fixture": "project"},
+    {"id": "relative-link-with-slash", "argv": ["-rlRi", "ld/", "w"], "source": "gnu", "fixture": "link-with-slash", "tree": [{"path": "w"}]},
+    {"id": "relative-link-below-with-slash", "argv": ["-rlRi", "g/up/", "bad/", "ld", "w"], "source": "gnu", "fixture": "link-with-slash", "tree": [{"path": "w"}]},
+    {"id": "folder-onto-file", "argv": ["-r", "e/", "f"], "source": "gnu", "fixture": "file-and-folders", "tree": ["f"]},
+    {"id": "folder-named-onto-file", "argv": ["-d", "s", "f"], "source": "gnu", "fixture": "file-and-folders", "tree": ["f"]}
   ]
 }

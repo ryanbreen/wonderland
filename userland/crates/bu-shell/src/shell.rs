@@ -336,6 +336,8 @@ pub struct Shell {
     /// Whether the last command stopped or was `exit`, which leaves `PIPESTATUS`
     /// as it was.
     pub halted: bool,
+    /// Whether the last command was an `exit` that ends the shell.
+    pub leaves: bool,
     /// The state of `RANDOM`.
     pub random: Cell<u64>,
     /// When the shell started, and what `SECONDS` was then.
@@ -354,6 +356,8 @@ pub struct Shell {
     /// The parameters of the script in the same order, from when the script
     /// first wanted them.
     pub first_arguments: OnceCell<Vec<Bytes>>,
+    /// The variables that the shell computes and a script has read, as bits by `Own`.
+    pub read: Cell<u32>,
     /// The arrays that the arguments of the current commands assign. A word
     /// for one has the name, a NUL, a plus sign if it adds to the array, and
     /// the place in this list.
@@ -594,6 +598,7 @@ impl Shell {
             level: LEVEL,
             statuses: Vec::new(),
             halted: false,
+            leaves: false,
             random: Cell::new(first_random(pid)),
             started: (Instant::now(), 0),
             born: crate::prompt::now(),
@@ -625,6 +630,7 @@ impl Shell {
             pushed: false,
             arguments: Vec::new(),
             first_arguments: OnceCell::new(),
+            read: Cell::new(0),
             last_word: Bytes::new(),
             source: name.clone(),
             name,
@@ -1062,32 +1068,46 @@ impl Shell {
     /// The status of an error that ends the shell. Where bash is lenient it
     /// ends the line, but after `set -e` the shell, also in a condition.
     pub fn abort(&mut self) -> Unwind {
-        let ends = self.lenient() && self.watched();
+        let watched = self.bash && self.watched();
         match self.discard() {
-            Unwind::Discard if ends => Unwind::Exit,
-            unwind => unwind,
+            Unwind::Discard if watched => {
+                // The action for EXIT comes before the functions and redirections end.
+                self.run_exit_action();
+                Unwind::Exit
+            }
+            unwind => {
+                if watched {
+                    self.status = 1;
+                }
+                unwind
+            }
         }
     }
 
     /// The same for an error that `set -e` does not watch, such as one of
     /// arithmetic.
     pub fn discard(&mut self) -> Unwind {
-        // The reference reports 127 for `-c`, which here means only that a
-        // command was not found.
-        self.status = if self.dash { TROUBLE.into() } else { 1 };
         if self.lenient() {
-            Unwind::Discard
-        } else {
-            Unwind::Abort
+            self.status = 1;
+            return Unwind::Discard;
         }
+        // In POSIX mode it ends the shell, and `bash -c` with a status of its own.
+        self.status = match self.dash {
+            true => TROUBLE.into(),
+            false if self.bash && self.from_string && !self.nested => 127,
+            false => 1,
+        };
+        Unwind::Abort
     }
 
-    /// The error of a subscript or of the value of an integer.
+    /// The error of a subscript or of the value of an integer, which ends the
+    /// line in POSIX mode too.
     pub fn restart(&mut self) -> Unwind {
-        match self.discard() {
-            Unwind::Discard => Unwind::Restart,
-            unwind => unwind,
+        if self.bash {
+            self.status = 1;
+            return Unwind::Restart;
         }
+        self.discard()
     }
 
     /// End a command after an error whose message is written, in a part of
@@ -1130,7 +1150,10 @@ impl Shell {
     /// An error of an expansion that ends the line in POSIX mode as well.
     pub fn fail_line(&mut self) -> Unwind {
         match self.abort() {
-            Unwind::Abort if self.bash && !self.watched() => Unwind::Discard,
+            Unwind::Abort if self.bash && !self.watched() => {
+                self.status = 1;
+                Unwind::Discard
+            }
             unwind => unwind,
         }
     }
@@ -1344,7 +1367,10 @@ impl Shell {
     /// control characters as they are.
     fn traced(&self, text: &[u8]) -> Bytes {
         if quote::is_plain(text) {
-            self.quoted(text)
+            match self.bash && quote::has_controls(text, self.charset()) {
+                true => quote::ansi(text, self.charset()),
+                false => quote::word(text),
+            }
         } else {
             quote::single(text)
         }

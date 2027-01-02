@@ -90,17 +90,26 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let suffix = suffix.map_or(&template[end..], OsStrExt::as_bytes);
     if suffix.contains(&b'/') {
-        return diag.error("invalid suffix, contains directory separator", 1);
+        let suffix = bu_quote::locale(std::ffi::OsStr::from_bytes(suffix));
+        return diag.error(
+            format!("invalid suffix {suffix}, contains directory separator"),
+            1,
+        );
     }
+    // The template as the messages show it from here on.
+    let whole = [&template[..end], suffix].concat();
+    let whole = std::ffi::OsStr::from_bytes(&whole);
     let mut base = PathBuf::new();
     if legacy || parent.is_some() || files.is_empty() {
         if legacy && template.contains(&b'/') {
+            let q = bu_quote::locale(whole);
             return diag.error(
                 format!("invalid template, {q}, contains directory separator"),
                 1,
             );
         }
         if template.starts_with(b"/") {
+            let q = bu_quote::locale(whole);
             return diag.error(
                 format!("invalid template, {q}; with --tmpdir, it may not be absolute"),
                 1,
@@ -150,6 +159,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         Err(_) if quiet => ExitCode::FAILURE,
         Err(e) => {
             let kind = if dir { "directory" } else { "file" };
+            let q = bu_quote::locale(base.join(whole).as_os_str());
             diag.error(
                 format!(
                     "failed to create {kind} via template {q}: {}",

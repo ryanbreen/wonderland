@@ -4,7 +4,7 @@
 mod streams;
 use std::io::{self, BufRead, BufWriter, Read, Write};
 use std::os::fd::AsFd;
-pub use streams::{standard_output, stderr, stdin, stdout, Output};
+pub use streams::{send_held, standard_output, stderr, stdin, stdout, Output};
 
 /// Each dash borrows the same buffered stdin, including interleaved paste operands.
 pub fn input(path: impl AsRef<std::path::Path>) -> io::Result<Box<dyn io::BufRead>> {

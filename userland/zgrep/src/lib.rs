@@ -75,6 +75,8 @@ struct Search {
     options: Vec<OsString>,
     /// -L was given after any -l.
     without_match: bool,
+    /// Whether the output is names of files.
+    lists: bool,
     patterns: bool,
     stdin_patterns: Option<bu_sys::ScratchFile>,
 }
@@ -118,6 +120,10 @@ impl Search {
             let mut file = false;
             let mut value_at = None;
             if let Some(word) = bytes.strip_prefix(b"--") {
+                // --color and --colour are one option, so a part of both names it.
+                let end = word.iter().position(|&b| b == b'=').unwrap_or(word.len());
+                let color = matches!(&word[..end], b"col" | b"colo");
+                let word = if color { b"color" } else { word };
                 let (key, kind) = bu_opt::long_option(grep::OPTIONS, word)?;
                 match key {
                     "help" => {
@@ -135,8 +141,8 @@ impl Search {
                         std::process::exit(0)
                     }
                     _ if self.kind.refuses(key) => return Err(self.kind.unsupported(arg)),
-                    "files-with-matches" => self.without_match = false,
-                    "files-without-match" => self.without_match = true,
+                    "files-with-matches" => (self.without_match, self.lists) = (false, true),
+                    "files-without-match" => (self.without_match, self.lists) = (true, true),
                     _ if kind == bu_opt::Arg::Required => {
                         file = key == "file";
                         self.patterns |= file || key == "regexp";
@@ -162,8 +168,8 @@ impl Search {
                             let option = format!("-{}", char::from(c));
                             return Err(self.kind.unsupported(OsStr::new(&option)));
                         }
-                        b'l' => self.without_match = false,
-                        b'L' => self.without_match = true,
+                        b'l' => (self.without_match, self.lists) = (false, true),
+                        b'L' => (self.without_match, self.lists) = (true, true),
                         b'V' if self.kind != Kind::Zstd => {
                             info(format_args!("{}", bu_diag::version_line(name, version)))?;
                             std::process::exit(0)
@@ -283,10 +289,15 @@ impl Search {
         if multiple {
             cmd.arg("-H");
         }
-        if file != "-" {
+        // The scripts of gzip and XZ Utils write the names in a list themselves, without color.
+        let lists = self.lists && matches!(self.kind, Kind::Gzip | Kind::Xz);
+        if file != "-" || lists {
             cmd.arg("--label").arg(file);
         }
         cmd.args(&self.options);
+        if lists {
+            cmd.arg("--color=never");
+        }
         if self.kind == Kind::Zstd {
             // Without an operand, -r would search the working directory.
             cmd.arg("-");
@@ -385,6 +396,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         kind: Kind::of(name),
         options: Vec::new(),
         without_match: false,
+        lists: false,
         patterns: false,
         stdin_patterns: None,
     };

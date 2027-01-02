@@ -4,7 +4,13 @@ use crate::{be16, le16, le32, le64, say, signed, Match, Sign};
 const SIGNS: &[Sign] = &[
     // Apple: bom(5) and asctool, osacompile(1), security(1), and the reference of its
     // library Compression, "Apple's LZFSE stream".
-    (0, b"BOMStore", "Mac OS X bill of materials (BOM) file", "", ""),
+    (
+        0,
+        b"BOMStore",
+        "Mac OS X bill of materials (BOM) file",
+        "",
+        "",
+    ),
     (0, b"FasdUAS ", "AppleScript compiled", "", ""),
     (0, b"kych\0", "Mac OS X Keychain File", "", ""),
     (0, b"bvx-", "lzfse encoded, no compression", "", ""),
@@ -44,7 +50,11 @@ fn stream(head: &[u8]) -> Option<Match> {
     let mut out = format!("NeXT/Apple typedstream data, {order} endian").into_bytes();
     say!(out, ", version {}", head[0]);
     if head.get(13) == Some(&0x81) {
-        let system = if big { be16(head, 14)? } else { le16(head, 14)? };
+        let system = if big {
+            be16(head, 14)?
+        } else {
+            le16(head, 14)?
+        };
         say!(out, ", system {system}");
     }
     Some(Match::new(out, ""))

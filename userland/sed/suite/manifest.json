@@ -794,6 +794,8 @@
     {"id": "posix-reference", "argv": ["--posix", "s/l/[\\1]/", "a"], "source": "gnu", "fixture": "data"},
     {"id": "last-line-past-folder", "argv": ["$p", "a", "d", "b"], "source": "gnu", "fixture": "line-folder-line"},
     {"id": "next-past-folder", "argv": ["n;s/^/>/", "a", "d", "b"], "source": "gnu", "fixture": "line-folder-line"},
-    {"id": "last-line-before-folder", "argv": ["-n", "$=", "a", "b", "d"], "source": "gnu", "fixture": "line-folder-line"}
+    {"id": "last-line-before-folder", "argv": ["-n", "$=", "a", "b", "d"], "source": "gnu", "fixture": "line-folder-line"},
+    {"id": "shell-after-cut-line", "argv": ["-e", "$!N;e echo run", "-e", "P;D"], "source": "gnu"},
+    {"id": "shell-without-output", "argv": ["e :"], "source": "gnu"}
   ]
 }

@@ -1244,6 +1244,10 @@ pub fn find(
         let text = "ERROR: destination must be a directory when copying more than 1 file";
         return Err(Quit::saying(3, "main.c(777)", text).of(ROLE));
     }
+    if there.is_ok() && first.items.first().is_some_and(|only| only.is_folder()) {
+        let text = "ERROR: cannot overwrite non-directory with a directory";
+        return Err(Quit::saying(3, "main.c(783)", text).of(ROLE));
+    }
     let slash = dest.ends_with(b"/");
     let mut cut = dest;
     while cut.len() > 1 && cut.ends_with(b"/") {

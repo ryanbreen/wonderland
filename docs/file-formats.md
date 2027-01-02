@@ -14,7 +14,7 @@ that is not in this table is `data`, or it is text.
 | Format | Specification | Source file |
 | --- | --- | --- |
 | ELF | System V Application Binary Interface, "Object Files" and "Program Loading and Dynamic Linking". The note types are in the Linux Standard Base. The flags of Arm, Power, and RISC-V files are in each processor's ABI supplement. | `elf.rs` |
-| PE images, COFF objects, and the older NE programs | Microsoft, "PE Format" and "Executable-File Header Format" (KB 65122); Wine's winebuild(1) | `pe.rs` |
+| PE images, COFF objects, the older NE programs, and COM programs | Microsoft, "PE Format" and "Executable-File Header Format" (KB 65122); Wine's winebuild(1) | `pe.rs` |
 | Mach-O, and universal binaries | Apple, "OS X ABI Mach-O File Format Reference", and Apple's loader documentation | `macho.rs` |
 | PNG | RFC 2083 | `image.rs` |
 | JPEG | ITU-T T.81 Annex B, JFIF 1.02, and CIPA DC-008 (Exif) | `image.rs` |

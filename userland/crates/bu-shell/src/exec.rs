@@ -70,6 +70,18 @@ fn assigned_element(key: &[u8], append: bool, value: &[u8]) -> Bytes {
     [b"[", key, sign, value].concat()
 }
 
+/// A subscript as it is in the source, with its quotes.
+fn written_subscript(parts: &[Part]) -> Bytes {
+    let written = |part: &Part| match part {
+        Part::Quoted(text) => match &text[..] {
+            [b] => vec![b'\\', *b],
+            _ => [b"'", &text[..], b"'"].concat(),
+        },
+        _ => written_all(std::slice::from_ref(part)),
+    };
+    parts.iter().flat_map(written).collect()
+}
+
 /// About how an element was written, for a message.
 fn written_element(element: &Element) -> Bytes {
     match element {
@@ -270,6 +282,10 @@ impl Shell {
                     if self.bash && self.watched() {
                         return Err(Unwind::Exit);
                     }
+                    // A quote that `eval` leaves open ends only that, in POSIX mode too.
+                    if self.bash && label == "eval" && error.in_quotes {
+                        return Ok(());
+                    }
                     if !self.interactive {
                         return Err(Unwind::Abort);
                     }
@@ -436,7 +452,7 @@ impl Shell {
         let excused = std::mem::replace(&mut self.excused, self.guarded);
         let in_builtin = std::mem::take(&mut self.in_builtin);
         let (line, running) = (self.line, self.bash.then(|| self.running.clone()));
-        let result = self.run(input, label);
+        let result = self.undone(|shell| shell.run(input, label));
         if let Some(running) = running {
             // A trap that comes next is about the command that ran them.
             (self.line, self.running) = (line, running);
@@ -445,6 +461,17 @@ impl Shell {
         self.in_builtin = in_builtin;
         self.excused = excused;
         self.levels = levels;
+        result
+    }
+
+    /// Run commands that are a text of their own. In bash the redirections of their `exit` end
+    /// before the action for EXIT runs.
+    pub fn undone(&mut self, run: impl FnOnce(&mut Self) -> Flow) -> Flow {
+        let scope = self.saved.len();
+        let result = run(self);
+        if self.bash && matches!(result, Err(Unwind::Exit)) {
+            self.restore(scope);
+        }
         result
     }
 
@@ -460,19 +487,19 @@ impl Shell {
     /// Run the traps that a finished command kept waiting, and then apply
     /// `set -e` to it.
     pub fn check(&mut self) -> Flow {
-        self.check_for(self.traps.pseudo)
+        self.check_for(self.traps.pseudo, false)
     }
 
     /// The same, with the trap for ERR only if it was there already when the
     /// command began, which can be a function that sets it.
-    fn check_for(&mut self, watched: bool) -> Flow {
+    fn check_for(&mut self, watched: bool, simple: bool) -> Flow {
         self.check_signals()?;
         if self.status != 0 && !self.guarded {
             if watched {
                 self.run_pseudo(ERR)?;
             }
             if self.option(Opt::ErrExit) {
-                self.run_failure_action();
+                self.run_failure_action(simple);
                 return Err(Unwind::Exit);
             }
         }
@@ -571,6 +598,12 @@ impl Shell {
             return Ok(());
         }
         self.starts = true;
+        // In bash a process for a loop or a condition alone runs no action for EXIT.
+        let without = matches!(
+            command.kind,
+            Kind::For(_) | Kind::Count { .. } | Kind::Loop { .. } | Kind::If { .. } | Kind::Case { .. }
+        );
+        self.traps.exiting |= self.bash && without;
         self.command(command, true)
     }
 
@@ -858,6 +891,8 @@ impl Shell {
         } else {
             self.launch(1, item.text.clone(), false, &|shell, _| {
                 shell.nested = true;
+                // As with a loop, bash runs no action for EXIT at the end.
+                shell.traps.exiting |= shell.bash;
                 shell.and_or(and_or, true)
             })?
         };
@@ -1056,7 +1091,7 @@ impl Shell {
                 self.past.keeps = false;
                 self.substitutes = true;
                 self.nested = true;
-                self.finish_child(run)
+                self.finish_child(|shell| shell.undone(run))
             }
             Fork::Parent(pid) => Ok(pid),
         }
@@ -1229,7 +1264,7 @@ impl Shell {
                 // The shell that started the process sees the failure.
                 return self.check_signals();
             }
-            return self.check_for(watched);
+            return self.check_for(watched, true);
         }
         if command.redirects.is_empty() {
             let result = self.compound(command, tail, starts);
@@ -1285,9 +1320,21 @@ impl Shell {
         if let Kind::Subshell(_) = command.kind {
             self.restore_apart(scope);
         } else {
-            self.restore(scope);
+            // `set -e` ends it here as well, outside of every function and built-in that has
+            // redirections, but an error of an expansion goes back to the start.
+            let fails = !self.halted && self.redirected == 0;
+            self.restore_unless_last(scope, &result, fails);
         }
         result
+    }
+
+    /// Undo the redirections of a command, unless `exit` or else `fails` ends the shell in it:
+    /// in bash the action for EXIT writes to where the command did.
+    fn restore_unless_last(&mut self, scope: usize, result: &Flow, fails: bool) {
+        let ends = self.bash && matches!(result, Err(Unwind::Exit));
+        if !(ends && (self.leaves || fails)) {
+            self.restore(scope);
+        }
     }
 
     /// `starts` says that this process was started for the command.
@@ -1369,7 +1416,7 @@ impl Shell {
             Kind::Case { word, arms } => {
                 let source = command.text.as_ref();
                 if let (true, Some(source)) = (self.option(Opt::XTrace), source) {
-                    self.trace(source.trim_ascii_end())?;
+                    self.trace(&self.header_text(source, b"esac"))?;
                 }
                 if !self.before(command)? {
                     return Ok(());
@@ -1505,6 +1552,9 @@ impl Shell {
     ) -> Flow {
         let line = self.line;
         let mut values = Vec::new();
+        if let (true, Some(text)) = (menu && self.option(Opt::XTrace), &command.text) {
+            self.trace(&self.header_text(text, b"do :; done"))?;
+        }
         match words {
             Some(words) => {
                 for word in words {
@@ -1527,25 +1577,30 @@ impl Shell {
         if values.is_empty() {
             self.status = 0;
         }
-        let shows = self.option(Opt::XTrace) && !self.dash;
-        let header = shows.then(|| {
-            if let Some(source) = &command.text {
-                return source.to_vec();
-            }
-            let mut text = [b"for ", &name[..], b" in"].concat();
-            for value in &values {
-                text.push(b' ');
-                text.extend(self.quoted(value));
-            }
-            text
-        });
+        let header = match &command.text {
+            _ if self.dash => None,
+            Some(source) => Some(source.to_vec()),
+            None => self.option(Opt::XTrace).then(|| {
+                let mut text = [b"for ", &name[..], b" in"].concat();
+                for value in &values {
+                    text.push(b' ');
+                    text.extend(self.quoted(value));
+                }
+                text
+            }),
+        };
         self.looped(|shell| {
             for value in values {
                 if !shell.dash {
                     shell.line = line;
                 }
-                if let Some(header) = &header {
-                    shell.trace(header)?;
+                // The body can begin and end the trace.
+                if let (Some(header), true) = (&header, shell.option(Opt::XTrace)) {
+                    if shell.bash {
+                        shell.trace(&shell.header_text(header, b"do :; done"))?;
+                    } else {
+                        shell.trace(header)?;
+                    }
                 }
                 if !shell.before(command)? {
                     shell.status = shell.trap_answer;
@@ -1690,9 +1745,6 @@ impl Shell {
         self.status = 0;
         if words.is_empty() {
             return Ok(());
-        }
-        if let (true, Some(text)) = (self.option(Opt::XTrace), &command.text) {
-            self.trace(text)?;
         }
         if !self.before(command)? {
             return Ok(());
@@ -1882,7 +1934,7 @@ impl Shell {
         if apart {
             self.restore_apart(scope);
         } else {
-            self.restore(scope);
+            self.restore_unless_last(scope, &result, false);
         }
         self.compounds.truncate(compounds);
         result
@@ -2152,10 +2204,11 @@ impl Shell {
             } else if self.lenient() {
                 self.status = status;
             } else {
-                return Err(if special {
-                    Unwind::Abort
-                } else {
-                    Unwind::Discard
+                self.status = 1;
+                return Err(match special {
+                    true => Unwind::Abort,
+                    false if self.watched() => Unwind::Exit,
+                    false => Unwind::Discard,
                 });
             }
         }
@@ -2273,6 +2326,17 @@ impl Shell {
                 self.assign(&assignment.name, value)
             }
             (Assigned::Word(value), subscript) => {
+                // In bash the value comes before the subscript, also in the trace.
+                let early = match subscript {
+                    Some(_) if self.bash => Some(self.expand_text(value)?),
+                    _ => None,
+                };
+                if let (Some(value), Some(subscript), true) = (&early, subscript, trace) {
+                    let written = written_subscript(subscript);
+                    let text = [&assignment.name[..], b"[", &written, b"]", sign];
+                    self.trace(&[&text.concat()[..], &self.assigned(value)].concat())?;
+                }
+                let traced = early.is_some();
                 let key = match subscript {
                     // One that only becomes empty is the first element.
                     Some(parts) if parts.is_empty() && !self.is_map(&assignment.name) => {
@@ -2292,8 +2356,11 @@ impl Shell {
                     }
                     None => None,
                 };
-                let value = self.expand_text(value)?;
-                if trace {
+                let value = match early {
+                    Some(value) => value,
+                    None => self.expand_text(value)?,
+                };
+                if trace && !traced {
                     let mut text = assignment.name.clone();
                     if let Some(key) = &key {
                         text.extend([b"[", &key[..], b"]"].concat());
@@ -2388,7 +2455,7 @@ impl Shell {
         }
         if redirected && self.failing && result.is_err() {
             self.restore(scope);
-            self.run_failure_action();
+            self.run_failure_action(false);
         }
         result
     }

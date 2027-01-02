@@ -755,6 +755,7 @@ impl<'a> Parser<'a> {
         list.0.push(Item {
             and_or,
             background: operator == Some("&"),
+            lined: false,
             text,
         });
         Ok(separated)
@@ -774,8 +775,13 @@ impl<'a> Parser<'a> {
             if closes || self.at(0).is_none() {
                 return Ok(list);
             }
-            if !self.item(&mut list)? && !self.newline()? {
-                return Ok(list);
+            if !self.item(&mut list)? {
+                if !self.newline()? {
+                    return Ok(list);
+                }
+                if let Some(item) = list.0.last_mut() {
+                    item.lined = true;
+                }
             }
         }
     }
@@ -2382,7 +2388,7 @@ impl<'a> Parser<'a> {
                     if depth == 0 && self.is_process() =>
                 {
                     self.nest()?;
-                    let list = Rc::new(self.substitution()?);
+                    let list = Rc::new(self.shown_substitution()?);
                     let read = b == b'<';
                     make_room(parts);
                     parts.push(Part::Process { list, read });
@@ -2629,7 +2635,8 @@ impl<'a> Parser<'a> {
                         let part = if self.dialect.late_groups {
                             self.late_substitution()
                         } else {
-                            self.substitution().map(|list| Part::Command(Rc::new(list)))
+                            self.shown_substitution()
+                                .map(|list| Part::Command(Rc::new(list)))
                         };
                         let ends = endless.is_none() && self.at(0).is_none();
                         let endless = if ends && begins { Some(line) } else { endless };
@@ -2724,7 +2731,7 @@ impl<'a> Parser<'a> {
     fn late_substitution(&mut self) -> Parsed<Part> {
         let (start, line) = (self.input.pos, self.input.line);
         let mark = self.input.mark();
-        let list = self.substitution();
+        let list = self.shown_substitution();
         let Err(error) = list else {
             self.input.keep(mark);
             return list.map(|list| Part::Command(Rc::new(list)));
@@ -2743,7 +2750,18 @@ impl<'a> Parser<'a> {
         Ok(Part::Late(Source { text, line }.into()))
     }
 
-    /// The commands of `$(...)`.
+    /// The commands of `$(...)` or `<(...)`. Bash shows them in a layout of
+    /// its own.
+    fn shown_substitution(&mut self) -> Parsed<List> {
+        let start = self.input.pos;
+        let list = self.substitution()?;
+        if self.keeps && self.dialect.bash {
+            let text = crate::printer::substituted(&list);
+            self.respell(start + 2, self.input.pos - 1, text);
+        }
+        Ok(list)
+    }
+
     fn substitution(&mut self) -> Parsed<List> {
         let flags = (self.inner, self.here, self.exact);
         let more = (self.again, self.hides, self.replaces, self.dialect);
@@ -2846,8 +2864,7 @@ impl<'a> Parser<'a> {
         if !self.keeps {
             return parts;
         }
-        let text = self.input.slice(start);
-        raw(&text[..text.len() - 2])
+        raw(&self.spelled(start, self.input.pos - 2))
     }
 
     /// The parameter of an expansion that can be in double quotes.

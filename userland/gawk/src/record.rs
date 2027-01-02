@@ -335,6 +335,10 @@ pub(super) struct Record {
     start: usize,
     end: usize,
     input: bool,
+    /// The program has put a string here, which is no number even if it looks like one.
+    string: bool,
+    /// Or what it has put here is a number, or has no value yet.
+    given: Option<Value>,
     spans: Vec<Span>,
     at: usize,
     /// The fields in place of SPANS, once one was assigned.
@@ -366,6 +370,14 @@ impl Record {
         self.replace(text);
         self.begin();
     }
+    /// Say that the record just taken is a string of the program.
+    pub(super) fn is_string(&mut self) {
+        (self.input, self.string) = (false, true);
+    }
+    /// Say that the program has put V, which is no string, in the place of the record.
+    pub(super) fn is(&mut self, v: Value) {
+        self.given = Some(v);
+    }
     /// Take a new record that is a part of BUF.
     #[inline]
     pub(super) fn point(&mut self, buf: &Rc<Vec<u8>>, part: Span, ascii: bool) {
@@ -378,7 +390,7 @@ impl Record {
     }
     #[inline]
     fn begin(&mut self) {
-        self.input = true;
+        (self.input, self.string) = (true, false);
         self.ascii = false;
         self.spans.clear();
         self.at = 0;
@@ -389,6 +401,7 @@ impl Record {
         self.split = false;
         self.counted = false;
         self.stale = None;
+        self.given = None;
     }
     fn replace(&mut self, text: &mut Vec<u8>) {
         match Rc::get_mut(&mut self.buf) {
@@ -511,15 +524,19 @@ impl Record {
     pub(super) fn rebuilt(&mut self, text: &mut Vec<u8>) {
         self.replace(text);
         self.ascii = false;
-        self.input = false;
+        (self.input, self.string) = (false, false);
         self.stale = None;
+        self.given = None;
     }
     #[inline]
     pub(super) fn text(&self) -> &[u8] {
         &self.buf[self.start..self.end]
     }
     pub(super) fn value(&self) -> Value {
-        if self.start == self.end && !self.input && !self.changed {
+        if let Some(v) = &self.given {
+            return v.clone();
+        }
+        if self.start == self.end && !self.input && !self.changed && !self.string {
             return Value::Absent;
         }
         if self.start > 0 || self.end < self.buf.len() {

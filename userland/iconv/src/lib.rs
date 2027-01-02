@@ -488,7 +488,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         return ExitCode::FAILURE;
     };
     cv.discard = has("discard");
-    if p.operands.is_empty() {
+    // The one input that no operand names gets no line from --verbose.
+    let named = !p.operands.is_empty();
+    if !named {
         p.operands.push(OsStr::new("-"));
     }
     let mut inputs: Vec<Input> = p.operands.iter().map(|&name| (name, None)).collect();
@@ -496,7 +498,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let (mut failed, mut unread) = (false, false);
     let run = |out: &mut dyn Write| -> io::Result<()> {
         for (path, opened) in inputs {
-            if has("verbose") {
+            if named && has("verbose") {
                 let _ = io::stderr().write_all(&[path.as_bytes(), b":\n"].concat());
             }
             let input = match opened.map_or_else(|| bu_io::input(path), Ok) {

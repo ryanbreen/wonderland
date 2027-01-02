@@ -287,7 +287,7 @@ impl Vm {
             }
             if let Some(a) = &dest {
                 let mut a = a.borrow_mut();
-                a.insert(Look::Int(i as i64), Value::text(&s[r]));
+                a.insert(Look::Int(i as i64), Value::input(&s[r]));
                 let mut key = i.to_string().into_bytes();
                 key.extend_from_slice(&self.globals[SUBSEP as usize].plain());
                 let size = key.len();
@@ -348,7 +348,10 @@ impl Vm {
             drop(original);
             match (place, edit) {
                 (Some(place), _) => self.write(place, Value::text(&out))?,
-                (None, Edit::Record) => self.set_record(&mut out),
+                (None, Edit::Record) => {
+                    self.set_record(&mut out);
+                    self.record.is_string();
+                }
                 _ => {}
             }
         } else if let Some(Place::Field(i)) = place {
@@ -425,6 +428,7 @@ impl Vm {
             .iter()
             .map(|(k, v)| (k.key(), v.clone()))
             .collect();
+        let counts = a.borrow().counts();
         let desc = order.ends_with("_desc");
         let key = order
             .strip_suffix("_asc")
@@ -436,7 +440,13 @@ impl Vm {
         );
         // Each of these says which way, and @unsorted has none.
         if (key == order) == named || !named && key != "@unsorted" {
-            entries.sort_by(|(i, _), (j, _)| i.text().cmp(&j.text()));
+            // What the function finds equal stays as a loop without an order has it.
+            entries.sort_by(|(i, _), (j, _)| match (i, j) {
+                (Key::Int(i), Key::Int(j)) => i.cmp(j),
+                (Key::Int(_), _) => Ordering::Greater,
+                (_, Key::Int(_)) => Ordering::Less,
+                _ => i.text().cmp(&j.text()),
+            });
             return self.merge(entries, order);
         }
         let icase = self.icase;
@@ -449,8 +459,11 @@ impl Vm {
             }
         };
         let rank = |v: &Value| match v {
-            Num(_) | Big(_) | Bool(_) => 1,
+            // What an unset variable gives is a zero, and a field that a record does not have
+            // is an empty text.
+            Num(_) | Big(_) | Bool(_) | Blank => 1,
             _ if v.is_input() && v.numeric().is_some() => 1,
+            Absent => 2,
             _ if v.bytes().is_some() => 2,
             _ if v.is_unset() => 0,
             _ => 3,
@@ -464,12 +477,13 @@ impl Vm {
             let (rank, n) = match key {
                 "@ind_num" => (0, prefix(&i.text())),
                 // Those of -M do not fit in a double.
-                "@val_num" if exact.is_none() => (0, v.num()),
+                "@val_num" if rank(v) == 0 => (0, f64::NEG_INFINITY),
+                "@val_num" if exact.is_none() => (1, v.num()),
                 "@val_type" => match rank(v) {
                     1 => (1, v.num()),
                     rank => (rank, 0.),
                 },
-                _ => (0, 0.),
+                _ => (1, 0.),
             };
             (rank, n, at)
         };
@@ -487,12 +501,15 @@ impl Vm {
                 "@val_type" => number_order(x, y).then_with(|| v.cmp_value(w, exact)),
                 _ => Ordering::Equal,
             });
-            let order = order.then_with(|| i.text().cmp(&j.text()));
-            if desc {
-                order.reverse()
-            } else {
-                order
-            }
+            let way = |order: Ordering| if desc { order.reverse() } else { order };
+            way(order).then_with(|| {
+                // Integers with equal values count as empty texts, and go up in both directions.
+                let count = |k| counts(k).filter(|_| key != "@ind_num");
+                let (m, n) = (count(i), count(j));
+                let (i, j) = (i.text(), j.text());
+                let text = |s: &[u8], n: Option<i64>| s.len() * usize::from(n.is_none());
+                way(i[..text(&i, m)].cmp(&j[..text(&j, n)])).then(m.cmp(&n))
+            })
         });
         let take = |(_, _, at)| std::mem::replace(&mut entries[at], (Key::Int(0), Value::Unset));
         Ok(places.into_iter().map(take).collect())
@@ -1036,7 +1053,7 @@ fn bits(name: &str, values: &[Value]) -> Res<Value> {
         return Err(format!(
             "{name}: argument {} negative value {} is not allowed",
             i + 1,
-            values[i].num()
+            super::lint::general(values[i].num())
         )
         .into());
     }

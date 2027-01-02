@@ -4,7 +4,7 @@
 
 Create, change, or repair a ZIP archive.
 
-Compared with **Zip 3.0**, the version in Debian 13, in 99 and with **UnZip 6.0**, the version in Debian 13, in 3 of its [108 test cases](../../userland/zip/suite).
+Compared with **Zip 3.0**, the version in Debian 13, in 102 and with **UnZip 6.0**, the version in Debian 13, in 3 of its [111 test cases](../../userland/zip/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -25,7 +25,7 @@ zip -r docs.zip docs
 zip [ option ... ] archive [ file ... ] [ -x pattern ... ] [ -i pattern ... ]
 ```
 
-Add the files to the archive, or replace the entries that it has for them. An archive name without a dot gains `.zip`. Use a dash as the archive for standard output, or as a file for standard input. An archive is replaced only after the new one has been written.
+Add the files to the archive, or replace the entries that it has for them. An archive name without a dot gains `.zip`. Use a dash as the archive for standard output, or as a file for standard input. If that is a regular file, its entry has the time and the mode of the file. An archive is replaced only after the new one has been written.
 
 Options can stand anywhere, and long ones can be cut short. A value follows its option directly, after =, or as the next argument. Quote patterns, so that zip and not the shell expands them: ? is any character, \* any number of them with slashes too, and \[a-f] one of a list.
 

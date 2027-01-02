@@ -236,9 +236,11 @@ pub fn all_known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
 }
 
 /// The result of a special built-in after an error, whose message is written.
-/// It ends a script, but not one of bash's.
+/// It ends a script, but not one of bash's. In POSIX mode that has one way to
+/// use a built-in wrongly and go on: in a condition.
 pub fn failed(shell: &mut Shell, status: u8) -> Flow<i32> {
-    if shell.lenient() {
+    let goes_on = shell.bash && shell.guarded && !shell.excused && status == TROUBLE;
+    if shell.lenient() || goes_on {
         return Ok(status.into());
     }
     shell.status = status.into();
@@ -447,7 +449,7 @@ fn numeric(shell: &Shell, args: &[Bytes]) -> Option<i64> {
 fn at_most_one(shell: &mut Shell, args: &[Bytes]) -> Flow {
     if args.len() > 2 && shell.bash {
         shell.error_about(&args[0], "too many arguments");
-        return Err(shell.discard());
+        return Err(shell.restart());
     }
     Ok(())
 }
@@ -486,7 +488,10 @@ fn leave_loop(shell: &mut Shell, args: &[Bytes], unwind: fn(usize) -> Unwind) ->
                 let subject = [&args[0][..], b": ", &args[1]].concat();
                 shell.error_about(&subject, "loop count out of range");
                 shell.status = 1;
-                return Err(Unwind::Break(shell.loops));
+                return Err(match shell.bash && shell.watched() {
+                    true => Unwind::Exit,
+                    false => Unwind::Break(shell.loops),
+                });
             }
             Some(n) => count = usize::try_from(n).unwrap_or(usize::MAX),
         }
@@ -528,6 +533,7 @@ pub fn leave(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     // The action for EXIT sees the statuses of the pipeline before `exit`.
     shell.halted = true;
+    shell.leaves = true;
     Err(Unwind::Exit)
 }
 
@@ -1138,7 +1144,12 @@ fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     all_valid(shell, valid)
 }
 
-fn times(shell: &mut Shell, _: &[Bytes]) -> Flow<i32> {
+fn times(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    if shell.bash {
+        if let Err(status) = letters(shell, args, b"", "") {
+            return failed(shell, status as u8);
+        }
+    }
     let seconds = match sys::times() {
         Ok(seconds) => seconds,
         Err(error) => {
@@ -1772,7 +1783,7 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             return Ok(1);
         }
     };
-    let failed = if shell.lenient() { 1 } else { TROUBLE.into() };
+    let failed = if shell.bash { 1 } else { TROUBLE.into() };
     let mut fields = if reply || reading.exact && array.is_none() {
         vec![line]
     } else {

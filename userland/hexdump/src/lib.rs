@@ -196,7 +196,10 @@ fn dump(
     let mut paths = paths.into_iter().peekable();
     while let Some(path) = paths.next() {
         let report = |e: io::Error| -> io::Result<()> {
-            status.set(1);
+            // A directory gets a message, and leaves the status as it is.
+            if e.kind() != io::ErrorKind::IsADirectory {
+                status.set(1);
+            }
             let mut err = bu_sys::messages().lock();
             write!(err, "{name}: ")?;
             err.write_all(path.as_encoded_bytes())?;

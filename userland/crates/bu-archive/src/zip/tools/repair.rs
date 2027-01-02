@@ -35,7 +35,7 @@ impl Zip {
         self.counted()?;
         self.write(false)
     }
-    fn offsets(&mut self, shift: u64) -> Result<()> {
+    pub(super) fn offsets(&mut self, shift: u64) -> Result<()> {
         if shift == 0 {
             self.report
                 .say(&[b"Zip entry offsets do not need adjusting\n"])

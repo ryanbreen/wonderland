@@ -1,0 +1,6 @@
+++ echo v
+v
+++ echo v
++ m[$k]=v
++ n['a b']=1
++ set +x

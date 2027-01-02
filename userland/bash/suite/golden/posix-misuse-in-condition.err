@@ -1,0 +1,3 @@
+{prog}: line 1: return: can only `return' from a function or sourced script
+{prog}: line 1: unset: cannot simultaneously unset a function and a variable
+{prog}: line 1: return: can only `return' from a function or sourced script

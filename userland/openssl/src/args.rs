@@ -122,6 +122,10 @@ impl Args {
             if raw == b"--" {
                 break;
             }
+            if raw == b"-" && other == Rest::Cipher {
+                // A hyphen alone is no file here. It names no cipher either, and counts for nothing.
+                continue;
+            }
             if raw == b"-" || !raw.starts_with(b"-") {
                 own.rest.push(arg.clone());
                 break;

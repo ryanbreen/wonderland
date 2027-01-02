@@ -224,6 +224,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     print(values, (!implicit).then_some(name.as_os_str()))?
                 }
             }
+            if name.is_empty() {
+                diag.error("invalid zero-length file name", 1);
+                failed = true;
+                continue;
+            }
             if let Some(e) = error {
                 let label = if implicit {
                     "'standard input'".into()

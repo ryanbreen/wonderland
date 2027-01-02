@@ -967,6 +967,7 @@
     {"id": "filter-is-a-directory", "argv": ["-f", "d", "o.json"], "source": "gnu", "fixture": "mixed"},
     {"id": "colors-raw-ascii-and-nan", "argv": ["-raCn", "\"é\",[\"é\"],nan"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "debug-sorted-and-colored", "argv": ["-acSC", "debug"], "source": "gnu"},
-    {"id": "debug-sorted", "argv": ["-S", "debug, debug(\"x\")"], "source": "gnu"}
+    {"id": "debug-sorted", "argv": ["-S", "debug, debug(\"x\")"], "source": "gnu"},
+    {"id": "least-of-several-nan", "argv": ["-nc", "[range(4) | {i: ., k: (if . % 2 == 0 then nan else 1 end)}] | min_by(.k).i, max_by(.k).i, (map(.k = nan) | min_by(.k).i, max_by(.k).i)"], "source": "gnu"}
   ]
 }

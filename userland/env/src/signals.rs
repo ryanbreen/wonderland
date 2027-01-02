@@ -2,7 +2,10 @@ use bu_diag::file_error;
 use bu_run::signals;
 use bu_sys::{
     real_time,
-    signal::{sigaction, sigmask, sigprocmask, Sigaction, SIG_BLOCK, SIGKILL, SIGSTOP, SIG_IGN, SIG_SETMASK},
+    signal::{
+        sigaction, sigmask, sigprocmask, Sigaction, SIGKILL, SIGSTOP, SIG_BLOCK, SIG_IGN,
+        SIG_SETMASK,
+    },
 };
 
 #[derive(Default)]
@@ -12,6 +15,8 @@ pub struct Signals {
     ignore: u64,
     reset: u64,
     explicit: u64,
+    /// Those that an option for all signals left out.
+    kept: u64,
     pub list: bool,
 }
 
@@ -33,6 +38,9 @@ impl Signals {
             Some(list) => mask(list)?,
             None => real_time::every().map_err(|e| file_error(&e).to_string())?,
         };
+        if value.is_none() && option != "block-signal" {
+            self.kept = !bits;
+        }
         match option {
             "block-signal" => {
                 self.block |= bits;
@@ -58,7 +66,36 @@ impl Signals {
         Ok(())
     }
 
-    pub fn apply(&self) -> Result<(), String> {
+    /// Set what the options say. `debug` names each change.
+    pub fn apply(&self, debug: bool) -> Result<(), String> {
+        for n in 1..=64 {
+            let bit = sigmask(n);
+            if (self.ignore | self.reset | self.kept) & bit == 0 {
+                continue;
+            }
+            let (action, word) = match self.ignore & bit != 0 {
+                true => (Sigaction::ignore(), "IGNORE"),
+                false => (Sigaction::default_action(), "DEFAULT"),
+            };
+            let result = match self.kept & bit != 0 && (self.ignore | self.reset) & bit == 0 {
+                true => Err(None),
+                false => sigaction(n, Some(&action), None).map_err(Some),
+            };
+            // When applying to all signals, skip immutable dispositions.
+            if let (Err(Some(e)), true) = (&result, self.explicit & bit != 0) {
+                let e = file_error(e);
+                return Err(format!("failed to set signal action for signal {n}: {e}"));
+            }
+            if debug {
+                let end = if result.is_err() {
+                    " (failure ignored)"
+                } else {
+                    ""
+                };
+                let name = signals::name(n);
+                bu_sys::eprintln!("Reset signal {name} ({n}) to {word}{end}");
+            }
+        }
         let mut blocked = 0;
         if self.list || self.block | self.unblock != 0 {
             let failed = |e| format!("failed to get signal process mask: {}", file_error(&e));
@@ -67,11 +104,20 @@ impl Signals {
         if self.block | self.unblock != 0 {
             blocked = (blocked | self.block) & !self.unblock;
             for n in 1..=64 {
-                if self.block & sigmask(n) == 0 {
+                let bit = sigmask(n);
+                let word = match (self.block & bit != 0, self.unblock & bit != 0) {
+                    (true, _) => "BLOCK",
+                    (_, true) => "UNBLOCK",
+                    _ => continue,
+                };
+                if debug {
+                    bu_sys::eprintln!("signal {} ({n}) mask set to {word}", signals::name(n));
+                }
+                if word == "UNBLOCK" {
                     continue;
                 }
                 // One at a time, to name the one that the system refuses.
-                sigprocmask(SIG_BLOCK, Some(&sigmask(n)), None)
+                sigprocmask(SIG_BLOCK, Some(&bit), None)
                     .map_err(|e| format!("failed to block signal {n}: {}", file_error(&e)))?;
             }
             let failed = |e| format!("failed to set signal process mask: {}", file_error(&e));
@@ -79,35 +125,18 @@ impl Signals {
             // The system leaves out these two without a word.
             blocked &= !(sigmask(SIGKILL) | sigmask(SIGSTOP));
         }
-        for n in 1..=64 {
-            let bit = sigmask(n);
-            if (self.ignore | self.reset) & bit != 0 {
-                let action = if self.ignore & bit != 0 {
-                    Sigaction::ignore()
-                } else {
-                    Sigaction::default_action()
-                };
-                if let Err(e) = sigaction(n, Some(&action), None) {
-                    // When applying to all signals, skip immutable dispositions.
-                    if self.explicit & bit != 0 {
-                        let e = file_error(&e);
-                        return Err(format!("failed to set signal action for signal {n}: {e}"));
-                    }
-                }
+        for n in (1..=64).filter(|_| self.list) {
+            let mut current = Sigaction::default_action();
+            if sigaction(n, None, Some(&mut current)).is_err() {
+                continue;
             }
-            if self.list {
-                let mut current = Sigaction::default_action();
-                if sigaction(n, None, Some(&mut current)).is_err() {
-                    continue;
-                }
-                let state = match (blocked & bit != 0, current.handler == SIG_IGN) {
-                    (true, true) => "BLOCK,IGNORE",
-                    (true, false) => "BLOCK",
-                    (false, true) => "IGNORE",
-                    _ => continue,
-                };
-                bu_sys::eprintln!("{:<10} ({n:2}): {state}", signals::name(n));
-            }
+            let state = match (blocked & sigmask(n) != 0, current.handler == SIG_IGN) {
+                (true, true) => "BLOCK,IGNORE",
+                (true, false) => "BLOCK",
+                (false, true) => "IGNORE",
+                _ => continue,
+            };
+            bu_sys::eprintln!("{:<10} ({n:2}): {state}", signals::name(n));
         }
         Ok(())
     }

@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 382 and with **GNU Awk 5.4.2** in 1 of its [383 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 390 and with **GNU Awk 5.4.2** in 1 of its [391 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -362,7 +362,7 @@ A typed pattern such as @/10/ in a variable is 0 beside a number and beside anot
 
 `lshift()` and `rshift()` by 64 or more give 0. The original shifts by what a division by 64 leaves.
 
-A for loop over an array visits text subscripts in byte order, and then integers from the lowest. The original's order depends on how the array was filled. Set `PROCINFO["sorted_in"]` when the order matters.
+A for loop over an array visits text subscripts in byte order, and then integers from the lowest. The original's order depends on how the array was filled. Set `PROCINFO["sorted_in"]` when the order matters. Among equal values, the integers of an array whose first subscript was an integer then go up, in a descending order too. The original can have negative ones in another order.
 
 The reference is GNU Awk 5.2.1, the version in Debian 13. `-k` is an extension from a later version. As in the reference, \\u in a string is a plain u, and a warning names an escape sequence that means nothing.
 
@@ -373,6 +373,8 @@ Text that is not valid in the locale keeps its bytes. `toupper()`, `tolower()`, 
 In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above U+10FFFF. In the original an expression such as a\[^x]b matches the second kind.
 
 With IGNORECASE, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are letters without case. In the original each of them and the letter of today stand for one another.
+
+An element of an array that has no value yet stays without one when it is printed, and is equal to 0 and to "" after that too.
 
 After an empty last round of a repeated group, `match()` gives the text of the round before. match("one,two,two", /((\[^,]\*)\*,){2}/, z) sets z\[2] to two, and the original leaves it empty.
 

@@ -60,7 +60,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             _ => {}
         }
     }
-    match run(parsed) {
+    let last = args.last().cloned().unwrap_or_else(|| "diff3".into());
+    match run(parsed, &last) {
         Ok(status) => ExitCode::from(status),
         Err(e) => match e.get_ref().and_then(|e| e.downcast_ref::<Usage>()) {
             Some(Usage(reason)) => refuse(reason),
@@ -279,19 +280,21 @@ fn read_inputs(operands: &[&OsStr], text: bool, merge: bool) -> io::Result<Optio
         [[1, 2], [0, 2]]
     };
     for pair in pairs {
-        let kinds = pair.map(|i| {
-            (operands[i] != "-").then(|| std::fs::metadata(operands[i]).ok().map(|m| m.is_dir()))
-        });
+        let kinds = pair.map(|i| (operands[i] != "-").then(|| std::fs::metadata(operands[i]).ok()));
         if let [Some(Some(a)), Some(Some(b))] = kinds {
-            if a != b {
-                let kind = |dir| if dir { "directory" } else { "regular file" };
+            if a.is_dir() != b.is_dir() {
+                let kind = |m: &std::fs::Metadata| match m.is_dir() {
+                    true => "directory",
+                    false if m.len() == 0 => "regular empty file",
+                    false => "regular file",
+                };
                 let [x, y] = pair.map(|i| operands[i].as_bytes());
                 complain(&[
                     b"diff3: diff failed: File ",
                     x,
-                    format!(" is a {} while file ", kind(a)).as_bytes(),
+                    format!(" is a {} while file ", kind(&a)).as_bytes(),
                     y,
-                    format!(" is a {}\n", kind(b)).as_bytes(),
+                    format!(" is a {}\n", kind(&b)).as_bytes(),
                 ]);
                 return Ok(None);
             }
@@ -352,7 +355,7 @@ fn read_inputs(operands: &[&OsStr], text: bool, merge: bool) -> io::Result<Optio
     Ok(Some(files))
 }
 
-fn run(p: Parsed) -> io::Result<u8> {
+fn run(p: Parsed, last: &OsStr) -> io::Result<u8> {
     let usage = |reason: &str| io::Error::other(Usage(reason.into()));
     let mut labels = Vec::new();
     let mut mode = None;
@@ -388,7 +391,7 @@ fn run(p: Parsed) -> io::Result<u8> {
         return Err(usage("incompatible options"));
     }
     match p.operands.len() {
-        0 => return Err(operand_usage("missing operand after", OsStr::new("diff3"))),
+        0 => return Err(operand_usage("missing operand after", last)),
         1 | 2 => {
             return Err(operand_usage(
                 "missing operand after",

@@ -201,6 +201,7 @@
     {"id": "to-tscii", "argv": ["-f", "UTF-8", "-t", "TSCII"], "source": "gnu"},
     {"id": "to-iso-2022-jp-2-languages", "argv": ["-f", "UTF-8", "-t", "ISO-2022-JP-2"], "source": "gnu"},
     {"id": "invalid-ibm930", "argv": ["-f", "IBM930", "-t", "UTF-8"], "source": "gnu"},
-    {"id": "lacking-ibm939", "argv": ["-f", "UTF-8", "-t", "IBM939"], "source": "gnu"}
+    {"id": "lacking-ibm939", "argv": ["-f", "UTF-8", "-t", "IBM939"], "source": "gnu"},
+    {"id": "verbose-unnamed", "argv": ["--verbose", "-f", "utf-8", "-t", "latin1"], "source": "gnu"}
   ]
 }

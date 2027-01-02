@@ -34,3 +34,5 @@ canonical-beside-longer-format	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a6452
 empty-format-missing-file	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 hexdump	bsdextrautils 2.41.5-0+deb13u1
 skip-into-the-second	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 hexdump	bsdextrautils 2.41.5-0+deb13u1
 skip-past-both	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 hexdump	bsdextrautils 2.41.5-0+deb13u1
+folder-among	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 hexdump	bsdextrautils 2.41.5-0+deb13u1
+folder-alone	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 hexdump	bsdextrautils 2.41.5-0+deb13u1

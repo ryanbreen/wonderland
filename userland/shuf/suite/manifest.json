@@ -67,6 +67,7 @@
     {"id": "echo-and-range", "argv": ["-e", "-i", "1-2"], "source": "gnu"},
     {"id": "two-ranges", "argv": ["-i", "1-2", "-i", "1-2"], "source": "gnu"},
     {"id": "two-outputs", "argv": ["-o", "a", "-o", "b"], "source": "gnu"},
-    {"id": "two-sources", "argv": ["--random-source=a", "--random-source=b"], "source": "gnu"}
+    {"id": "two-sources", "argv": ["--random-source=a", "--random-source=b"], "source": "gnu"},
+    {"id": "source-not-there", "argv": ["-n", "1", "--random-source=none", "a"], "source": "gnu", "fixture": "source-not-there"}
   ]
 }

@@ -479,6 +479,8 @@
       "source": "gnu",
       "fixture": "texts"
     },
-    {"id": "misnamed", "argv": ["two", "gz.zst", "xz.zst"], "source": "gnu", "fixture": "misnamed"}
+    {"id": "misnamed", "argv": ["two", "gz.zst", "xz.zst"], "source": "gnu", "fixture": "misnamed"},
+    {"id": "listed-input", "argv": ["-L", "x", "-"], "source": "gnu"},
+    {"id": "list-without-color", "argv": ["-L", "--col=always", "x", "-"], "source": "gnu"}
   ]
 }

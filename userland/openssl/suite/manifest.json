@@ -866,6 +866,7 @@
     {"id": "x509-pubkey-other-curve", "argv": ["x509", "-in", "k1.pem", "-noout", "-pubkey"], "source": "gnu", "fixture": "older"},
     {"id": "x509-pubkey-explicit-curve", "argv": ["x509", "-in", "explicit.pem", "-noout", "-pubkey"], "source": "gnu", "fixture": "older"},
     {"id": "verify-dsa-hashes", "argv": ["verify", "-no_check_time", "-CAfile", "dsa.pem", "dsa.pem", "dsa-sha1.pem", "dsa-sha224.pem", "dsa-sha256.pem"], "source": "gnu", "fixture": "older"},
-    {"id": "x509-pubkey-no-curve", "argv": ["x509", "-in", "k0.pem", "-noout", "-pubkey"], "source": "manual", "fixture": "older"}
+    {"id": "x509-pubkey-no-curve", "argv": ["x509", "-in", "k0.pem", "-noout", "-pubkey"], "source": "manual", "fixture": "older"},
+    {"id": "base64-hyphen", "argv": ["base64", "-A", "-"], "source": "gnu"}
   ]
 }

@@ -76,6 +76,8 @@
     {"id": "bad-option", "argv": ["--bogus"], "source": "manual"},
     {"id": "real-time", "argv": ["--block-signal=RTMAX-1,rtmax-14", "--ignore-signal=SIGRTMAX", "env", "--list-signal-handling", "/bin/sh", "-c", ":"], "source": "gnu"},
     {"id": "real-time-first", "argv": ["--block-signal=RTMIN+1", "env", "--list-signal-handling", "/bin/sh", "-c", ":"], "source": "gnu"},
-    {"id": "messages", "argv": ["/bin/sh", "-c", "env 'no such' x; env '-i sh'; env -S 'a \"$A '\"'x\\y\"; env -v -C \"/no'such\" true; exit 3"], "source": "gnu"}
+    {"id": "messages", "argv": ["/bin/sh", "-c", "env 'no such' x; env '-i sh'; env -S 'a \"$A '\"'x\\y\"; env -v -C \"/no'such\" true; exit 3"], "source": "gnu"},
+    {"id": "ignore-before-unset", "argv": ["-i", "-u", "", "A=1", "/bin/sh", "-c", "echo $A"], "source": "gnu"},
+    {"id": "verbose-signals", "argv": ["-v", "-a", "zero", "--default-signal=INT", "--ignore-signal=PIPE", "--block-signal=TERM", "-C", "/", "/bin/sh", "-c", ":"], "source": "gnu"}
   ]
 }

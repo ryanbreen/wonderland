@@ -420,7 +420,7 @@ fn shell(program: &str, case: &Case) -> bool {
             "ssh" => matches!(case.id.as_str(), "settings-run" | "proxy-ended"),
             "nano" => matches!(case.id.as_str(), "backupdir" | "locking"),
             "anacron" => matches!(case.id.as_str(), "run" | "serial"),
-            "sed" => matches!(case.id.as_str(), "mode" | "permissions" | "shell" | "shell-last-line"),
+            "sed" => case.id.starts_with("shell") || matches!(case.id.as_str(), "mode" | "permissions"),
             "socat" => case.id.starts_with("system") || case.id.starts_with("shell"),
             "split" => case
                 .argv

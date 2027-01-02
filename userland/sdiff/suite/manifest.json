@@ -68,6 +68,7 @@
     {"id": "merge-binary-onto-folder", "argv": ["-o", "d", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "merge-binary-onto-folder"},
     {"id": "width-word", "argv": ["-w", "x", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "width-word"},
     {"id": "width-zero", "argv": ["-w", "0", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "width-zero"},
-    {"id": "tabsize-word", "argv": ["--tabsize=3x", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "tabsize-word"}
+    {"id": "tabsize-word", "argv": ["--tabsize=3x", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "tabsize-word"},
+    {"id": "missing-after-options", "argv": ["-s"], "source": "gnu"}
   ]
 }

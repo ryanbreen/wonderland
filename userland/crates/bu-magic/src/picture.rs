@@ -503,7 +503,9 @@ fn dds(head: &[u8]) -> Option<Match> {
     } else if let Some(depth) = le32(header, 84).filter(|&n| n != 0) {
         say!(text, ", {depth}-bit color");
         let masks = [88, 92, 96, 100].map(|at| le32(header, at).unwrap_or(0));
-        let named = COLORS.iter().find(|color| (color.0, color.1) == (depth, masks));
+        let named = COLORS
+            .iter()
+            .find(|color| (color.0, color.1) == (depth, masks));
         let words = match flags {
             _ if flags & 0x40 != 0 => named.map_or("", |color| color.2),
             _ if flags & 0x20000 != 0 => ", luminance",
@@ -523,8 +525,16 @@ const COLORS: [(u32, [u32; 4], &str); 13] = [
     (32, [0xff_0000, 0xff00, 0xff, 0], ", xRGB8888"),
     (32, [0xff, 0xff00, 0xff_0000, 0xff00_0000], ", ABGR8888"),
     (32, [0xff, 0xff00, 0xff_0000, 0], ", xBGR8888"),
-    (32, [0x3ff, 0xf_fc00, 0x3ff0_0000, 0xc000_0000], ", A2B10G10R10"),
-    (32, [0x3ff0_0000, 0xf_fc00, 0x3ff, 0xc000_0000], ", A2R10G10B10"),
+    (
+        32,
+        [0x3ff, 0xf_fc00, 0x3ff0_0000, 0xc000_0000],
+        ", A2B10G10R10",
+    ),
+    (
+        32,
+        [0x3ff0_0000, 0xf_fc00, 0x3ff, 0xc000_0000],
+        ", A2R10G10B10",
+    ),
     (32, [0xffff, 0xffff_0000, 0, 0], ", G16R16"),
     (24, [0xff_0000, 0xff00, 0xff, 0], ", RGB888"),
     (24, [0xff, 0xff00, 0xff_0000, 0], ", BGR888"),
@@ -642,7 +652,10 @@ fn texture(format: u32) -> Option<String> {
         0x9279 => "COMPRESSED_SRGB8_ALPHA8_ETC2_EAC",
         0x93b0..=0x93bd => return Some(format!("COMPRESSED_RGBA_ASTC_{}_KHR", blocks(0x93b0))),
         0x93d0..=0x93dd => {
-            return Some(format!("COMPRESSED_SRGB8_ALPHA8_ASTC_{}_KHR", blocks(0x93d0)))
+            return Some(format!(
+                "COMPRESSED_SRGB8_ALPHA8_ASTC_{}_KHR",
+                blocks(0x93d0)
+            ))
         }
         _ => return None,
     };

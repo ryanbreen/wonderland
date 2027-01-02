@@ -4,7 +4,7 @@
 
 Compress files or restore bzip2 streams.
 
-Compared with **bzip2 1.0.8**, the version in Debian 13, in 43 of its [49 test cases](../../userland/bzip2/suite).
+Compared with **bzip2 1.0.8**, the version in Debian 13, in 44 of its [50 test cases](../../userland/bzip2/suite).
 
 ## Examples
 

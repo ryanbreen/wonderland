@@ -284,9 +284,11 @@ pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
     if tests.formats && found.is_empty() {
         found.extend(format(input, tests, limits, readable));
     }
+    // Zeros fill up a file only where nothing else follows them.
+    let ends = head[sample.len()..].iter().all(|&b| b == 0);
     // What has no type of its own is text when it can be read.
     if let Some(only) = found.first_mut() {
-        let plain = || text.is_some() || text::padded(sample, cut).is_some();
+        let plain = || text.is_some() || ends && text::padded(sample, cut).is_some();
         if tests.text && only.mime == DATA.as_bytes() && plain() {
             only.mime = b"text/plain"[..].into();
         }
@@ -320,7 +322,7 @@ pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
     if !tests.all {
         kinds.truncate(1);
     }
-    let text = text.or_else(|| text::padded(sample, cut));
+    let text = text.or_else(|| text::padded(sample, cut).filter(|_| ends));
     let text = text.filter(|_| tests.text);
     let last = kinds.len().wrapping_sub(1);
     let first = found.is_empty();
@@ -485,6 +487,7 @@ fn format(
         .or_else(|| pack::zip_behind(start, text.is_some()))
         .or_else(|| archive::zlib(head).filter(|_| text.is_none()))
         .or_else(|| language::marked(head, text?))
+        .or_else(|| pe::command(head).filter(|_| text.is_none()))
 }
 
 /// The same with the caller's patterns in place of the formats here. An answer

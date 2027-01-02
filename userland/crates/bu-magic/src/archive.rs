@@ -128,7 +128,9 @@ fn stream(head: &[u8]) -> Option<Match> {
     }
     // ISO 28500, "The WARC record": the first line of a web archive is WARC/ and the version.
     if let Some(rest) = head.strip_prefix(b"WARC/") {
-        let line = rest.iter().take_while(|&&b| !matches!(b, b'\r' | b'\n' | 0));
+        let line = rest
+            .iter()
+            .take_while(|&&b| !matches!(b, b'\r' | b'\n' | 0));
         let mut text = b"WARC Archive version ".to_vec();
         text.extend(line);
         return Some(Match::new(text, "application/warc"));

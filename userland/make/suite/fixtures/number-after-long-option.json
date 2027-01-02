@@ -1,0 +1,3 @@
+{"entries": [
+  {"kind": "file", "path": "Makefile", "text": "all: one two\none:\n\t@echo one\ntwo: one\n\t@echo two\n"}
+]}

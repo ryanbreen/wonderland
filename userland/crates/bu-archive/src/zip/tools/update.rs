@@ -149,6 +149,12 @@ fn dos_name(name: &[u8]) -> Vec<u8> {
     parts.collect::<Vec<_>>().join(&b'/')
 }
 
+fn standard_input() -> Option<fs::Metadata> {
+    use std::os::fd::AsFd;
+    let input = std::io::stdin().as_fd().try_clone_to_owned().ok()?;
+    File::from(input).metadata().ok()
+}
+
 /// The Unicode name in an Info-ZIP path field, §4.6.9, and whether the CRC in
 /// it belongs to the entry's name.
 fn unicode_field(e: &Member) -> Option<(Vec<u8>, bool)> {
@@ -165,7 +171,7 @@ fn unicode_field(e: &Member) -> Option<(Vec<u8>, bool)> {
     None
 }
 /// §4.4.4 bit 11: the name itself is UTF-8.
-const UTF8: u16 = 1 << 11;
+pub(super) const UTF8: u16 = 1 << 11;
 fn escaped(name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     for c in String::from_utf8_lossy(name).chars() {
@@ -391,7 +397,15 @@ impl Zip {
         }
         // A split archive stays split unless -s says otherwise.
         self.o.split = self.o.split.or(source.volume_size());
-        self.archive = Archive::open(source).map_err(|e| self.invalid(&e))?;
+        self.archive = if self.o.has("A") || self.o.has("J") {
+            let (archive, shift, _) = Archive::open_with(source, true).map_err(|e| self.invalid(&e))?;
+            if self.o.has("A") {
+                self.offsets(shift)?;
+            }
+            archive
+        } else {
+            Archive::open(source).map_err(|e| self.invalid(&e))?
+        };
         self.existed = true;
         self.unicode()
     }
@@ -399,6 +413,9 @@ impl Zip {
     /// Compare the Unicode names in the archive with the entries' own names.
     fn unicode(&mut self) -> Result<()> {
         if self.o.unicode == Unicode::No {
+            for item in &mut self.archive.items {
+                item.entry.flags &= !UTF8;
+            }
             return Ok(());
         }
         for item in &mut self.archive.items {
@@ -408,7 +425,7 @@ impl Zip {
                     e.name = name;
                     e.flags |= UTF8;
                 }
-                Some((_, false)) if matches!(self.o.unicode, Unicode::Warn | Unicode::Utf8) => {
+                Some((_, false)) if matches!(self.o.unicode, Unicode::Warn | Unicode::Escape | Unicode::Utf8) => {
                     self.report
                         .warn(&[b"Unicode does not match path - ignoring Unicode: ", &e.name])?;
                 }
@@ -440,7 +457,9 @@ impl Zip {
         if self.o.has("F") || self.o.has("FF") {
             return self.repair();
         }
-        if self.o.has("A") || self.o.has("J") {
+        // With files to take in, -A only corrects the offsets on the way, and -J does not take the stub away.
+        let alone = self.o.paths.len() == 1 && self.o.mode == Mode::Add;
+        if alone && (self.o.has("A") || self.o.has("J")) {
             return self.unstub();
         }
         self.report.step(&[b"Reading archive"])?;
@@ -929,9 +948,14 @@ impl Zip {
             }
         }
         let now = || SystemTime::now().duration_since(UNIX_EPOCH);
-        let time = match meta {
+        // A file that is standard input gives its time and its mode.
+        let source = match meta {
+            None => standard_input().filter(fs::Metadata::is_file),
+            Some(_) => None,
+        };
+        let time = match meta.or(source.as_ref()) {
             Some(meta) => meta.mtime(),
-            // Standard input has the time of now.
+            // A pipe has the time of now.
             None => now().map_or(0, |d| d.as_secs() as i64),
         };
         // The data of a link are its target.
@@ -981,9 +1005,16 @@ impl Zip {
             Some(_) if dir => Input::Bytes(Vec::new()),
             Some(_) => Input::File(p.to_owned()),
         };
-        let mode = meta.map_or(FILE | 0o600, MetadataExt::mode);
+        let mode = meta.or(source.as_ref()).map_or(FILE | 0o600, MetadataExt::mode);
         let (method, level) = self.o.compression(&name);
+        // Appendix D: bit 11 says that the name is UTF-8.
+        // In an archive that was there, -UN=n makes names without it.
+        let none = self.existed && self.o.unicode == Unicode::No;
+        let names_itself = !none && !name.is_ascii() && std::str::from_utf8(&name).is_ok();
         let mut item = Item::new(name, input, mode, time, level)?;
+        if names_itself {
+            item.entry.flags |= UTF8;
+        }
         item.set_method(method);
         item.verb = verb;
         item.length = length;
@@ -1049,7 +1080,10 @@ impl Zip {
             }
             let e = &item.entry;
             let unicode = if e.flags & UTF8 != 0 {
-                Some(escaped(&e.name))
+                Some(match self.o.unicode {
+                    Unicode::Escape => escaped(&e.name),
+                    _ => e.name.clone(),
+                })
             } else {
                 unicode_field(e)
                     .filter(|f| f.1 && self.o.unicode != Unicode::No)
@@ -1061,7 +1095,7 @@ impl Zip {
             };
             let plain = self.report.named(plain);
             self.report.show(&[b"  ", &plain, b"\n"])?;
-            if let Some(name) = unicode.filter(|_| self.o.has("su")) {
+            if let Some(name) = unicode.filter(|_| self.o.has("su") && !item.is_new() && self.o.unicode != Unicode::No) {
                 self.report
                     .show(&[b"     Escaped Unicode:  ", &name, b"\n"])?;
             }
@@ -1125,6 +1159,7 @@ impl Zip {
                 }
                 self.report.say(&[b"Archive is current\n"])?;
                 return Ok(0);
+            } else if self.o.has("A") && self.existed {
             } else if matches!(self.o.mode, Mode::Update | Mode::Freshen) {
                 return Ok(12);
             } else if !self.o.include.is_empty() && self.archive.items.is_empty() {

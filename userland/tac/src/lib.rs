@@ -74,7 +74,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         for file in files {
             let open_error = |e: &std::io::Error| {
                 failed = true;
-                diag.error(
+                diag.error_first(
                     format_args!(
                         "failed to open {} for reading: {}",
                         bu_quote::diagnostic(file),
@@ -99,7 +99,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     _ => bu_diag::input_name(file),
                 };
                 failed = true;
-                diag.error(
+                diag.error_first(
                     format_args!("{name}: read error: {}", bu_diag::file_error(&e)),
                     1,
                 );

@@ -3,7 +3,7 @@
 //! bash. Messages and unspecified details follow bash, observed as a black
 //! box.
 #![forbid(unsafe_code)]
-use bu_diag::{file_error, Diagnostics, CANNOT_EXECUTE, NOT_FOUND, TROUBLE};
+use bu_diag::{file_error, Diagnostics, CANNOT_EXECUTE, FAILURE, NOT_FOUND, TROUBLE};
 use bu_glob as pattern;
 use bu_sys::signal::SIGINT;
 use history::Stage;
@@ -416,7 +416,11 @@ pub fn hold_pages() {
 fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
     let (mut ends, mut entries) = (0, shell.entries);
     loop {
-        let result = shell.run(&mut input, label);
+        let result = if label == "-c" {
+            shell.undone(|shell| shell.run(&mut input, label))
+        } else {
+            shell.run(&mut input, label)
+        };
         if matches!(result, Err(Unwind::Restart)) && label != "-c" {
             continue;
         }
@@ -516,6 +520,11 @@ fn open_script(shell: &mut Shell) -> Result<Script, (String, u8, bool)> {
                 NOT_FOUND
             } else {
                 CANNOT_EXECUTE
+            };
+            // It is the first failure that `set -e` sees.
+            let status = match shell.bash && shell.option(Opt::ErrExit) {
+                true => FAILURE,
+                false => status,
             };
             let opened = error.kind() == io::ErrorKind::IsADirectory;
             (file_error(&error), status, opened)

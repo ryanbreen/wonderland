@@ -1,7 +1,7 @@
 use bu_opt::{Arg, Spec};
 pub const OPTIONS: &[Spec] = &[
-    Spec::new("print-chars", Some('c'), Arg::Flag),
     Spec::new("print-bytes", Some('b'), Arg::Flag),
+    Spec::new("print-chars", Some('c'), Arg::Flag),
     Spec::new("ignore-initial", Some('i'), Arg::Required),
     Spec::new("verbose", Some('l'), Arg::Flag),
     Spec::new("bytes", Some('n'), Arg::Required),

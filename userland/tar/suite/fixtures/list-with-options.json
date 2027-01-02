@@ -1,0 +1,8 @@
+{"entries": [
+  {"kind": "file", "path": "list", "text": "a\n  -C 'd e'\nb\n--exclude *.o\n-C\n../f\n"},
+  {"kind": "file", "path": "a", "text": "1\n"},
+  {"kind": "directory", "path": "d e"},
+  {"kind": "directory", "path": "d e/b"},
+  {"kind": "file", "path": "d e/b/x.o", "text": ""},
+  {"kind": "file", "path": "d e/b/x.c", "text": "2\n"}
+]}

@@ -155,6 +155,8 @@ pub fn declare(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let local = args[0] == b"local";
     let synopsis = if local {
         "[option] name[=value] ..."
+    } else if args[0] == b"typeset" {
+        "[-aAfFgiIlnrtux] name[=value] ... or typeset -p [-aAfFilnrtux] [name ...]"
     } else {
         "[-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]"
     };
@@ -319,7 +321,7 @@ fn listed(shell: &Shell, wanted: &Wanted, command: &str) -> Bytes {
     names.sort_unstable();
     let mut text = Vec::new();
     for name in names {
-        let (attributes, line) = shell.declaration(&name, command).unwrap_or_default();
+        let (attributes, line) = shell.declaration(&name, command, true).unwrap_or_default();
         if letters.is_empty() || letters.iter().any(|b| attributes.as_bytes().contains(b)) {
             text.extend(line);
             text.push(b'\n');
@@ -337,7 +339,7 @@ fn list_local(shell: &mut Shell) -> Flow<i32> {
         text.extend(b"local -\n");
     }
     for name in names {
-        let line = shell.declaration(&name, "declare");
+        let line = shell.declaration(&name, "declare", true);
         text.extend(line.into_iter().flat_map(|(_, line)| line));
         text.push(b'\n');
     }
@@ -349,7 +351,7 @@ fn describe(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
     let mut status = 0;
     let mut text = Vec::new();
     for name in names {
-        match shell.declaration(name, "declare") {
+        match shell.declaration(name, "declare", false) {
             Some((_, line)) => text.extend([&line[..], b"\n"].concat()),
             None => {
                 // The messages come in the order of the names.
@@ -557,7 +559,10 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
         *export = (*export || wanted.has(b'x')) && !wanted.drops(b'x');
         return match shell.abort() {
             Unwind::Discard => Ok(false),
-            unwind => Err(unwind),
+            unwind => {
+                shell.status = 1;
+                Err(unwind)
+            }
         };
     }
     if old.is_none() && wanted.command == "export" && wanted.drops(b'x') && !changes {
@@ -765,7 +770,7 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     };
     if wanted.has(b'f') && wanted.has(b'v') {
         shell.error(b"unset: cannot simultaneously unset a function and a variable");
-        return failed(shell, 1);
+        return Ok(1);
     }
     let mut valid = true;
     for word in names {
@@ -884,7 +889,7 @@ fn unset_function(shell: &mut Shell, name: &[u8]) -> bool {
 
 impl Shell {
     /// The attributes of a variable, and the command that makes it again.
-    fn declaration(&self, name: &[u8], command: &str) -> Option<(String, Bytes)> {
+    fn declaration(&self, name: &[u8], command: &str, all: bool) -> Option<(String, Bytes)> {
         let charset = self.charset();
         let make = |v: &Variable| {
             let text = v.declaration(name, charset);
@@ -903,11 +908,16 @@ impl Shell {
             let line = [command.as_bytes(), kept.as_bytes(), &text[end..]].concat();
             (attributes, line)
         };
-        let variable = self.variables.get(name)?;
-        if variable.reference {
-            return Some(make(variable));
+        if all {
+            return self.with_listed(name, make);
         }
-        self.with_variable(name, make)
+        let variable = self.variables.get(name)?;
+        if let Some(own @ (Own::Aliases | Own::Commands | Own::Directories | Own::Groups)) =
+            variable.own
+        {
+            self.read.set(self.read.get() | 1 << own as u32);
+        }
+        Some(self.with_computed(variable, make))
     }
 
     /// Whether a reference of the function that runs leads to one that it does
