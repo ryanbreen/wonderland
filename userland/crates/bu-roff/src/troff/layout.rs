@@ -109,6 +109,7 @@ impl Node {
         }
     }
 
+    #[inline]
     pub fn width(&self) -> i64 {
         match self {
             Self::Glyph(g) => g.width,
@@ -1066,13 +1067,14 @@ impl Troff<'_> {
         if !marked && self.may_hyphenate() {
             let mut run: Vec<(usize, char)> = Vec::new();
             for (i, node) in word.iter().map(Some).chain([None]).enumerate() {
+                let found = node.and_then(letter);
                 match node {
                     Some(Node::Glyph(g)) if matches!(g.code, 'ﬁ' | 'ﬂ') && !g.linked => {
                         // A ligature is not divided.
                         run.push((i, 'f'));
                         run.push((usize::MAX, if g.code == 'ﬁ' { 'i' } else { 'l' }));
                     }
-                    Some(node) if letter(node).is_some() => run.push((i, letter(node).unwrap())),
+                    Some(_) if found.is_some() => run.extend(found.map(|c| (i, c))),
                     Some(Node::Kern(_)) => {}
                     Some(node)
                         if node.width() == 0

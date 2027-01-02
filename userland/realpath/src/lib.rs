@@ -22,6 +22,7 @@ const LINK: &[Spec] = &[
 ];
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
+use std::cell::RefCell;
 use std::process::ExitCode;
 const HELP: &str = "Usage: realpath [OPTION]... FILE...
 Print absolute paths. By default the last component may be new.
@@ -132,6 +133,31 @@ pub fn run_with_args(
         } else {
             Ok(path)
         }
+    };
+    // Names that follow one another are mostly in one directory, which is resolved once.
+    let known = RefCell::new(None::<(OsString, PathBuf)>);
+    let resolve = |s: &OsStr| {
+        let Some(at) = s.as_bytes().iter().rposition(|&b| b == b'/') else {
+            return resolve(s);
+        };
+        let (parent, name) = s.as_bytes().split_at(at);
+        let (parent, name) = (OsStr::from_bytes(parent), OsStr::from_bytes(&name[1..]));
+        let plain = !(logical || strip || parent.is_empty());
+        if !plain || matches!(name.as_bytes(), b"" | b"." | b"..") {
+            return resolve(s);
+        }
+        let mut known = known.borrow_mut();
+        if !known.as_ref().is_some_and(|(last, _)| *last == parent) {
+            let path = canonical(Path::new(parent), policy, false).ok();
+            *known = path.map(|path| (parent.to_owned(), path));
+        }
+        if let Some((_, resolved)) = &*known {
+            let path = resolved.join(name);
+            if path.symlink_metadata().is_ok_and(|m| !m.is_symlink()) {
+                return Ok(path);
+            }
+        }
+        resolve(s)
     };
     let failure = |name: &OsStr, e: &io::Error| {
         let name = bu_quote::Style::ShellEscape.quote_bytes(name.as_encoded_bytes());

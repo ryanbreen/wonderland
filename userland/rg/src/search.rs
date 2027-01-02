@@ -216,7 +216,9 @@ impl<'a> Worker<'a> {
         }
         if nul != Nul::Quit && nul != Nul::Tell {
             if let Some(start) = self.divides(&file) {
-                if self.parts(&file, start, path, nul)? {
+                let size = file.metadata().map_or(0, |data| data.len().saturating_sub(start));
+                let (helpers, part) = ahead::share(size, self.shared.helpers);
+                if self.parts(&file, (start, helpers, part), path, nul)? {
                     return Ok(());
                 }
             }
@@ -236,8 +238,8 @@ impl<'a> Worker<'a> {
     fn divides(&self, file: &File) -> Option<u64> {
         let o = self.o();
         let shared = self.shared;
-        let lines = o.invert || o.passthru || o.stop || o.before > 0 || o.after > 0;
-        if shared.counts || shared.multiline || lines {
+        let lines = o.invert || o.passthru || o.stop || o.before > 0;
+        if shared.multiline || lines {
             return None;
         }
         self.is_large(file)
@@ -264,8 +266,15 @@ impl<'a> Worker<'a> {
 
     /// Search FILE from START on by parts, of which other threads have found the lines. Without
     /// any other thread nothing was done.
-    fn parts(&mut self, mut file: &File, start: u64, path: &[u8], nul: Nul) -> Result<bool, String> {
+    fn parts(
+        &mut self,
+        mut file: &File,
+        (start, helpers, part): (u64, usize, usize),
+        path: &[u8],
+        nul: Nul,
+    ) -> Result<bool, String> {
         let shared = self.shared;
+        let began = shared.counts.then(|| (Instant::now(), self.writer.made()));
         let o = self.o();
         self.state = State {
             row: 1,
@@ -273,14 +282,14 @@ impl<'a> Worker<'a> {
         };
         let want = Want {
             end: shared.look.end,
-            rows: shared.look.numbers,
-            count: o.mode == Mode::Count && o.most.is_none() && !o.quiet,
+            rows: shared.look.numbers || o.mode == Mode::Json,
+            count: o.mode == Mode::Count && o.most.is_none() && !o.quiet && !shared.counts,
             start,
-            part: ahead::PART,
+            part,
         };
         // The line that goes from one part into the next.
         let (mut line, mut line_at) = (Vec::new(), 0);
-        let read = ahead::search(file, shared.plan, want, shared.helpers, |base, part| {
+        let read = ahead::search(file, shared.plan, want, helpers, |base, part| {
             let data = &part.data[..part.len];
             if base == 0 && nul == Nul::Look {
                 let at = find_byte(&data[..data.len().min(BLOCK)], 0);
@@ -296,7 +305,14 @@ impl<'a> Worker<'a> {
                 self.state.base = base;
                 self.state.lines += part.count.unwrap_or(0) as u64;
                 let row = self.state.row;
+                let mut at = part.whole.start;
+                self.state.counted = at;
                 for hit in &part.hits {
+                    // The lines after a match may be asked for.
+                    if at < hit.line.start && self.missed(data, at..hit.line.start, path, nul)?.is_break() {
+                        return Ok(false);
+                    }
+                    at = hit.line.end;
                     self.state.row = row + hit.row as u64;
                     self.state.counted = hit.line.start;
                     if shared.look.hits {
@@ -308,6 +324,9 @@ impl<'a> Worker<'a> {
                 }
                 if let Some(error) = &part.error {
                     return Err(error.clone());
+                }
+                if at < part.whole.end && self.missed(data, at..part.whole.end, path, nul)?.is_break() {
+                    return Ok(false);
                 }
                 self.state.row = row + part.rows as u64;
                 line.clear();
@@ -328,6 +347,9 @@ impl<'a> Worker<'a> {
         // Who reads on after this finds what is behind the parts.
         let _ = file.seek(SeekFrom::Start(start + read));
         self.end(path, nul);
+        if let Some((began, made)) = began {
+            self.sum(began, made, read, path, nul);
+        }
         self.writer.end();
         Ok(true)
     }
@@ -398,8 +420,7 @@ impl<'a> Worker<'a> {
         path: &[u8],
         nul: Nul,
     ) -> Result<(), String> {
-        let timed = self.shared.counts;
-        let start = timed.then(Instant::now);
+        let start = self.shared.counts.then(Instant::now);
         self.state = State {
             row: 1,
             ..State::default()
@@ -417,32 +438,38 @@ impl<'a> Worker<'a> {
             self.end(path, nul);
         }
         if let Some(start) = start.filter(|_| result.is_ok()) {
-            let now = Stats {
-                nanos: start.elapsed().as_nanos(),
-                searches: 1,
-                with: u64::from(self.state.lines > 0),
-                searched: match (self.state.stopped, self.state.binary) {
-                    (Some(at), _) => at,
-                    (None, Some(at)) if nul == Nul::Look => at,
-                    _ => searched,
-                },
-                printed: match shows_lines(self.o().mode) {
-                    true => (self.writer.made() - made).max(0) as u64,
-                    false => 0,
-                },
-                lines: self.state.rows,
-                hits: self.state.hits,
-            };
-            // The messages tell of no file without a match.
-            if self.o().mode != Mode::Json || self.o().quiet || self.state.began {
-                self.stats.add(&now);
-            }
-            if self.o().mode == Mode::Json && self.state.began {
-                now.json_end(&mut self.writer.text, path, self.state.binary);
-            }
+            self.sum(start, made, searched, path, nul);
         }
         self.writer.end();
         result
+    }
+
+    /// Add what the search of a file came to, which began at START, when MADE bytes had been
+    /// written.
+    fn sum(&mut self, start: Instant, made: i64, searched: u64, path: &[u8], nul: Nul) {
+        let now = Stats {
+            nanos: start.elapsed().as_nanos(),
+            searches: 1,
+            with: u64::from(self.state.lines > 0),
+            searched: match (self.state.stopped, self.state.binary) {
+                (Some(at), _) => at,
+                (None, Some(at)) if nul == Nul::Look => at,
+                _ => searched,
+            },
+            printed: match shows_lines(self.o().mode) {
+                true => (self.writer.made() - made).max(0) as u64,
+                false => 0,
+            },
+            lines: self.state.rows,
+            hits: self.state.hits,
+        };
+        // The messages tell of no file without a match.
+        if self.o().mode != Mode::Json || self.o().quiet || self.state.began {
+            self.stats.add(&now);
+        }
+        if self.o().mode == Mode::Json && self.state.began {
+            now.json_end(&mut self.writer.text, path, self.state.binary);
+        }
     }
 
     /// Search a block after the other.

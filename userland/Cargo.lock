@@ -450,6 +450,7 @@ dependencies = [
  "bu-flate",
  "bu-fmt",
  "bu-hash",
+ "bu-io",
  "bu-locale",
  "bu-lzw",
  "bu-mac",
@@ -4042,6 +4043,7 @@ name = "less"
 version = "0.1.5"
 dependencies = [
  "bu-pager",
+ "bu-sys",
 ]
 
 [[package]]

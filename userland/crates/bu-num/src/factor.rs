@@ -7,7 +7,7 @@
 //! Factorization Algorithm" (BIT 20, 1980).
 use super::modulus::{is_zero, strip_twos, Limbs, Modulus};
 use super::nat::{Nat, BASE};
-use super::{Error, Natural, Number};
+use super::{word_factors, Error, Natural, Number};
 
 impl Number {
     /// Prime factors in ascending order, with multiplicity. 0 and 1
@@ -89,8 +89,10 @@ const TRIAL: u32 = 1 << 12;
 fn split(n: Nat) -> Vec<Nat> {
     let mut factors = Vec::new();
     let mut limbs = to_limbs(&n);
-    if limbs.is_empty() {
-        return factors;
+    if limbs.len() < 2 {
+        let mut words = Vec::new();
+        word_factors(limbs.first().copied().unwrap_or_default(), &mut words);
+        return words.into_iter().map(Nat::small).collect();
     }
     for divisor in std::iter::once(2).chain((3..TRIAL).step_by(2)) {
         while remainder(&limbs, divisor) == 0 {

@@ -1,18 +1,20 @@
 //! Whole-match scans for simple ASCII programs. A match cannot start or
 //! end inside a UTF-8 scalar, even when the input also has malformed bytes.
 use super::prefix::{chunk, scan, splat, zeros};
-use super::{Inst, Item, Prog};
+use super::{Assert, Inst, Item, Prog};
 use std::ops::Range;
 
 pub(super) enum Scan {
     Run(Run),
     Delimited(Delimited),
     Choices(Choices),
+    More(Box<More>),
 }
 
 impl Scan {
     pub(super) fn new(p: &Prog) -> Option<Self> {
         let run = Run::new(p).map(Self::Run);
+        let run = run.or_else(|| More::new(p).map(|more| Self::More(Box::new(more))));
         // The others look for the longest match.
         if p.first {
             return run;
@@ -27,7 +29,51 @@ impl Scan {
             Self::Run(run) => run.find(text),
             Self::Delimited(field) => field.find(text),
             Self::Choices(choices) => choices.find(text),
+            Self::More(more) => more.find(text),
         }
+    }
+}
+
+/// The start or the end of the text, if the program asks for no more than that.
+pub(super) fn anchor(p: &Prog) -> Option<Assert> {
+    match body(p)? {
+        &[Inst::Assert(
+            a @ (Assert::LineStart | Assert::LineEnd | Assert::TextStart | Assert::TextEnd),
+        )] if !p.newline => Some(a),
+        _ => None,
+    }
+}
+
+/// One or more characters of a set, as many as there are.
+pub(super) struct More {
+    set: [bool; 256],
+}
+
+impl More {
+    fn new(p: &Prog) -> Option<Self> {
+        let &[one, Inst::Split(more, done), copy, Inst::Jmp(back)] = body(p)? else {
+            return None;
+        };
+        // The set is at 1, after the start of the match, and then the longest way is first.
+        if (more, done, back) != (3, 5, 2) {
+            return None;
+        }
+        let set = match (one, copy) {
+            (Inst::Bracket(index), Inst::Bracket(copy)) if index == copy => members(p, index)?,
+            _ => return None,
+        };
+        Some(Self {
+            set: std::array::from_fn(|byte| contains(set, byte as u8)),
+        })
+    }
+
+    #[inline]
+    fn find(&self, text: &[u8]) -> Option<Range<usize>> {
+        let is_in = |byte: u8| self.set[usize::from(byte)];
+        let start = text.iter().position(|&byte| is_in(byte))?;
+        let rest = &text[start..];
+        let len = rest.iter().position(|&byte| !is_in(byte));
+        Some(start..start + len.unwrap_or(rest.len()))
     }
 }
 

@@ -256,6 +256,14 @@ fn bad_suffix(s: &str, option: &str) -> io::Error {
     ))
 }
 
+/// A number of bytes that the kernel tells of.
+fn meminfo(name: &str) -> Option<usize> {
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let value = text.lines().find_map(|line| line.strip_prefix(name))?;
+    let count: usize = value.split_whitespace().next()?.parse().ok()?;
+    Some(count.saturating_mul(1024))
+}
+
 fn budget(s: &str, option: &str) -> io::Result<usize> {
     let (count, suffix) = number(s, option)?;
     let large = || {
@@ -268,17 +276,7 @@ fn budget(s: &str, option: &str) -> io::Result<usize> {
         #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
         let bytes = bu_sys::configuration::physical_memory()?;
         #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
-        let bytes = std::fs::read_to_string("/proc/meminfo")?
-            .lines()
-            .find_map(|l| {
-                l.strip_prefix("MemTotal:")?
-                    .split_whitespace()
-                    .next()?
-                    .parse::<usize>()
-                    .ok()
-            })
-            .ok_or_else(large)?
-            .saturating_mul(1024);
+        let bytes = meminfo("MemTotal:").ok_or_else(large)?;
         return Ok(bytes.saturating_mul(count.ok_or_else(large)?) / 100);
     }
     let power = match suffix {
@@ -335,16 +333,13 @@ fn room_for(files: usize) -> usize {
     let most = most.map_or(usize::MAX, |most| most as usize);
     files.min(most.saturating_sub(6)).max(2)
 }
-/// The memory to use for these files. Their size limits it, so it can be
-/// large. Nothing limits what comes from a pipe.
-fn room(files: &[OsString]) -> usize {
-    const LEAST: usize = 8 << 20;
-    let regular =
-        |name: &OsString| name != "-" && std::fs::metadata(name).is_ok_and(|meta| meta.is_file());
-    if !files.iter().all(regular) {
-        return LEAST;
-    }
-    budget("12%", "-S").map_or(LEAST, |most| most.max(LEAST))
+/// The memory to use without -S, for rows that need more than this.
+const LEAST: usize = 8 << 20;
+/// That for the other rows: an eighth of all memory, and up to a quarter while twice as much is free.
+fn room() -> usize {
+    let part = |percent| budget(percent, "-S").unwrap_or(LEAST);
+    let free = meminfo("MemAvailable:").unwrap_or(0) / 2;
+    free.min(part("25%")).max(part("12%")).max(LEAST)
 }
 
 fn run(p: bu_opt::Parsed) -> io::Result<u8> {
@@ -586,7 +581,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     if order.debug {
         order.explain(&numbers);
     }
-    let max = max.unwrap_or_else(|| room(&files));
+    let (mut most, mut grows) = (max.unwrap_or(LEAST), max.is_none());
     let threads = threads.unwrap_or_else(|| {
         // More than these make little difference.
         let all = std::thread::available_parallelism();
@@ -633,9 +628,13 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     for file in rest.into_iter().map(Ok).chain(files) {
         let (file, mut input) = file?;
         while let Step::Full = rows
-            .read(&mut *input, &order, max)
+            .read(&mut *input, &order, most)
             .map_err(|e| failure("read", &file, e))?
         {
+            if std::mem::take(&mut grows) {
+                most = room();
+                continue;
+            }
             // Without the memory to go on, sort what there is.
             if rows.is_empty() {
                 return Err(exhausted());

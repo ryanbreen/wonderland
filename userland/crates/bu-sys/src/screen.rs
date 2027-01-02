@@ -94,7 +94,7 @@ mod backend {
         BRKINT, DISABLED, ECHO, ECHOCTL, ECHOE, ECHOK, ECHONL, EXPAND_TABS, ICANON, ICRNL, ISIG,
         ONLCR, OPOST, VDISCARD, VLNEXT, VMIN, VSTART, VSTOP, VTIME,
     };
-    use std::{fs::File, io::Read, os::fd::AsRawFd};
+    use std::os::fd::AsRawFd;
 
     #[cfg(not(target_os = "macos"))]
     pub use abi::signals::signal_mask;
@@ -132,7 +132,7 @@ mod backend {
 
     /// A buffered stdin read could hide the next keystroke from poll.
     pub fn read_input(fd: BorrowedFd<'_>, buf: &mut [u8]) -> io::Result<usize> {
-        File::from(fd.try_clone_to_owned()?).read(buf)
+        crate::shell::read(fd.as_raw_fd(), buf)
     }
 
     pub fn poll_input(fd: Option<BorrowedFd<'_>>, timeout: Duration) -> io::Result<bool> {

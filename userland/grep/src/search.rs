@@ -362,7 +362,11 @@ impl Search {
         if o.mode == 'P' && o.patterns.windows(2).any(|pair| pair[0] != pair[1]) {
             return Err(tr!("the -P option only supports a single pattern"));
         }
-        let mut literals = bu_regex::literals::Set::new(o.fold, o.charset, word);
+        let mut literals = if o.exact && !o.fold {
+            bu_regex::literals::Set::of_lines(o.charset, word)
+        } else {
+            bu_regex::literals::Set::new(o.fold, o.charset, word)
+        };
         let mut outline = None;
         let mut regex = Vec::new();
         let mut arms = Vec::new();

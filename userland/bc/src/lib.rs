@@ -419,25 +419,29 @@ impl Machine {
                 self.store(l, v.clone())?;
                 Ok(v)
             }
-            Expr::Binary(op @ (Op::And | Op::Or), a, b) => {
-                let x = !self.eval(a)?.is_zero();
-                let or = *op == Op::Or;
-                if x == or {
-                    self.address += 11 + parser::size(b);
-                    return Ok(num(u8::from(or)));
+            Expr::Chain(first, rest) => {
+                let mut x = self.eval(first)?;
+                for (op, e) in rest {
+                    if !matches!(op, Op::And | Op::Or) {
+                        let y = self.eval(e)?;
+                        self.address += 1;
+                        x = self.binary(*op, x, y)?;
+                        continue;
+                    }
+                    let or = *op == Op::Or;
+                    if x.is_zero() != or {
+                        self.address += 11 + parser::size(e);
+                        x = num(u8::from(or));
+                        continue;
+                    }
+                    // The branches around the second operand take 11 bytes.
+                    let before = if or { 3 } else { 5 };
+                    self.address += before;
+                    let y = !self.eval(e)?.is_zero();
+                    self.address += 11 - before;
+                    x = num(u8::from(y));
                 }
-                // The branches around the second operand take 11 bytes.
-                let before = if or { 3 } else { 5 };
-                self.address += before;
-                let y = !self.eval(b)?.is_zero();
-                self.address += 11 - before;
-                Ok(num(u8::from(y)))
-            }
-            Expr::Binary(op, a, b) => {
-                let x = self.eval(a)?;
-                let y = self.eval(b)?;
-                self.address += 1;
-                self.binary(*op, x, y)
+                Ok(x)
             }
             Expr::Call(name, args) => self.call(*name, args),
             _ => Err("expected a number".into()),
