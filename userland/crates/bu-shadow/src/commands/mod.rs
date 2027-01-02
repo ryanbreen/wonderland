@@ -332,9 +332,9 @@ pub fn renew(
     login: &str,
     quiet: bool,
     ask: &mut dyn FnMut(&str) -> std::result::Result<Secret, ()>,
-) -> ac::Result<()> {
+) -> std::result::Result<(), String> {
     let root = Path::new("/");
-    trusted(root)?;
+    trusted(root).map_err(english)?;
     let mask = bu_sys::replace_umask(0o077);
     let mut update = || {
         let mut before = peek(root)?;
@@ -346,7 +346,12 @@ pub fn renew(
     let result = update();
     bu_sys::replace_umask(mask);
     ac::audit(root, "passwd", login, result.is_ok());
-    Ok(result?)
+    result.map_err(english)
+}
+
+/// For the programs that let users in, which speak English.
+fn english(why: impl Into<Message>) -> String {
+    why.into().lossy()
 }
 
 fn renew_row(
@@ -406,9 +411,9 @@ fn rebase(root: &Path, old: &mut Db, db: &mut Db, login: &[u8]) -> Result<()> {
 /// `*`, or an administrator's lock in front of a hash) is left alone. A change
 /// of the account files after they were read fails the update, so it keeps a
 /// password set meanwhile.
-pub fn first_password(login: &str, new: &Secret) -> ac::Result<()> {
+pub fn first_password(login: &str, new: &Secret) -> std::result::Result<(), String> {
     let root = Path::new("/");
-    trusted(root)?;
+    trusted(root).map_err(english)?;
     let mask = bu_sys::replace_umask(0o077);
     let update = || {
         let before = snapshot(root)?;
@@ -419,7 +424,7 @@ pub fn first_password(login: &str, new: &Secret) -> ac::Result<()> {
     let result = update();
     bu_sys::replace_umask(mask);
     ac::audit(root, "passwd", login, result.is_ok());
-    Ok(result?)
+    result.map_err(english)
 }
 
 /// Give an account a new password, whose hash the caller made. Who may do that, the

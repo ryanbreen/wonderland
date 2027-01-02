@@ -17,7 +17,7 @@ fn account(name: &OsStr) -> Result<Option<Account>, String> {
     }
     // FreeBSD has another mark in passwd(5) for a password that is elsewhere.
     let accounts = Database::read_public(std::path::Path::new("/"));
-    let accounts = accounts.map_err(|why| format!("cannot read the accounts: {}", why.lossy()))?;
+    let accounts = accounts.map_err(|why| format!("cannot read the accounts: {why}"))?;
     let shown = name.to_string_lossy();
     let account = accounts.account(&shown).ok_or_else(|| format!("user {shown} does not exist"))?;
     let (real, effective) = bu_sys::user_ids();

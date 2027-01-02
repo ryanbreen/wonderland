@@ -563,7 +563,7 @@ fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
         idle(request, limits);
         return done.map(|()| 0).map_err(failed);
     }
-    let db = Database::read_for_login(root()).map_err(|why| fail(&[&why]))?;
+    let db = Database::read_for_login(root()).map_err(|why| fail(&[why.as_bytes()]))?;
     let caller = session::account_by_uid(root(), uid)
         .map(|account| Known::new(&db, account))
         .ok_or_else(|| fail(&[b"you do not exist in the passwd database"]))?;

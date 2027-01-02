@@ -202,7 +202,7 @@ pub struct Status {
 /// Look up `name` for a program whose policy differs from `validate`'s, such
 /// as runuser, which root uses to run service accounts.
 pub fn inspect(root: &Path, name: &str) -> Result<Status> {
-    inspect_in(&Database::read_for_login(root).map_err(|why| why.lossy())?, root, name)
+    inspect_in(&Database::read_for_login(root)?, root, name)
 }
 /// The account of a name, and whether its login shell is in `/etc/shells`, for a program
 /// whose modules say who gets in.

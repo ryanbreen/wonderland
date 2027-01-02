@@ -264,7 +264,11 @@ fn paired(passwd: &str, shadow: Option<&str>) -> (String, String) {
 }
 
 impl Database {
-    pub fn read_for_login(root: &Path) -> Result<Self> {
+    /// For the programs that let users in. They speak English, and so does the error.
+    pub fn read_for_login(root: &Path) -> std::result::Result<Self, String> {
+        Self::both(root).map_err(|why| why.lossy())
+    }
+    fn both(root: &Path) -> Result<Self> {
         if master::used(root) {
             let bytes = read_bytes(root, master::NAME, master::MODE)?;
             let warning = |class: &[u8]| {
@@ -293,8 +297,8 @@ impl Database {
     }
     /// What everybody can read, for a program that is not root's: no password of shadow(5), and no
     /// dates. The files belong to somebody else there, so that nothing is asked of their owner.
-    pub fn read_public(root: &Path) -> Result<Self> {
-        let read = |name: &str| io(fs::read(root.join("etc").join(name)));
+    pub fn read_public(root: &Path) -> std::result::Result<Self, String> {
+        let read = |name: &str| io(fs::read(root.join("etc").join(name))).map_err(|why| why.lossy());
         let passwd = login_passwd(&read("passwd")?);
         let group = String::from_utf8_lossy(&read("group")?).into_owned();
         let (passwd, shadow) = paired(&passwd, None);
@@ -304,11 +308,12 @@ impl Database {
             shadow,
         })
     }
-    pub fn read(root: &Path) -> Result<Self> {
+    pub fn read(root: &Path) -> std::result::Result<Self, String> {
+        let read = |name, mode| read_file(root, name, mode).map_err(|why| why.lossy());
         Ok(Self {
-            passwd: read_file(root, "passwd", 0o644)?,
-            group: read_file(root, "group", 0o644)?,
-            shadow: read_file(root, "shadow", 0o600)?,
+            passwd: read("passwd", 0o644)?,
+            group: read("group", 0o644)?,
+            shadow: read("shadow", 0o600)?,
         })
     }
     pub fn account(&self, name: &str) -> Option<Account> {

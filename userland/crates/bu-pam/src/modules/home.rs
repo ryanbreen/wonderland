@@ -22,7 +22,7 @@ pub fn limits(call: &mut Call) -> Code {
     let database = match Database::read_for_login(Path::new("/")) {
         Ok(database) => database,
         Err(error) => {
-            call.log(ERROR, &error.lossy());
+            call.log(ERROR, &error);
             return Code::SessionErr;
         }
     };

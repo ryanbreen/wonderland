@@ -158,7 +158,7 @@ pub fn renew(
     });
     match stopped {
         Some(stop @ (input::Stop::Signal(_) | input::Stop::Timeout)) => Err(stop),
-        _ => renewed.map_err(|why| input::Stop::Failed(why.lossy())),
+        _ => renewed.map_err(input::Stop::Failed),
     }
 }
 

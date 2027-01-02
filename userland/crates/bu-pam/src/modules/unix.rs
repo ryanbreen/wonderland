@@ -29,7 +29,7 @@ struct Hidden {
 /// The entry of a user, or nothing if there is none. The error is that of files that
 /// cannot be read whole.
 fn entry(name: &[u8]) -> Result<Option<Entry>, String> {
-    let files = Database::read_for_login(Path::new("/")).map_err(|why| why.lossy())?;
+    let files = Database::read_for_login(Path::new("/"))?;
     let Some(account) = std::str::from_utf8(name).ok().and_then(|name| files.account(name)) else {
         return Ok(None);
     };

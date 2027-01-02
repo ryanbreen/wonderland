@@ -277,7 +277,7 @@ impl Keys for Door {
         }
         // A lock is in front of the password that was there. An account that never had one is no
         // locked one.
-        let database = Database::read_for_login(root).map_err(|why| why.lossy())?;
+        let database = Database::read_for_login(root)?;
         let locked = |field: &[u8]| field.len() > 2 && field.starts_with(b"!") && !field.starts_with(b"!*");
         if database.shadow(name).is_none_or(|shadow| locked(shadow.fields[1])) {
             return Err("account locked".into());
