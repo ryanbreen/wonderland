@@ -4,7 +4,7 @@
 
 Compare three versions of a file.
 
-Compared with **GNU Diffutils 3.10**, the version in Debian 13, in all of its [48 test cases](../../userland/diff3/suite).
+Compared with **GNU Diffutils 3.10**, the version in Debian 13, in all of its [50 test cases](../../userland/diff3/suite).
 
 ## Examples
 

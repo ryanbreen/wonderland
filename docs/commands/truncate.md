@@ -4,7 +4,7 @@
 
 Shrink or extend files to a specified length.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 17 of its [18 test cases](../../userland/truncate/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [18 test cases](../../userland/truncate/suite).
 
 ## Examples
 

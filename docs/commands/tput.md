@@ -4,7 +4,7 @@
 
 Query terminal features or emit control sequences.
 
-Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [41 test cases](../../userland/tput/suite).
+Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [42 test cases](../../userland/tput/suite).
 
 > [!NOTE]
 > **Limits:** The delays that some old terminals ask for are not sent.

@@ -4,7 +4,7 @@
 
 Say what a file holds.
 
-Compared with **file 5.46**, the version in Debian 13, in 176 of its [208 test cases](../../userland/file/suite).
+Compared with **file 5.46**, the version in Debian 13, in 179 of its [211 test cases](../../userland/file/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Formats](#formats) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 

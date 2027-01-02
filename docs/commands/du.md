@@ -4,7 +4,7 @@
 
 Measure space under files and directories.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [46 test cases](../../userland/du/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [47 test cases](../../userland/du/suite).
 
 > [!NOTE]
 > **Limits:** The reason follows the name of a file that cannot be reached, also with `-L`. An unknown option is reported before a mistake in the value of another one. With `--inodes`, a unit in `-B` such as KB has no part in the counts.

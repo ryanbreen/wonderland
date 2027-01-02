@@ -4,7 +4,7 @@
 
 Arrange text in pages or columns.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 55 of its [57 test cases](../../userland/pr/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [57 test cases](../../userland/pr/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

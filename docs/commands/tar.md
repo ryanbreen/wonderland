@@ -4,7 +4,7 @@
 
 Create, edit, compare, list, or extract archives.
 
-Compared with **GNU tar 1.35**, the version in Debian 13, in 433 of its [449 test cases](../../userland/tar/suite).
+Compared with **GNU tar 1.35**, the version in Debian 13, in 435 of its [451 test cases](../../userland/tar/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

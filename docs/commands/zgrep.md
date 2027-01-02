@@ -4,7 +4,7 @@
 
 Search plain or compressed files for matching lines.
 
-Compared with **GNU Gzip 1.13**, the version in Debian 13, in 34 of its [39 test cases](../../userland/zgrep/suite).
+Compared with **GNU Gzip 1.13**, the version in Debian 13, in 35 of its [40 test cases](../../userland/zgrep/suite).
 
 ## Examples
 

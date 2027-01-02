@@ -4,7 +4,7 @@
 
 Remove a range of text columns.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 2 of its [3 test cases](../../userland/colrm/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [3 test cases](../../userland/colrm/suite).
 
 ## Usage
 

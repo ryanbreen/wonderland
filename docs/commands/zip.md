@@ -4,7 +4,7 @@
 
 Create, change, or repair a ZIP archive.
 
-Compared with **Zip 3.0**, the version in Debian 13, in 99 and with **UnZip 6.0**, the version in Debian 13, in 3 of its [109 test cases](../../userland/zip/suite).
+Compared with **Zip 3.0**, the version in Debian 13, in 102 and with **UnZip 6.0**, the version in Debian 13, in 3 of its [111 test cases](../../userland/zip/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

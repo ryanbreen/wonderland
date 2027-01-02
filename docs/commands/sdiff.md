@@ -4,7 +4,7 @@
 
 Display two files in parallel and optionally merge their changes.
 
-Compared with **GNU Diffutils 3.10**, the version in Debian 13, in 33 of its [34 test cases](../../userland/sdiff/suite).
+Compared with **GNU Diffutils 3.10**, the version in Debian 13, in 34 of its [35 test cases](../../userland/sdiff/suite).
 
 ## Usage
 

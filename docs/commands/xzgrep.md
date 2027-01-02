@@ -4,7 +4,7 @@
 
 Search compressed or plain files for matching lines.
 
-Compared with **XZ Utils 5.8.1**, the version in Debian 13, in all of its [45 test cases](../../userland/xzgrep/suite).
+Compared with **XZ Utils 5.8.1**, the version in Debian 13, in all of its [47 test cases](../../userland/xzgrep/suite).
 
 ## Examples
 

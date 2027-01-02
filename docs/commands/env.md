@@ -4,7 +4,7 @@
 
 Edit the environment for a command.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [14 test cases](../../userland/env/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [16 test cases](../../userland/env/suite).
 
 ## Examples
 

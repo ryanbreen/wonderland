@@ -4,7 +4,7 @@
 
 Order items by their dependencies.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 3 of its [4 test cases](../../userland/tsort/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [4 test cases](../../userland/tsort/suite).
 
 ## Examples
 

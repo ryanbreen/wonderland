@@ -4,7 +4,7 @@
 
 Write decompressed bzip2 data to standard output.
 
-Compared with **bzip2 1.0.8**, the version in Debian 13, in 8 of its [9 test cases](../../userland/bzcat/suite).
+Compared with **bzip2 1.0.8**, the version in Debian 13, in all of its [9 test cases](../../userland/bzcat/suite).
 
 ## Examples
 
