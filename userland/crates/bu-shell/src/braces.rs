@@ -8,6 +8,9 @@ use crate::{
 /// Braces inside this many others are ordinary text.
 const MOST_LEVELS: usize = 256;
 
+/// A range of this many steps or more is ordinary text.
+const MOST_STEPS: u64 = i32::MAX as u64 - 2;
+
 /// A byte of literal text, or a part that braces cannot reach into.
 enum Piece {
     Byte(u8),
@@ -153,9 +156,13 @@ fn sequence(pieces: &[Option<Piece>]) -> Option<Brace> {
     } else {
         0
     };
+    let (first, last) = (number(first)?, number(last)?);
+    if first.abs_diff(last) / step.unsigned_abs() >= MOST_STEPS {
+        return None;
+    }
     Some(Brace::Numbers {
-        first: number(first)?,
-        last: number(last)?,
+        first,
+        last,
         step,
         width,
         source,
