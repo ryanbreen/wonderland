@@ -179,7 +179,7 @@ def inside(job, w):
             os.umask(0o022)
             for s in (signal.SIGPIPE, signal.SIGXFSZ, signal.SIGINT):
                 signal.signal(s, signal.SIG_DFL)
-            os.execve(argv[0], argv, env)
+            os.execve(argv[0], [os.path.basename(argv[0]), *argv[1:]], env)
         signal.signal(signal.SIGALRM, lambda *_: (_ for _ in ()).throw(TimeoutError()))
         signal.setitimer(signal.ITIMER_REAL, LIMIT)
         status = "hang"
@@ -265,8 +265,10 @@ class Box:
         for n in os.listdir(where + ".s"):
             with open(f"{where}.s/{n}", "rb") as f:
                 got[n] = opened(f.read(1 << 25))
+                got[n] = re.sub(rb"\b141\b", b"0", got[n])  # whether a writer learns that its reader left is chance
         tree = describe(where, look(where), self.pristine[name], began)
         tree[b"/tmp"] = len(os.listdir(where + ".tmp"))
+        status = 0 if status == 141 else status
         return {"status": status, "used": used, "tree": tree, **got}
 
     def both(self, prog, names="to"):
@@ -283,7 +285,7 @@ class Box:
         kinds = ""
         if str(a["status"]).startswith("broken") or str(b["status"]).startswith("broken"):
             raise RuntimeError(f"{a['status']} {b['status']}")
-        if a["status"] == "hang" or len(a["out"]) > 1 << 24:
+        if a["status"] == "hang" or a["status"] in (-11, -6, 139) or b"memory exhausted" in a["err"] or len(a["out"]) > 1 << 24:
             return "", a, b
         if b["status"] == "hang" or "still" in str(b["status"]) and "still" not in str(a["status"]):
             kinds += "H"
@@ -296,56 +298,62 @@ class Box:
         b["step"] = next((n for n in sorted((n for n in {*a, *b} if n.isdigit()), key=int) if a.get(n) != b.get(n)), None)
         if a["out"] != b["out"] or b["step"]:
             kinds += "O"
-        if a["err"] != b["err"]:
+        if a["err"] != b["err"] and not b"Usage: " in a["err"]:
             kinds += "E"
         return "".join(sorted(kinds, key=ORDER.index)), a, b
 
     def steady(self, prog):
         return not self.differs(prog, "tt")[0]
 
-    def shorten(self, prog, kinds):
+    def shorten(self, prog, kinds, step=None, budget=300):
         """Take away lines, then words, then characters, as long as the same kind of difference stays."""
-        best, left = prog, 260
-        bad = re.compile(rb"(?i)syntax|unexpected|unterminated|unmatched|unknown command|parse|compile error|unknown option")
-        was = bool(bad.search(self.both(prog)[0]["err"]))
+        best, left = prog, budget
+        errors = lambda a: {blur(l.decode("utf-8", "replace")) for l in a["err"].split(b"\n")}
+        known = errors(self.both(prog)[0])
 
         def attempt(nodes):
             nonlocal best, left
             left -= 1
             new = {**best, "nodes": nodes}
             k, a, _ = self.differs(new)
-            if k and k[0] == kinds[0] and (was or not bad.search(a["err"])):
+            if k and k[0] == kinds[0] and errors(a) <= known:
                 best = new
                 return True
             return False
+
+        def fewer(pieces, whole, low=1):
+            """Take away runs of the pieces, long ones first."""
+            size = max(1, len(pieces) // 2)
+            while size >= low and left > 0:
+                i = 0
+                while i < len(pieces) and left > 0:
+                    some = pieces[:i] + pieces[i + size:]
+                    if some and attempt(whole(some)):
+                        pieces = some
+                    else:
+                        i += size
+                size //= 2
+        if step and prog["kind"] == "pipe":  # nothing after the first command that differs
+            here = next((i for i, n in enumerate(prog["nodes"]) if f"/s/{step} " in n), None)
+            if here:
+                attempt(prog["nodes"][:here])
+        fewer(best["nodes"], lambda some: some)
         again = True
         while again and left > 0:
-            again, paths = False, list(walk(best["nodes"]))
-            for path in reversed(paths):
-                if left <= 0:
-                    break
-                for nodes in cut_node(best["nodes"], path):
+            again = False
+            for path in reversed(list(walk(best["nodes"]))):
+                for nodes in cut_node(best["nodes"], path) if left > 0 else ():
                     if attempt(nodes):
                         again = True
                         break
-        left += 200
-        for split in (r"\s*[^\s]+", r"[^\w\s]|\w+|\s+", r"(?s)."):
+        left = max(left, 0) + budget // 2
+        for split in (r"\s*[^\s]+", r"[^\w\s]|\w+|\s+", r"(?s).")[:3 if budget > 400 else 2]:
             for path in reversed(list(walk(best["nodes"]))):
                 for which in (0, 2):
                     node = at(best["nodes"], path)
-                    if which == 2 and isinstance(node, str):
+                    if isinstance(node, str) and which:
                         break
-                    words = re.findall(split, node if isinstance(node, str) else node[which])
-                    size = max(1, len(words) // 2)
-                    while size and left > 0:
-                        i = 0
-                        while i < len(words) and left > 0:
-                            fewer = words[:i] + words[i + size:]
-                            if fewer and attempt(put(best["nodes"], path, "".join(fewer), which)):
-                                words = fewer
-                            else:
-                                i += size
-                        size //= 2
+                    fewer(re.findall(split, node if isinstance(node, str) else node[which]), lambda some: put(best["nodes"], path, "".join(some), which))
         for lc in ("C", "C.UTF-8"):
             if best["env"]["LC_ALL"] != lc:
                 new = {**best, "env": {**best["env"], "LC_ALL": lc}}
@@ -353,6 +361,10 @@ class Box:
                     best = new
                     break
         return best
+
+
+def blur(s):
+    return re.sub(r"'[^']*'|\"[^\"]*\"|\d+|‘[^’]*’", "_", s)
 
 
 # A program is a list of nodes: a text, or (head, nodes, tail).
@@ -425,7 +437,6 @@ def record(prog, kinds, a, b):
     for n in sorted(set(a["tree"]) | set(b["tree"])):
         if a["tree"].get(n) != b["tree"].get(n) and len(out["diff"]) < 12:
             out["diff"] += [f"tree {n!r}", f"   theirs {str(a['tree'].get(n))[:400]}", f"     ours {str(b['tree'].get(n))[:400]}"]
-    blur = lambda s: re.sub(r"'[^']*'|\"[^\"]*\"|\d+|‘[^’]*’", "_", s)
     culprit = ""
     if b["step"]:
         culprit = next((l for l in source(prog).split("/n/tee -p /s/") if l.startswith(b["step"] + " ")), "")
@@ -453,7 +464,7 @@ def work(job):
                 slow.append((round(a["used"], 2), round(b["used"], 2), prog["id"], source(prog)))
             if not kinds:
                 continue
-            if any(not box.steady(prog) for _ in range(2)) or not (again := box.differs(prog))[0] or again[0][0] != kinds[0]:
+            if any(not box.steady(prog) for _ in range(4 if kinds == "E" else 2)) or not (again := box.differs(prog))[0] or again[0][0] != kinds[0]:
                 stats["unsteady " + kind] += 1
                 print("UNSTEADY", kinds, source(prog)[:600], record(prog, kinds, a, b)["diff"][:4], file=sys.stderr)
                 continue
@@ -461,7 +472,7 @@ def work(job):
             small = prog
             if shrunk < show:
                 shrunk += 1
-                small = box.shorten(prog, kinds)
+                small = box.shorten(prog, kinds, b["step"])
                 k, a, b = box.differs(small)
                 if not k or not box.steady(small):
                     small, (k, a, b) = prog, box.differs(prog)
