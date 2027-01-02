@@ -174,3 +174,4 @@ more-shell	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f58
 more-pipe-pauses	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 more-few-lines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 more -n 3 pages	util-linux 2.41.5-0+deb13u1; manual: after the search the reference shows only the two lines before the one that matches, so the golden is written by hand, with that line on the screen
 words-of-commands	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash --posix manual: after TAB, options and operands of commands; the reference offers files there without a file of rules	bash 5.2.37-2+b10
+redirections-between	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 bash	bash 5.2.37-2+b10

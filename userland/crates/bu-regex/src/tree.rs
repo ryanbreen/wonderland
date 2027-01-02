@@ -171,11 +171,24 @@ impl Emitter {
 
     fn repeat(
         &mut self,
-        tree: &Tree,
-        min: u32,
+        mut tree: &Tree,
+        mut min: u32,
         max: Option<u32>,
         greedy: bool,
     ) -> Result<(), Error> {
+        // A star of a star is one star. Thousands of them in a row would take long otherwise.
+        while let Tree::Repeat {
+            tree: inside,
+            min: least @ 0..=1,
+            max: most,
+            greedy: same,
+        } = tree
+        {
+            if max.is_some() || min > 1 || *most == Some(0) || *same != greedy {
+                break;
+            }
+            (tree, min) = (inside, min * least);
+        }
         let start = self.prog.insts.len();
         for _ in 1..min {
             self.tree(tree)?;

@@ -43,3 +43,16 @@ fn sparse_directory_and_slash_in_stored_name() {
     b[4109] = 3;
     assert_eq!(check(&mut f, Repair::Never, &mut Vec::new()).unwrap(), 0);
 }
+
+#[test]
+fn a_directory_begins_with_itself_and_its_parent() {
+    for (entry, name) in [(0, *b"x\0\0"), (0, *b"..\0"), (1, *b".\0\0"), (1, *b"x\0\0")] {
+        let mut f = Cursor::new(vec![0; 65536]);
+        let layout = format(&mut f, 64, false, 30, false, None).unwrap();
+        let at = layout.first * 1024 + entry * 32 + 2;
+        f.get_mut()[at..at + 3].copy_from_slice(&name);
+        let before = f.get_ref().clone();
+        assert!(check(&mut f, Repair::Auto, &mut Vec::new()).is_err());
+        assert_eq!(*f.get_ref(), before);
+    }
+}

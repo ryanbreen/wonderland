@@ -1763,6 +1763,17 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// The word behind a redirection, which is no number in front of another one.
+    fn place(&mut self) -> Parsed<Word> {
+        self.skip_blank();
+        if !self.is_descriptor() {
+            if let Some(word) = self.operand()? {
+                return Ok(word);
+            }
+        }
+        self.unexpected()
+    }
+
     /// A word that is not a command name or assignment.
     fn operand(&mut self) -> Parsed<Option<Word>> {
         self.skip_blank();
@@ -1773,6 +1784,15 @@ impl<'a> Parser<'a> {
         }
         mark_tildes(&mut parts, false);
         Ok((!parts.is_empty()).then(|| self.finish(start, parts)))
+    }
+
+    /// Whether the number of a descriptor is here, in front of a redirection of its own.
+    fn is_descriptor(&mut self) -> bool {
+        let mut digits = 0;
+        while self.at(digits).is_some_and(|b| b.is_ascii_digit()) {
+            digits += 1;
+        }
+        digits > 0 && matches!(self.at(digits), Some(b'<' | b'>'))
     }
 
     /// Whether `<(` or `>(` is here.
@@ -1826,9 +1846,7 @@ impl<'a> Parser<'a> {
             return Ok(None);
         };
         self.skip(operator.len());
-        let Some(word) = self.operand()? else {
-            return self.unexpected();
-        };
+        let word = self.place()?;
         Ok(Some(match operator {
             "<<<" => Target::Text(word),
             _ => Target::Both {
@@ -1896,6 +1914,9 @@ impl<'a> Parser<'a> {
         self.skip_blank();
         if operator.starts_with("<<") {
             let line = self.input.line;
+            if self.is_descriptor() {
+                return self.unexpected();
+            }
             let Some((delimiter, quoted)) = self.delimiter()? else {
                 return self.unexpected();
             };
@@ -1924,7 +1945,12 @@ impl<'a> Parser<'a> {
                 },
             }));
         }
-        let Some(word) = self.operand()? else {
+        // Measured: in 2>&1>file the 1 is what >& copies.
+        let word = match operator {
+            ">&" | "<&" => self.operand()?,
+            _ => Some(self.place()?),
+        };
+        let Some(word) = word else {
             return self.unexpected();
         };
         let target = match operator {

@@ -53,6 +53,8 @@ impl Key {
         let password = password.filter(|password| !password.is_empty());
         let mut ask = || password.map(<[u8]>::to_vec);
         match Private::read(text, &mut ask) {
+            // The file says which point belongs to the number, and says it wrong.
+            Ok(Private::Curve(_, ref own)) if !own.is_matched() => Err(Shut::Form),
             Ok(private) => Self::new(private).ok_or(Shut::Kind),
             Err(Unread::Encrypted) => Err(Shut::Locked),
             Err(Unread::Form) => Err(Shut::Form),
@@ -395,7 +397,10 @@ fn secret<'a>(
     let half = match within {
         Some(_) => &[],
         None => {
-            fields.string()?;
+            let name = kind.algorithms().as_bytes();
+            if !name.ends_with(fields.string()?) {
+                return Err(super::Error::Wrong("another curve"));
+            }
             fields.string()?
         }
     };

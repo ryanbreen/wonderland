@@ -518,6 +518,8 @@
     {"id": "suffix-within-known", "argv": ["-dfv", "-S", "z", "data.gz"], "source": "gnu", "fixture": "two-suffixes", "tree": ["data"]},
     {"id": "zeros-copied", "argv": ["-dcf", "p.gz"], "source": "gnu", "fixture": "zeros"},
     {"id": "zeros-dropped", "argv": ["-dc", "p.gz"], "source": "gnu", "fixture": "zeros"},
-    {"id": "zeros-in-the-file", "argv": ["-df", "p.gz"], "source": "gnu", "fixture": "zeros", "tree": ["p"]}
+    {"id": "zeros-in-the-file", "argv": ["-df", "p.gz"], "source": "gnu", "fixture": "zeros", "tree": ["p"]},
+    {"id": "lzw-clear-twice", "argv": ["-dc"], "source": "gnu"},
+    {"id": "lzw-clear-first", "argv": ["-dc"], "source": "gnu"}
   ]
 }

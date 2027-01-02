@@ -1,5 +1,5 @@
 //! A private key and its certificates in one file (PKCS #12, RFC 7292).
-use super::cert::Der;
+use super::cert::{form::oid, Der};
 use super::locked::{self, Cipher, Hash, Opened, Opener, Shut};
 use bu_cipher::der::{self, sequence};
 use std::borrow::Cow;
@@ -184,7 +184,9 @@ pub fn read_with(raw: &[u8], password: &[u8], checks: bool) -> Opened<Package> {
     let (safe, mut rest) = shape(&raw).ok_or(Shut::Broken)?;
     let mut opener = Opener::new(password);
     let mut found = Package::default();
-    if let Some(mac) = rest.seq() {
+    if rest.peek().is_some() {
+        let mac = rest.seq().filter(|_| rest.peek().is_none());
+        let mac = mac.ok_or(Shut::Broken)?;
         let shape = || {
             let mut own = mac;
             let mut info = own.seq()?;
@@ -239,13 +241,16 @@ fn open(raw: &[u8], opener: &mut Opener, depth: usize, bags: &mut Vec<Bag>) -> O
     let mut list = Der::sequence(raw).ok_or(Shut::Broken)?;
     while !list.0.is_empty() {
         let mut bag = list.seq().ok_or(Shut::Broken)?;
-        let kind = bag.oid().ok_or(Shut::Broken)?;
+        let kind = oid(&mut bag).ok_or(Shut::Broken)?;
         let mut inside = Der(bag.read(0xa0).ok_or(Shut::Broken)?);
         let mut attributes = Vec::new();
         let mut set = Der(bag.read(49).unwrap_or_default());
         while let Some(mut one) = set.seq() {
-            let own = one.oid().zip(one.read(49)).ok_or(Shut::Broken)?;
+            let own = oid(&mut one).zip(one.read(49)).ok_or(Shut::Broken)?;
             attributes.push((own.0.to_vec(), own.1.to_vec()));
+        }
+        if !set.0.is_empty() {
+            return Err(Shut::Broken);
         }
         let mut how = Vec::new();
         let (content, raw) = match kind.strip_prefix(BAGS) {

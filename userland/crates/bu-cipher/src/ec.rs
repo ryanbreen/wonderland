@@ -211,6 +211,19 @@ impl<const N: usize> Curve<N> {
         let (x, y) = (f.encode(x), f.encode(y));
         (f.square(y) == self.square(x)).then_some(Affine(x, y))
     }
+    /// Whether these bytes are a point of the curve, in any of the forms of SEC 1 section 2.3.3.
+    fn holds(&self, bytes: &[u8]) -> bool {
+        match bytes {
+            [2 | 3, ..] => self.whole(bytes).is_some(),
+            [4, ..] => self.point(bytes).is_some(),
+            // Both coordinates, and what the last bit of the second one is.
+            [sign @ (6 | 7), xy @ ..] => {
+                xy.last().is_some_and(|last| last & 1 == sign & 1)
+                    && self.point(&[&[4], xy].concat()).is_some()
+            }
+            _ => false,
+        }
+    }
     /// What the curve has at `x`: the square of the other coordinate, if a point is there.
     fn square(&self, x: Num<N>) -> Num<N> {
         let f = &self.field;
@@ -417,6 +430,18 @@ impl Name {
             Self::Sm2 => SM2.numbers(),
         }
     }
+    /// Whether these bytes are a public point of this curve.
+    pub fn holds(self, point: &[u8]) -> bool {
+        match self {
+            Self::P256 => P256.holds(point),
+            Self::P384 => P384.holds(point),
+            Self::P521 => P521.holds(point),
+            Self::Brainpool256 => BRAINPOOL_P256.holds(point),
+            Self::Brainpool384 => BRAINPOOL_P384.holds(point),
+            Self::Brainpool512 => BRAINPOOL_P512.holds(point),
+            Self::Sm2 => SM2.holds(point),
+        }
+    }
     /// The public point with both coordinates of one with the first alone. None if the curve has
     /// no such point.
     pub fn whole(self, point: &[u8]) -> Option<Vec<u8>> {
@@ -475,6 +500,36 @@ pub trait Scalar: Send + Sync {
     /// The r and s of SM2 (draft-shen-sm2-ecdsa-02 section 5.2) with a number that no one else
     /// may know. None for the rare number that gives none.
     fn sign_sm2(&self, digest: &[u8], nonce: &Hidden) -> Option<(Vec<u8>, Vec<u8>)>;
+    /// Whether the public point that the file has with the number is the one of the number.
+    fn is_matched(&self) -> bool {
+        true
+    }
+}
+/// A number whose file has the public point of another one. It works like any other, and a check
+/// of the key tells it.
+pub(crate) struct Unmatched(pub Box<dyn Scalar>);
+impl Scalar for Unmatched {
+    fn public(&self) -> Vec<u8> {
+        self.0.public()
+    }
+    fn secret(&self) -> Hidden {
+        self.0.secret()
+    }
+    fn shared(&self, peer: &[u8]) -> Option<Vec<u8>> {
+        self.0.shared(peer)
+    }
+    fn product(&self, peer: &[u8]) -> Option<Vec<u8>> {
+        self.0.product(peer)
+    }
+    fn sign(&self, digest: &[u8], mac: Mac) -> Option<(Vec<u8>, Vec<u8>)> {
+        self.0.sign(digest, mac)
+    }
+    fn sign_sm2(&self, digest: &[u8], nonce: &Hidden) -> Option<(Vec<u8>, Vec<u8>)> {
+        self.0.sign_sm2(digest, nonce)
+    }
+    fn is_matched(&self) -> bool {
+        false
+    }
 }
 type Mac<'a> = &'a dyn Fn(&[u8], &[u8]) -> Vec<u8>;
 

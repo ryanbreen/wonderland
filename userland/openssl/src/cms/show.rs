@@ -10,7 +10,7 @@ use super::{
     COMPRESSED, DIGESTED,
 };
 use bu_cipher::der::Der;
-use bu_tls::x509::{self, dotted, integer, long, Extension, Listing, View};
+use bu_tls::x509::{self, dotted, form, integer, long, Extension, Listing, View};
 
 struct Page {
     out: Vec<u8>,
@@ -127,7 +127,7 @@ impl Page {
     }
     /// What is inside of an AlgorithmIdentifier.
     fn algorithm(&mut self, indent: usize, mut own: Der) -> Option<()> {
-        let oid = own.oid()?;
+        let oid = form::oid(&mut own)?;
         self.line(indent, &format!("algorithm: {}", object(oid)));
         match own.peek() {
             None => self.line(indent, "parameter: <ABSENT>"),
@@ -234,7 +234,7 @@ impl Page {
                 self.out.push(b'\n');
             }
             let mut own = set.seq()?;
-            self.line(at + 4, &format!("object: {}", object(own.oid()?)));
+            self.line(at + 4, &format!("object: {}", object(form::oid(&mut own)?)));
             self.line(at + 4, "set:");
             let mut values = Der(own.read(49)?);
             while let Some(tag) = values.peek() {
@@ -311,7 +311,7 @@ impl Page {
     fn sealed(&mut self, at: usize, title: &str, mut own: Der) -> Option<()> {
         self.line(at, &format!("{title}: "));
         let kind = self.either("content_type", "contentType");
-        self.line(at + 2, &format!("{kind}: {}", object(own.oid()?)));
+        self.line(at + 2, &format!("{kind}: {}", object(form::oid(&mut own)?)));
         let how = self.either("algorithm", "contentEncryptionAlgorithm");
         self.titled(at + 2, how, own.seq()?)?;
         let title = self.either("enc_data", "encryptedContent");

@@ -916,3 +916,44 @@ fn what_random_damage_does_not_hit_stays_whole() {
         assert!(!again.repaired, "{seed} {told:x?}");
     }
 }
+#[test]
+fn a_link_without_its_target_is_none() {
+    // The name says that it is a link. Its type is damaged, and it says that it is encrypted and
+    // holds its content itself, but the part that does not fit in the inode is missing.
+    let format = Format {
+        inode: 256,
+        incompat: FILETYPE,
+        ..Format::default()
+    };
+    let mut f = image("link-without-target", format);
+    let root = inode_at(&mut f, 2);
+    let top = long(&read(&mut f, root + 40, 4).unwrap(), 0);
+    let names = [(2, ".".to_string(), 2), (2, "..".into(), 2)];
+    let more = [(11, "lost+found".into(), 2), (12, "link".into(), 7)];
+    let mut block = page(&[names, more].concat());
+    block.truncate(BLOCK - 12);
+    put(&mut block, 48, BLOCK - 44);
+    block.resize(BLOCK, 0);
+    write(&mut f, top * BLOCK, &block).unwrap();
+    let mut inode = vec![0; 256];
+    put(&mut inode, 0, 0o176400);
+    put32(&mut inode, 4, 200);
+    put(&mut inode, 26, 1);
+    put32(&mut inode, 32, ENCRYPTED | INLINE);
+    let place = inode_at(&mut f, 12);
+    write(&mut f, place, &inode).unwrap();
+    repair(&mut f).unwrap();
+    assert!(check(&mut f, asks(Mode::Read), |_, _| Ok(false)).is_ok_and(|report| !report.errors));
+}
+#[test]
+fn the_inode_of_the_bad_blocks_has_no_owner() {
+    for at in [2, 24, 104] {
+        let mut f = image("bad-blocks-owner", Format::default());
+        let place = inode_at(&mut f, 1);
+        write(&mut f, place + at, &[1]).unwrap();
+        let look = |f: &mut _| check(f, asks(Mode::Read), |_, _| Ok(false));
+        assert!(look(&mut f).is_ok_and(|report| report.errors), "{at}");
+        repair(&mut f).unwrap();
+        assert!(look(&mut f).is_ok_and(|report| !report.errors), "{at}");
+    }
+}

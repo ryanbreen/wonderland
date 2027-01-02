@@ -11,7 +11,7 @@ use bu_cipher::{
     private::Private,
     signature::{Algorithm, Salt},
 };
-use bu_tls::x509::{self, View};
+use bu_tls::x509::{self, form, View};
 
 pub const DATA: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x07\x01";
 pub const SIGNED: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x07\x02";
@@ -32,7 +32,7 @@ const RSA: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01";
 /// What a message says that it is, and what is inside of that.
 pub fn kind(raw: &[u8]) -> Option<(&[u8], Option<&[u8]>)> {
     let mut own = Der::sequence(raw)?;
-    let kind = own.oid()?;
+    let kind = form::oid(&mut own)?;
     let inside = match own.peek() {
         Some(0xa0) => Some(own.read(0xa0)?),
         _ => None,
@@ -54,7 +54,7 @@ impl<'a> Who<'a> {
             return own.read(0x80).map(Self::Key);
         }
         let mut own = own.seq()?;
-        let who = Self::Issued(own.element(48)?.0, own.read(2)?);
+        let who = Self::Issued(form::name(&mut own)?, form::integer(&mut own)?);
         own.end()?;
         Some(who)
     }
@@ -117,16 +117,16 @@ impl<'a> Signer<'a> {
         let signer = Self {
             raw,
             who: Who::read(&mut own)?,
-            digest: own.seq()?,
+            digest: form::algorithm(&mut own)?,
             signed: match own.peek()? {
-                0xa0 => Some(own.read(0xa0)?),
+                0xa0 => Some(own.read(0xa0).filter(|own| form::are_attributes(own))?),
                 _ => None,
             },
-            algorithm: own.seq()?,
+            algorithm: form::algorithm(&mut own)?,
             signature: own.read(4)?,
         };
         if own.peek().is_some() {
-            own.read(0xa1)?;
+            own.read(0xa1).filter(|own| form::are_attributes(own))?;
         }
         own.end()?;
         Some(signer)
@@ -247,16 +247,27 @@ impl<'a> Signed<'a> {
         let mut own = Der::sequence(raw)?;
         own.number()?;
         let digests = each(own.read(49)?)?;
+        for raw in &digests {
+            let mut one = Der(raw);
+            form::algorithm(&mut one)?;
+            one.end()?;
+        }
         let (kind, content) = content(own.seq()?)?;
         let mut set = |tag| match own.peek() {
             Some(next) if next == tag => each(own.read(tag)?),
             _ => Some(Vec::new()),
         };
         let mut certificates = set(0xa0)?;
-        // Other kinds of certificates have tags of their own.
-        certificates.retain(|own| own[0] == 48);
         let mut lists = set(0xa1)?;
-        lists.retain(|own| own[0] == 48);
+        // Other kinds of them have tags of their own.
+        for all in [&mut certificates, &mut lists] {
+            let known = all.iter().all(|own| matches!(own[0], 48 | 0xa0..=0xa3));
+            known.then_some(())?;
+            all.retain(|own| own[0] == 48);
+        }
+        let whole = certificates.iter().all(|own| View::read(own).is_some())
+            && lists.iter().all(|own| x509::Listing::read(own).is_some());
+        whole.then_some(())?;
         let signers = each(own.read(49)?)?;
         let signers = signers.into_iter().map(Signer::read);
         let signers = signers.collect::<Option<_>>()?;
@@ -270,16 +281,25 @@ impl<'a> Signed<'a> {
             signers,
         })
     }
+    /// Whether the message says ahead of its content that this digest is needed. Whoever reads it
+    /// in one go makes those digests and no others.
+    pub fn announces(&self, one: &Signer) -> bool {
+        let oid = |mut own: Der<'a>| own.oid();
+        let wanted = { one.digest }.oid();
+        self.digests
+            .iter()
+            .any(|raw| Der::sequence(raw).and_then(oid) == wanted)
+    }
 }
 /// EncapsulatedContentInfo. What is there and is no string of bytes is what PKCS #7 lets stand
 /// there, and it counts without its tag and length.
 pub fn content<'a>(mut own: Der<'a>) -> Option<(&'a [u8], Option<&'a [u8]>)> {
-    let kind = own.oid()?;
+    let kind = form::oid(&mut own)?;
     let content = match own.peek() {
         None => None,
         Some(_) => {
             let mut inside = Der(own.read(0xa0)?);
-            let tag = inside.peek()?;
+            let tag = inside.peek().filter(|tag| kind != DATA || *tag == 4)?;
             let raw = inside.read(tag)?;
             inside.end()?;
             Some(raw)
