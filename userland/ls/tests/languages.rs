@@ -2,13 +2,16 @@
 //! made up here, and stand in a folder beside a copy of the program.
 use bu_messages::catalog::build;
 use std::{
+    ffi::OsStr,
     fs,
     os::unix::{
+        ffi::OsStrExt,
         fs::{MetadataExt, PermissionsExt},
         process::CommandExt,
     },
     path::PathBuf,
     process::Command,
+    time::{Duration, UNIX_EPOCH},
 };
 
 const HEADER: &str = "Content-Type: text/plain; charset=UTF-8\nPlural-Forms: nplurals=2; plural=n != 1;\n";
@@ -129,6 +132,46 @@ fn other_character_sets() {
     assert_eq!(place.says(&[("LANG", "qaa.KOI8-R")], "-wx"), ENGLISH);
     place.put("iso88591.set", &[0, 0, 0xdf, 0xdf, 0, 0]);
     assert_eq!(place.says(&[("LANG", "qaa.ISO-8859-1")], "-wx"), ENGLISH);
+}
+
+/// The name of a file comes out as in English, whatever the character set, and nothing in it is a sign of
+/// our own.
+#[test]
+fn a_name_keeps_its_bytes() {
+    let place = Place::new("parts");
+    place.translate("qaa", &[("cannot access %s", "größer %s")]);
+    place.put("iso88591.set", &[0, 0, 0xdf, 0xdf, 0, 0, 0, 0, 0xf6, 0xf6, 0, 0]);
+    let says = |language: &str, name: &[u8]| {
+        let mut command = place.command(&[("LANG", language)], "-d");
+        let output = command.arg("--").arg(OsStr::from_bytes(name)).output().unwrap();
+        output.stderr.trim_ascii_end().to_owned()
+    };
+    for name in [&b"\xf4\x8f\xbc\x9b[2J"[..], b"\x9b2J\xe9\x1b", "\u{10ffff}\u{f0000}é".as_bytes()] {
+        for (set, words) in [("ISO-8859-1", &b"gr\xf6\xdfer "[..]), ("UTF-8", "größer ".as_bytes())] {
+            let english = says(&format!("qzz.{set}"), name);
+            let part = english.strip_prefix(b"ls: cannot access ").unwrap();
+            let expected = [b"ls: ", words, part].concat();
+            let said = says(&format!("qaa.{set}"), name);
+            assert_eq!(said.escape_ascii().to_string(), expected.escape_ascii().to_string());
+        }
+    }
+}
+
+#[test]
+fn dates_follow_the_language_of_times() {
+    let place = Place::new("dates");
+    place.translate("qaa", &[("%b %e  %Y", "%Y! %e"), ("%b %e %H:%M", "%H! %e")]);
+    fs::File::create(place.root.join("old")).unwrap().set_modified(UNIX_EPOCH + Duration::from_secs(981_200_000)).unwrap();
+    for (environment, expected) in [
+        (&[("LC_TIME", "qaa.UTF-8")][..], "2001!  3"),
+        (&[("LC_TIME", "qaa.UTF-8"), ("LC_MESSAGES", "C")], "2001!  3"),
+        (&[("LC_TIME", "C"), ("LANG", "qaa.UTF-8"), ("LANGUAGE", "qaa")], "Feb  3  2001"),
+        (&[("LC_MESSAGES", "qaa.UTF-8")], "Feb  3  2001"),
+    ] {
+        let output = place.command(environment, "-l").env("TZ", "UTC").arg(place.root.join("old")).output().unwrap();
+        let said = String::from_utf8(output.stdout).unwrap();
+        assert!(said.contains(&format!(" {expected} ")), "{environment:?}: {said}");
+    }
 }
 
 /// Only root can make the program one that runs with more rights.

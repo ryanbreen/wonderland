@@ -148,13 +148,13 @@ msgstr "%s を飛ばしました"
 msgid "creating directory %s"
 msgstr "ディレクトリ %s を作ります"
 
-msgid "Copy files to DEST, or use -t DIRECTORY before the sources."
+msgid "cp files at DEST or use -t DIRECTORY before sources."
 msgstr "ファイルを「宛先」へコピーします。コピー元の前に -t ディレクトリ と書くこともできます。"
 
-msgid "Copy files to DEST and set their attributes, or use -t DIRECTORY before the sources."
+msgid "install files at DEST or use -t DIRECTORY before sources."
 msgstr "ファイルを「宛先」へコピーして属性を設定します。コピー元の前に -t ディレクトリ と書くこともできます。"
 
-msgid "Rename or move files to DEST, or use -t DIRECTORY before the sources."
+msgid "mv files at DEST or use -t DIRECTORY before sources."
 msgstr "ファイルの名前を変えるか「宛先」へ移動します。移動元の前に -t ディレクトリ と書くこともできます。"
 
 msgid "WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled"

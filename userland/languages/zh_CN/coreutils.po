@@ -148,13 +148,13 @@ msgstr "已跳过 %s"
 msgid "creating directory %s"
 msgstr "创建目录 %s"
 
-msgid "Copy files to DEST, or use -t DIRECTORY before the sources."
+msgid "cp files at DEST or use -t DIRECTORY before sources."
 msgstr "把文件复制到“目标”；也可以在来源之前给出 -t 目录。"
 
-msgid "Copy files to DEST and set their attributes, or use -t DIRECTORY before the sources."
+msgid "install files at DEST or use -t DIRECTORY before sources."
 msgstr "把文件复制到“目标”并设置属性；也可以在来源之前给出 -t 目录。"
 
-msgid "Rename or move files to DEST, or use -t DIRECTORY before the sources."
+msgid "mv files at DEST or use -t DIRECTORY before sources."
 msgstr "给文件改名，或把文件移动到“目标”；也可以在来源之前给出 -t 目录。"
 
 msgid "WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled"

@@ -141,9 +141,10 @@ pub fn translated(help: &str, mut translate: impl FnMut(&str) -> Option<String>)
         let goes_on = |next: &&str| {
             let next = next.trim_end_matches('\n');
             let at = indent(next);
+            let is_words = !next[at..].starts_with('-');
             let is_below = match column {
-                Some(_) => at >= text_at,
-                None => at == start && !next[at..].starts_with('-'),
+                Some(_) => at >= text_at || at > start && is_words,
+                None => at == start && is_words,
             };
             is_below && at < next.len() && explanation(next).is_none() && !next.starts_with(USAGE)
         };

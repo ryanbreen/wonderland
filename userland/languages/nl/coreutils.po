@@ -148,13 +148,13 @@ msgstr "%s overgeslagen"
 msgid "creating directory %s"
 msgstr "map %s wordt gemaakt"
 
-msgid "Copy files to DEST, or use -t DIRECTORY before the sources."
+msgid "cp files at DEST or use -t DIRECTORY before sources."
 msgstr "Bestanden naar DOEL kopiëren, of -t MAP vóór de bronnen gebruiken."
 
-msgid "Copy files to DEST and set their attributes, or use -t DIRECTORY before the sources."
+msgid "install files at DEST or use -t DIRECTORY before sources."
 msgstr "Bestanden naar DOEL kopiëren en hun eigenschappen instellen, of -t MAP vóór de bronnen gebruiken."
 
-msgid "Rename or move files to DEST, or use -t DIRECTORY before the sources."
+msgid "mv files at DEST or use -t DIRECTORY before sources."
 msgstr "Bestanden hernoemen of naar DOEL verplaatsen, of -t MAP vóór de bronnen gebruiken."
 
 msgid "WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled"

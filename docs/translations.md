@@ -66,8 +66,13 @@ message does not have, and a file name in a message is never read as a template.
 
 - The manual pages.
 - `--version`, and the names of options.
-- What a command writes into a file.
+- What a command writes for other programs, such as the cookies and the archives of `wget`.
 - The trace of `wget -d`, and a few names of system calls, such as `unlink:`.
+
+Some words look as if they were for programs, and the originals translate them all the same. So do ours, also in a
+pipe or a file: the word `total` of `ls -l`, the names of months there, the headings of `make -p` with the decimal mark of
+`LC_NUMERIC`, and the log of `wget -o`. `scripts/compare-languages.py` asked both on Debian 13 in German, Japanese, and Russian.
+A script that reads such text sets `LC_ALL=C`, as it has to for the originals.
 
 ## Install the languages
 
@@ -142,7 +147,6 @@ English, and nothing looks at the finished message again.
   compile, and the compiler finds each place to change. `lossy` makes a `String` of one, for the commands that are not
   brought over and speak English.
 - `columns` says how wide a message is on a terminal.
-
 - The template is a literal. A program that gives it another number of parts does not compile.
 - Use the words of the original's template, with its `%s`, `%d`, or `%lu`, because its catalog is asked for
   exactly that. `scripts/installed-catalogs.py` says whether it has it.
@@ -180,7 +184,9 @@ A command that does not call `bu_messages::begin` speaks English, whatever the s
    language, and run the script without arguments at the end.
 7. Add runs of the command to `scripts/compare-languages.py`. It says whether the original and ours say the same in
    German, Japanese, and Russian, without showing what the original says.
-8. Say on the command's manual page that it follows `LC_MESSAGES`, and add it to the first lines of this page.
+8. Add runs that show names or foreign text to `scripts/compare-parts.py`. They have to give the same bytes for such a part in
+   every language and character set.
+9. Say on the command's manual page that it follows `LC_MESSAGES`, and add it to the first lines of this page.
 
 ## Add a language
 
@@ -195,6 +201,8 @@ everything that there is to translate. Nothing else names the languages but the 
 - `scripts/installed-catalogs.py` asks the catalogs of the originals about messages of ours, and prints numbers and our
   own messages only.
 - `scripts/compare-languages.py` runs the originals and ours in other languages, and prints which lines differ, by number only.
+- `scripts/compare-parts.py` runs ours with names and a server that have every byte and many signs in them, in English and in a
+  translation that it makes up, and in four character sets. What stands between the words of a template has to be the same.
 - `userland/crates/bu-languages` makes the catalogs, and the tables of the other character sets, from the text files.
 
 ## What it costs

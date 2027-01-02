@@ -409,7 +409,7 @@ fn help(name: &str) -> String {
   -H -L -P  Follow argument links, all links or no links
   -d  Keep symbolic and hard links
   -p, --preserve[=LIST]  Keep mode, ownership, and timestamps by default;
-                            LIST can also name links, xattr, or all
+                      LIST can also name links, xattr, or all
   --no-preserve=LIST  Exclude named attributes
   --parents  Append source paths to the target directory
   --sparse=WHEN  Seek over zeros (always, auto, never)
@@ -417,7 +417,7 @@ fn help(name: &str) -> String {
                       (auto) or not at all (never)
   --remove-destination  Unlink the old output before creating a file
   --keep-directory-symlink  Copy a directory into the one that a link of its
-                            name leads to
+                      name leads to
   -x, --one-file-system  Stay on the source filesystem\n"
         }
         "install" => {
@@ -448,9 +448,9 @@ fn help(name: &str) -> String {
   --strip-trailing-slashes  Trim source names\n"
     };
     let purpose = match name {
-        "cp" => words!("Copy files to DEST, or use -t DIRECTORY before the sources."),
-        "install" => words!("Copy files to DEST and set their attributes, or use -t DIRECTORY before the sources."),
-        _ => words!("Rename or move files to DEST, or use -t DIRECTORY before the sources."),
+        "cp" => words!("cp files at DEST or use -t DIRECTORY before sources."),
+        "install" => words!("install files at DEST or use -t DIRECTORY before sources."),
+        _ => words!("mv files at DEST or use -t DIRECTORY before sources."),
     };
     format!(
         "Usage: {name} [OPTION]... SOURCE... DEST

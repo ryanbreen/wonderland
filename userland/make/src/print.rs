@@ -6,8 +6,8 @@ use crate::{
     Make,
 };
 use bu_messages::{tr, Message};
+use bu_nls::Numbers;
 use bu_time::{Timestamp, Zone};
-
 
 /// The second and nanosecond that a dry run gives to files, as GNU make shows them.
 const NEWEST: (i64, u32) = ((1 << 34) - 1, 107_374_182);
@@ -135,7 +135,8 @@ impl Make {
             add(out, &[&tr!("\n# No implicit rules.")]);
         } else {
             let share = terminal as f64 / f64::from(count) * 100.0;
-            let (count, terminal, share) = (count.to_string(), terminal.to_string(), format!("{share:.1}"));
+            let share = format!("{share:.1}").replace('.', &String::from_utf8_lossy(&Numbers::current().point));
+            let (count, terminal) = (count.to_string(), terminal.to_string());
             add(out, &[&tr!("\n# %u implicit rules, %u (%.1f%%) terminal.", count, terminal, share)]);
         }
     }

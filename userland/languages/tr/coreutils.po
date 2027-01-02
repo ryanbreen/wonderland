@@ -148,13 +148,13 @@ msgstr "%s atlandı"
 msgid "creating directory %s"
 msgstr "dizin %s oluşturuluyor"
 
-msgid "Copy files to DEST, or use -t DIRECTORY before the sources."
+msgid "cp files at DEST or use -t DIRECTORY before sources."
 msgstr "Dosyaları HEDEF'e kopyalar; ya da kaynaklardan önce -t DİZİN verin."
 
-msgid "Copy files to DEST and set their attributes, or use -t DIRECTORY before the sources."
+msgid "install files at DEST or use -t DIRECTORY before sources."
 msgstr "Dosyaları HEDEF'e kopyalar ve özniteliklerini ayarlar; ya da kaynaklardan önce -t DİZİN verin."
 
-msgid "Rename or move files to DEST, or use -t DIRECTORY before the sources."
+msgid "mv files at DEST or use -t DIRECTORY before sources."
 msgstr "Dosyaları yeniden adlandırır ya da HEDEF'e taşır; ya da kaynaklardan önce -t DİZİN verin."
 
 msgid "WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled"

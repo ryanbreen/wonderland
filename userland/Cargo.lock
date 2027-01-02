@@ -4576,6 +4576,7 @@ dependencies = [
  "bu-bytes",
  "bu-glob",
  "bu-messages",
+ "bu-nls",
  "bu-sys",
  "bu-time",
 ]

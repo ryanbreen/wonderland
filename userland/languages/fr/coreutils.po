@@ -148,13 +148,13 @@ msgstr "%s omis"
 msgid "creating directory %s"
 msgstr "création du répertoire %s"
 
-msgid "Copy files to DEST, or use -t DIRECTORY before the sources."
+msgid "cp files at DEST or use -t DIRECTORY before sources."
 msgstr "Copier des fichiers vers DEST, ou mettre -t RÉPERTOIRE avant les sources."
 
-msgid "Copy files to DEST and set their attributes, or use -t DIRECTORY before the sources."
+msgid "install files at DEST or use -t DIRECTORY before sources."
 msgstr "Copier des fichiers vers DEST et fixer leurs attributs, ou mettre -t RÉPERTOIRE avant les sources."
 
-msgid "Rename or move files to DEST, or use -t DIRECTORY before the sources."
+msgid "mv files at DEST or use -t DIRECTORY before sources."
 msgstr "Renommer des fichiers ou les déplacer vers DEST, ou mettre -t RÉPERTOIRE avant les sources."
 
 msgid "WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled"

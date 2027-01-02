@@ -148,13 +148,13 @@ msgstr "пропущено: %s"
 msgid "creating directory %s"
 msgstr "створення каталогу %s"
 
-msgid "Copy files to DEST, or use -t DIRECTORY before the sources."
+msgid "cp files at DEST or use -t DIRECTORY before sources."
 msgstr "Копіює файли в ЦІЛЬ; або вкажіть -t КАТАЛОГ перед джерелами."
 
-msgid "Copy files to DEST and set their attributes, or use -t DIRECTORY before the sources."
+msgid "install files at DEST or use -t DIRECTORY before sources."
 msgstr "Копіює файли в ЦІЛЬ і задає їхні атрибути; або вкажіть -t КАТАЛОГ перед джерелами."
 
-msgid "Rename or move files to DEST, or use -t DIRECTORY before the sources."
+msgid "mv files at DEST or use -t DIRECTORY before sources."
 msgstr "Перейменовує файли або переміщує їх у ЦІЛЬ; або вкажіть -t КАТАЛОГ перед джерелами."
 
 msgid "WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled"

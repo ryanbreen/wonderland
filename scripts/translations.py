@@ -119,7 +119,8 @@ def parts_of_help(text):
         whole = line[column if column is not None else start:].rstrip()
         while i < len(lines):
             at = indent(lines[i])
-            below = at >= column if column is not None else at == start and not lines[i][at:].startswith("-")
+            is_words = not lines[i][at:].startswith("-")
+            below = at == start and is_words if column is None else at >= column or at > start and is_words
             if not below or at >= len(lines[i]) or explanation(lines[i]) is not None or lines[i].startswith("Usage:"):
                 break
             whole += " " + lines[i].strip()

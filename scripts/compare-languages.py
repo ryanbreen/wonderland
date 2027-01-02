@@ -11,7 +11,8 @@ languages, and is named. Then both run in each locale. The translations of the o
 programs' licenses, so the outputs stay in memory, nothing of them is printed, and the answer is only
 `equal` or `differs`, with the numbers of the lines that differ. `marks` after one says that only its
 punctuation does, `English` that the original's line is as in C, and `ours is English` the opposite.
-Numbers and speeds in an output count as equal, because they change.
+Numbers and speeds in an output count as equal, because they change. Of a case whose English is not the
+same, such as the database of make, it says how many of our lines in another language the original has too.
 """
 import http.server
 import os
@@ -39,10 +40,10 @@ CASES = {
              "-d x a one", "-EF a one"],
     "make": ["-f nothing", "", "-f rules", "-f rules absent", "-f rules fails", "-k -f rules fails other", "-f rules circle",
              "-f rules old", "-f tabs", "-C folder", "-C nothing", "-w -f rules other", "-f rules -j x", "-q -f rules other",
-             "-t -f rules other", "-f open", "-f endless", "-i -f rules fails", "-f twice"],
+             "-t -f rules other", "-f open", "-f endless", "-i -f rules fails", "-f twice", "-pq -f rules other"],
     "wget": ["", "SITE/one", "-nv SITE/one", "SITE/absent", "-S SITE/one", "--spider SITE/one", "-c SITE/one -O one",
              "-i nothing", "-t x SITE", "--nothing", "-N SITE/one", "-nc SITE/one", "ftp:", "http://localhost:1/", "-r -q SITE",
-             "--progress=x SITE/one", "-b -c", "--post-data=a --post-file=b SITE/one", "-O folder SITE/one"],
+             "--progress=x SITE/one", "-b -c", "--post-data=a --post-file=b SITE/one", "-O folder SITE/one", "-o log SITE/one", "-o log SITE/absent"],
     "useradd": ["Root:", "root", "-g nothing someone", "-u x someone", "-u 0 someone", "-e x someone", "-s relative someone",
                 "-G nothing someone", "-d relative someone", "-f x someone", "-Z x someone", "-f 1 -p a:b someone"],
 }
@@ -90,7 +91,9 @@ def said(program, name, case, locale, site):
         done = subprocess.run([name.encode(), *words], executable=program, cwd=folder, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
                               env={"PATH": os.environ["PATH"], "LC_ALL": locale, "HOME": folder, "TZ": "UTC"})
-        out = done.stdout.replace(folder.encode(), b"HERE").replace(str(program).encode(), name.encode())
+        log = Path(folder, "log")
+        out = done.stdout + (log.read_bytes() if log.exists() else b"")
+        out = out.replace(folder.encode(), b"HERE").replace(str(program).encode(), name.encode())
         out = re.sub(rb" *[0-9][0-9.,]* ?[KMG]?(?=B/s|=)", b" 0", out)
         return done.returncode, re.sub(rb"[0-9]+", b"0", out)
 
@@ -114,6 +117,12 @@ def difference(original, ours, english):
     return "line " + ", ".join(found)
 
 
+def shared(answers, plain):
+    """How many of our lines in this language the original has too. Each is an output here and one in C."""
+    theirs, own = (set(here[1].splitlines()) - set(english[1].splitlines()) for here, english in zip(answers, plain))
+    return f"{len(own & theirs)} of our {len(own)} lines"
+
+
 def main():
     if len(sys.argv) < 2 or sys.argv[1].startswith("-"):
         sys.exit(__doc__)
@@ -128,9 +137,11 @@ def main():
             original = shutil.which(name)
             counts, differing, english = dict.fromkeys(LOCALES, 0), {}, []
             for case in CASES[name]:
-                plain = said(original, name, case, "C", site)
-                if plain != said(ours / name, name, case, "C", site):
-                    english.append(case)
+                plain, own = (said(program, name, case, "C", site) for program in (original, ours / name))
+                if plain != own:
+                    found = [shared([said(program, name, case, locale, site) for program in (original, ours / name)],
+                                    (plain, own)) for locale in LOCALES]
+                    english.append(f"{case}: " + ", ".join(f"{how} in {locale}" for how, locale in zip(found, LOCALES)))
                     continue
                 for locale in LOCALES:
                     answers = [said(program, name, case, locale, site) for program in (original, ours / name)]
