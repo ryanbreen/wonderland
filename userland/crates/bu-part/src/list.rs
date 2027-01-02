@@ -178,6 +178,10 @@ pub fn read(
             }
         }
     }
+    // The boot sector of a FAT file system ends with the same two bytes as a table.
+    if entries.is_empty() && (mbr[54..57] == *b"FAT" || mbr[82..85] == *b"FAT") {
+        return Ok(None);
+    }
     Ok(Some(Listing {
         scheme: Scheme::Dos,
         entries,
