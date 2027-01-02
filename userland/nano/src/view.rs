@@ -111,10 +111,13 @@ impl Row {
             cell.style = style
         }
     }
-    /// Turn one cell the other way round, for a stripe.
+    /// Turn one cell the other way round, for a stripe, or both of a wide character.
     pub fn reverse(&mut self, col: usize) {
         self.blank(col + 1, Style::PLAIN);
-        self.cells[col].style.reverse ^= true
+        self.cells[col].style.reverse ^= true;
+        if col > 0 && self.cells[col].text.is_empty() {
+            self.cells[col - 1].style.reverse ^= true
+        }
     }
     pub fn render(&self) -> Vec<u8> {
         let shown = self

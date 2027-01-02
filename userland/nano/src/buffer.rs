@@ -245,6 +245,12 @@ pub(super) fn decode(data: &mut Vec<u8>) -> Format {
     data.truncate(to);
     format
 }
+/// Whether a character is a part of a word. One without a width of its own goes with the
+/// letter before it.
+pub(super) fn in_word(u: &bu_bytes::Unit) -> bool {
+    u.scalar()
+        .is_some_and(|c| c.is_alphanumeric() || !c.is_control() && bu_locale::wcwidth(c) == 0)
+}
 /// The lines a text has, with one that lacks its newline.
 pub(super) fn lines(data: &[u8]) -> usize {
     data.iter().filter(|&&c| c == 10).count() + usize::from(data.last().is_some_and(|&c| c != 10))
@@ -608,6 +614,10 @@ impl Buffer {
         if ended {
             after.push(10)
         }
+        if kind == Kind::Join && after.is_empty() && self.saved == Some(self.undo.len()) {
+            // The text is still the saved one.
+            self.saved = Some(self.undo.len() + 1)
+        }
         self.undo.push(Change {
             start,
             before,
@@ -638,8 +648,24 @@ impl Buffer {
             (&c.after, &c.before)
         };
         let range = c.start..c.start + old.len();
+        // The window stays at its line, or goes to the one before if that is taken back.
+        let newlines = |text: &[u8]| text.iter().filter(|&&c| c == 10).count();
+        let (line, gone) = (newlines(&self.data[..c.start]), newlines(old));
+        if self.top.0 > line + gone {
+            self.top.0 = self.top.0 + newlines(new) - gone
+        } else if self.top.0 == line && gone > 0 && c.kind == Kind::Paste {
+            self.top = (line.saturating_sub(1), 0)
+        }
         self.data.splice(range.clone(), new.iter().copied());
         self.shift(&range, new.len());
+        let now = self.undo.len();
+        if old.is_empty() && new.is_empty() {
+            self.saved = match self.saved {
+                Some(at) if !redo && at == now + 1 => Some(now),
+                Some(at) if redo && at == now => Some(now + 1),
+                at => at,
+            }
+        }
         self.pos = match (redo, c.kind) {
             (true, Kind::Replacement) => c.start,
             (true, _) => c.then,
@@ -692,13 +718,21 @@ impl Buffer {
             _ => starts.len().saturating_sub(line.unsigned_abs()),
         };
         self.pos = starts[row];
+        self.aim = if line == 0 { Aim::Flow } else { Aim::Center };
         let line = &self.data[self.pos..self.end()];
         let col = match col {
             0.. => (col as usize).saturating_sub(1),
             _ => (line.units().count() + 1).saturating_sub(col.unsigned_abs()),
         };
         self.pos += line.units().take(col).map(|u| u.width()).sum::<usize>();
-        self.aim = Aim::Center;
+    }
+    /// The same with a column of the screen in place of a character.
+    pub fn go_to_column(&mut self, line: isize, col: isize, o: &Config) {
+        self.go(line, col);
+        if col > 0 {
+            let lay = view::Lay::new(&self.data, o, 1);
+            self.pos = lay.at(lay.line_of(self.pos), col as usize - 1)
+        }
     }
     /// The next match from a position on, or the last one before it. The empty
     /// line after the last newline is not a part of the text to search.
@@ -762,8 +796,8 @@ impl Buffer {
         };
         let bytes = &self.data[at..at + u.width()];
         let punctuation = |c: char| !c.is_whitespace() && !c.is_control();
-        u.scalar()
-            .is_some_and(|c| c.is_alphanumeric() || o.word_bounds && punctuation(c))
+        in_word(&u)
+            || o.word_bounds && u.scalar().is_some_and(punctuation)
             || o.word_chars
                 .units()
                 .scan(0, |i, w| {

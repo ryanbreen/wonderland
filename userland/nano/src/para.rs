@@ -19,6 +19,10 @@ pub(super) struct Shape<'a> {
     quote: Option<bu_regex::Regex>,
     lines: Vec<&'a [u8]>,
     starts: Vec<usize>,
+    /// The first line that is not justified yet, and of the justified one above it the quoting,
+    /// the indentation, and whether it starts a paragraph. There is none above if that is blank.
+    floor: usize,
+    above: Option<(Vec<u8>, Vec<u8>, bool)>,
 }
 impl<'a> Shape<'a> {
     pub fn new(data: &'a [u8], o: &'a Config) -> Self {
@@ -29,6 +33,34 @@ impl<'a> Shape<'a> {
             quote: syntax::regex(o.quote.as_deref().unwrap_or(QUOTE), false).ok(),
             lines: data.split(|&c| c == 10).collect(),
             starts,
+            floor: 0,
+            above: None,
+        }
+    }
+    /// Where a new line starts a paragraph depends on the lines above it as they are after
+    /// those are justified.
+    pub fn justify_all(&mut self, width: usize, out: &mut Vec<u8>) {
+        while self.floor < self.count() {
+            let first = self.floor;
+            if !self.inside(first) {
+                out.extend(self.lines[first]);
+                out.push(10);
+                (self.floor, self.above) = (first + 1, None);
+                continue;
+            }
+            let begins = self.begins(first);
+            let mut end = first + 1;
+            while end < self.count() && self.inside(end) && !self.begins(end) {
+                end += 1
+            }
+            let from = out.len();
+            self.justify(first..end, width, out);
+            let text = out[from..out.len() - 1].to_vec();
+            let last = text.rsplit(|&c| c == 10).next().unwrap_or_default();
+            let (quote, rest) = last.split_at(self.quoted(last));
+            let lead = rest[..indent(rest)].to_vec();
+            self.above = Some((quote.to_vec(), lead, begins && !text.contains(&10)));
+            self.floor = end
         }
     }
     pub fn line_of(&self, pos: usize) -> usize {
@@ -68,11 +100,15 @@ impl<'a> Shape<'a> {
         let mut at = line;
         let mut flips = false;
         let known = loop {
-            if at == 0 || !self.inside(at - 1) {
+            let settled = at == self.floor;
+            if at == 0 || settled && self.above.is_none() || !settled && !self.inside(at - 1) {
                 break true;
             }
             let (quote, indent) = self.lead(at);
-            let (above, over) = self.lead(at - 1);
+            let (above, over) = match &self.above {
+                Some((quote, indent, _)) if settled => (&quote[..], &indent[..]),
+                _ => self.lead(at - 1),
+            };
             if quote != above {
                 break true;
             }
@@ -81,6 +117,9 @@ impl<'a> Shape<'a> {
             }
             if indent == over {
                 break false;
+            }
+            if let Some((.., begins)) = self.above.as_ref().filter(|_| settled) {
+                break !begins;
             }
             flips = !flips;
             at -= 1;

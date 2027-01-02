@@ -588,7 +588,7 @@ fn open_all(o: &mut Config, operands: Vec<OsString>) -> io::Result<Vec<Buffer>> 
         }
         match place.take() {
             Some(Start::At(line, col)) => {
-                b.go(line, col);
+                b.go_to_column(line, col, o);
                 b.aim = Aim::Start
             }
             Some(Start::Find {

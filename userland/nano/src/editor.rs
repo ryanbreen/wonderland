@@ -97,6 +97,8 @@ pub(super) struct Sweep {
     /// The end of the marked text, when only that is swept, and its mark, which comes back.
     end: Option<usize>,
     pub mark: Option<usize>,
+    /// The first row of the window before it, which comes back.
+    top: view::Spot,
 }
 pub(super) struct Status {
     pub text: Vec<u8>,
@@ -182,7 +184,9 @@ pub(super) struct Editor {
     meta: bool,
     verbatim: Option<Vec<u8>>,
     last: Option<Cmd>,
-    typing: bool,
+    /// What is typed next is a step of its own to undo. Without that it joins what was typed
+    /// last, also after the cursor was away from there.
+    anew: bool,
     pieces: Vec<u8>,
     goal: Option<usize>,
     /// Hard wrapping made the next line, so it takes what the next wrap adds.
@@ -257,7 +261,7 @@ impl Editor {
             meta: false,
             verbatim: None,
             last: None,
-            typing: false,
+            anew: false,
             pieces: vec![],
             goal: None,
             spill: false,
@@ -613,7 +617,7 @@ impl Editor {
         let b = &self.bufs[self.at];
         self.format = if self.o.unix { Format::Unix } else { b.format };
         self.back_up = self.o.backup;
-        let selection = !exit && !self.o.restricted && b.region().is_some_and(|r| !r.is_empty());
+        let selection = !exit && !self.o.restricted && b.mark.is_some();
         self.part = if selection {
             Part::Selection
         } else {
@@ -801,6 +805,7 @@ impl Editor {
                 let b = &mut self.bufs[self.at];
                 b.pos = sweep.from.min(b.data.len());
                 b.mark = sweep.mark;
+                b.top = sweep.top;
                 b.aim = Aim::Reveal;
                 if sweep.asked {
                     self.say(format!("Replaced {}", plural(sweep.count, "occurrence")))
@@ -898,9 +903,12 @@ impl Editor {
         if view::width(&self.query) <= most {
             return self.query.clone();
         }
-        let mut row = view::Row::default();
-        row.put(0, &self.query, most, view::Style::PLAIN);
-        [&row.render()[..], b"..."].concat()
+        // Measured: these are bytes, up to the end of a character.
+        let mut end = most.min(self.query.len());
+        while !self.query.is_boundary(end) {
+            end += 1
+        }
+        [&self.query[..end], b"..."].concat()
     }
     fn not_found(&mut self) {
         let query = self.short_query(self.size.1 / 2);
@@ -1002,9 +1010,12 @@ impl Editor {
     fn take_text(&mut self, mut data: Vec<u8>, kind: Kind) {
         let format = self.decode(&mut data);
         let note = buffer::size_note(&data, format);
+        let height = view_geometry(self, self.size).height;
         let b = &mut self.bufs[self.at];
-        b.mark = None;
         b.change(b.pos..b.pos, &data, kind, false);
+        if buffer::lines(&data) >= height {
+            b.aim = Aim::Reveal
+        }
         self.say(format!("Read {note}"))
     }
     /// Run a shell command and read what it writes. A command after "|"
@@ -1023,9 +1034,14 @@ impl Editor {
         };
         let output = shell(command, filter.then_some(input));
         let mut data = match output {
-            Ok(Some(data)) => data,
-            Ok(None) => {
-                self.ring("Error: ---");
+            Ok((data, true)) => data,
+            Ok((data, false)) => {
+                // The last line that it wrote, without the name that wrote it.
+                let text = data.strip_suffix(b"\n").unwrap_or(&data);
+                let last = text.rsplit(|&c| c == 10).next().unwrap_or_default();
+                let colon = last.windows(2).position(|pair| pair == b": ");
+                let why = colon.map_or(b"---".as_slice(), |at| &last[at + 2..]);
+                self.ring([b"Error: ", why].concat());
                 return;
             }
             Err(e) => {
@@ -1056,7 +1072,11 @@ impl Editor {
         let b = &mut self.bufs[self.at];
         let marked = b.mark.take().is_some();
         let row = b.data[..b.pos].iter().filter(|&&c| c == 10).count();
-        let col = b.data[b.start()..b.pos].units().count();
+        let col = if stay {
+            b.data[b.start()..b.pos].units().count()
+        } else {
+            0
+        };
         b.change(range, data, Kind::Filter, false);
         if stay || !marked {
             b.go(row as isize + 1, col as isize + 1);
@@ -1111,6 +1131,10 @@ impl Editor {
                 self.redraw = true;
                 return Outcome::Key;
             }
+            // The same letters with Control, and the ones that stand for a yes and a no.
+            Key::Byte(0 | 25) => b'y',
+            Key::Byte(14 | 17) => b'n',
+            Key::Byte(1) => b'a',
             Key::Byte(c) => c.to_ascii_lowercase(),
             _ => 0,
         };
@@ -1143,6 +1167,7 @@ impl Editor {
                     let b = &mut self.bufs[self.at];
                     b.pos = sweep.from.min(b.data.len());
                     b.mark = sweep.mark;
+                    b.top = sweep.top;
                     self.say(format!("Replaced {}", plural(sweep.count, "occurrence")))
                 } else {
                     self.answer_each(answer)
@@ -1258,7 +1283,7 @@ impl Editor {
                         Part::Prepend
                     };
                     let b = &self.bufs[self.at];
-                    let marked = b.region().is_some_and(|r| !r.is_empty());
+                    let marked = b.mark.is_some();
                     if self.part == to {
                         self.part = if marked { Part::Selection } else { Part::All }
                     } else {
@@ -1353,7 +1378,6 @@ impl Editor {
             Key::Byte(24) if ask == Ask::Insert && !self.o.view => {
                 self.start_prompt(Ask::Execute, vec![])
             }
-            Key::Byte(18) if ask == Ask::Execute => self.start_prompt(Ask::Insert, vec![]),
             Key::Byte(20)
                 if matches!(ask, Ask::Insert | Ask::Write { .. }) && !self.o.restricted =>
             {
@@ -1508,6 +1532,7 @@ impl Editor {
                     from,
                     end: region.as_ref().map(|r| r.end),
                     mark: self.bufs[self.at].mark.take(),
+                    top: self.bufs[self.at].top,
                     ..Sweep::default()
                 };
                 self.next_replacement(Some(region.map_or(from, |r| r.start)), sweep);
@@ -1541,7 +1566,8 @@ impl Editor {
 
     fn go(&mut self, line: isize, col: Option<isize>) {
         if let Some(col) = col {
-            self.buf().go(line, col);
+            let o = self.o.clone();
+            self.buf().go_to_column(line, col, &o);
             self.goal = None;
             return;
         }
@@ -1818,7 +1844,13 @@ impl Editor {
             self.macros.push(k.clone())
         }
         self.chord = if self.meta { self.chord + 1 } else { 1 };
-        self.act(k)
+        // A match that was found stays marked while a question is asked.
+        let spot = self.spot.take();
+        let outcome = self.act(k);
+        if self.ask.is_some() && self.spot.is_none() {
+            self.spot = spot
+        }
+        outcome
     }
     fn act(&mut self, k: Key) -> Outcome {
         if self.verbatim.is_some() {
@@ -1896,7 +1928,6 @@ impl Editor {
             self.bell = true
         } else {
             self.fade();
-            self.typing = false;
             self.last = None;
             self.briefly(code.unbound())
         }
@@ -1983,7 +2014,6 @@ impl Editor {
     }
     fn default_key(&mut self, k: Key, modern: bool) -> Outcome {
         if self.ask.is_some() {
-            self.typing = false;
             return self.prompt_key(k);
         }
         let meta = std::mem::take(&mut self.meta);
@@ -2024,7 +2054,6 @@ impl Editor {
                 if self.refused(true) {
                     return Outcome::Key;
                 }
-                self.typing = false;
                 self.last = None;
                 let mut text = text;
                 text.iter_mut().filter(|c| **c == 13).for_each(|c| *c = 10);
@@ -2053,7 +2082,6 @@ impl Editor {
                 self.run(cmd)
             }
             None => {
-                self.typing = false;
                 self.last = None;
                 self.unbound(&k, meta);
                 Outcome::Key
@@ -2102,7 +2130,7 @@ impl Editor {
             }
         }
         let text = std::mem::take(&mut self.pieces);
-        let goes_on = std::mem::replace(&mut self.typing, true);
+        let goes_on = !std::mem::take(&mut self.anew);
         let b = &mut self.bufs[self.at];
         b.unshift();
         b.change(b.pos..b.pos, &text, Kind::Addition, goes_on);
@@ -2173,7 +2201,10 @@ impl Editor {
             b.rest_at(pos.min(keep));
             self.spill = true
         }
-        self.typing = false;
+    }
+    /// Whether the digits of a character are being typed.
+    pub fn reads_code(&self) -> bool {
+        self.verbatim.as_ref().is_some_and(|held| !held.is_empty())
     }
     fn take_verbatim(&mut self, k: Key) {
         let mut held = self.verbatim.take().unwrap_or_default();
@@ -2186,11 +2217,11 @@ impl Editor {
             _ => return,
         };
         let digits = !held.is_empty();
-        let text = if byte.is_ascii_hexdigit() && (digits || byte.is_ascii_digit()) {
-            held.push(byte);
+        let text = if byte.is_ascii_hexdigit() {
+            held.push(byte.to_ascii_uppercase());
             if held.len() < 6 {
-                let dots = ".".repeat(6 - held.len());
-                let shown = [b"Unicode Input: ", &held[..], dots.as_bytes()].concat();
+                let gap = " ".repeat(6 - held.len());
+                let shown = [b"Unicode Input: ", gap.as_bytes(), &held[..]].concat();
                 self.say(shown);
                 self.verbatim = Some(held);
                 return;
@@ -2203,14 +2234,14 @@ impl Editor {
             }
             code(&held)
         } else {
-            Some(vec![if byte == 13 { 10 } else { byte }])
+            Some(vec![byte])
         };
         match text {
             Some(text) => {
                 let b = &mut self.bufs[self.at];
                 b.unshift();
-                b.change(b.pos..b.pos, &text, Kind::Addition, false);
-                self.typing = false
+                let goes_on = !std::mem::take(&mut self.anew);
+                b.change(b.pos..b.pos, &text, Kind::Addition, goes_on)
             }
             None => self.alarm("Invalid code"),
         }
@@ -2241,7 +2272,6 @@ impl Editor {
             lay.place(spot, from + col - geo.margin)
         };
         let again = self.clicked == Some(pos) && b.pos == pos;
-        self.typing = false;
         self.last = None;
         self.goal = None;
         if again {
@@ -2377,9 +2407,8 @@ impl Editor {
             Some(c) => c,
             None => {
                 let start = b.data[..b.pos].unit_indices().fold(0, |start, (i, u)| {
-                    let c = u.scalar().filter(|c| c.is_alphanumeric());
                     let own = o.word_chars.contains(&b.data[i]);
-                    if c.is_some() || own {
+                    if buffer::in_word(&u) || own {
                         start
                     } else {
                         i + u.width()
@@ -2401,8 +2430,7 @@ impl Editor {
             b.data[at..]
                 .units()
                 .next()
-                .and_then(|u| u.scalar())
-                .is_some_and(|c| c.is_alphanumeric())
+                .is_some_and(|u| buffer::in_word(&u))
                 || b.data.get(at).is_some_and(|c| o.word_chars.contains(c))
         };
         let mut at = state.from;
@@ -2446,9 +2474,11 @@ impl Editor {
                 self.completion = Some(state);
             }
             None => {
-                if !state.seen.is_empty() {
-                    b.undo(false);
+                if state.seen.is_empty() {
+                    self.alarm("No matches");
+                    return;
                 }
+                b.undo(false);
                 self.say("No further matches");
             }
         }
@@ -2502,7 +2532,7 @@ impl Editor {
                 }
                 Err(i) => b.anchors.insert(i, start),
             }
-            self.quiet(if there.is_ok() {
+            self.say(if there.is_ok() {
                 "Removed anchor"
             } else {
                 "Placed anchor"
@@ -2532,10 +2562,13 @@ impl Editor {
         self.quiet("Jumped to anchor")
     }
     fn justify(&mut self, all: bool) {
+        if all && self.buf().data.is_empty() {
+            return;
+        }
         let width = self.o.fill_width(self.size.1).max(1);
         let o = self.o.clone();
         let b = &mut self.bufs[self.at];
-        let shape = para::Shape::new(&b.data, &o);
+        let mut shape = para::Shape::new(&b.data, &o);
         let row = shape.line_of(b.pos);
         let mut out = vec![];
         let region = b.region();
@@ -2558,24 +2591,7 @@ impl Editor {
             return;
         }
         let (first, end, note) = if all {
-            let mut line = 0;
-            while line < shape.count() {
-                match shape.at(line).filter(|p| p.start == line) {
-                    Some(p) => {
-                        line = p.end;
-                        shape.justify(p, width, &mut out)
-                    }
-                    None => {
-                        let stop = b.data[shape.start(line)..]
-                            .iter()
-                            .position(|&c| c == 10)
-                            .map_or(b.data.len(), |i| shape.start(line) + i);
-                        out.extend(&b.data[shape.start(line)..stop]);
-                        out.push(10);
-                        line += 1
-                    }
-                }
-            }
+            shape.justify_all(width, &mut out);
             (0, shape.count(), "Justified file")
         } else {
             b.aim = Aim::Reveal;
@@ -2601,20 +2617,21 @@ impl Editor {
                 .filter(|&i| b.data[i] == 10)
                 .map(|i| i + 1);
             let to = starts.take(row).last().unwrap_or(0);
-            b.rest_at(to)
+            b.rest_at(to);
+            b.aim = Aim::Center
         }
-        self.say(note)
+        self.note(note, all, false)
     }
     fn count(&mut self) {
         let b = self.shown();
-        let region = b.region().filter(|r| !r.is_empty());
+        let region = b.region();
         let text = &b.data[region.clone().unwrap_or(0..b.data.len())];
         let mut words = 0;
         let mut inside = false;
         for u in text.units() {
-            let word = u.scalar().is_some_and(|c| {
-                c.is_alphanumeric() || self.o.word_bounds && !c.is_whitespace() && !c.is_control()
-            });
+            let punctuation = |c: char| !c.is_whitespace() && !c.is_control();
+            let word =
+                buffer::in_word(&u) || self.o.word_bounds && u.scalar().is_some_and(punctuation);
             words += usize::from(word && !inside);
             inside = word;
         }
@@ -2703,9 +2720,14 @@ impl Editor {
         let by = if down { by } else { -by };
         let start = if o.jumpy { b.top } else { from };
         let (to, short) = lay.step(start, by);
+        let goal = if short > 0 && !down { 0 } else { goal };
+        if short > 0 && down {
+            // Past the end: go there, and scroll no more than it takes.
+            b.pos = b.data.len();
+            self.goal = None;
+            return;
+        }
         if short > 0 {
-            // Past an end: go to that end, and scroll no more than it takes.
-            let goal = if down { goal } else { 0 };
             b.pos = lay.place(to, goal);
             if !down {
                 b.top = (0, 0)
@@ -2761,7 +2783,10 @@ impl Editor {
         if range.is_empty() {
             let b = self.buf();
             b.mark = None;
-            self.say(if copy {
+            if copy && !again {
+                self.paste.clear()
+            }
+            self.quiet(if copy {
                 "Copied nothing"
             } else {
                 "Nothing was cut"
@@ -2780,6 +2805,12 @@ impl Editor {
         let b = self.buf();
         b.mark = None;
         if !copy {
+            // The cursor stays on its row of the window when the text above that goes.
+            let newlines = |text: &[u8]| text.iter().filter(|&&c| c == 10).count();
+            let (above, line) = (newlines(&b.data[..range.start]), newlines(&b.data[..b.pos]));
+            if above < b.top.0 {
+                b.top = ((above + b.top.0).saturating_sub(line), 0)
+            }
             b.change(range, b"", Kind::Cut, again && marked.is_none());
         } else if marked.is_none() {
             // Copying again takes the next line too.
@@ -2787,10 +2818,8 @@ impl Editor {
         }
     }
     fn erase(&mut self, range: Range<usize>, kind: Kind) {
-        let goes_on = matches!(
-            (self.last, kind),
-            (Some(Cmd::Backspace), Kind::Backspace) | (Some(Cmd::Delete), Kind::Delete)
-        );
+        let goes_on =
+            matches!(kind, Kind::Backspace | Kind::Delete) && !std::mem::take(&mut self.anew);
         let b = &mut self.bufs[self.at];
         // The newline that the text ends with stays.
         let last = b.ends && range.end == b.data.len() && b.data[range.clone()] == *b"\n";
@@ -2801,14 +2830,20 @@ impl Editor {
             b.unshift()
         }
         if last && b.data[..range.start].last().is_some_and(|&c| c != 10) {
-            b.pos = range.start;
+            // It still is a step to undo.
+            let kind = if kind == Kind::Cut { kind } else { Kind::Join };
+            b.change(range.start..range.start, b"", kind, false);
             return;
         }
         let join = b.data[range.clone()] == *b"\n";
         b.change(
             range,
             b"",
-            if join { Kind::Join } else { kind },
+            if join && kind != Kind::Cut {
+                Kind::Join
+            } else {
+                kind
+            },
             goes_on && !join,
         )
     }
@@ -2831,9 +2866,16 @@ impl Editor {
     }
     pub fn run(&mut self, cmd: Cmd) -> Outcome {
         use Cmd::*;
-        self.typing = false;
         let goal = self.goal;
-        if !matches!(cmd, Up | Down | PageUp | PageDown | ScrollUp | ScrollDown) {
+        // What neither moves the cursor nor changes the text keeps the column too.
+        let rests = matches!(
+            cmd,
+            Mark | Location | Count | GoTo | Where | Replace | Toggle(_)
+        ) || matches!(
+            cmd,
+            WriteOut | Save | Insert | Execute | Help | Cycle | Record
+        );
+        if !(rests || matches!(cmd, Up | Down | PageUp | PageDown | ScrollUp | ScrollDown)) {
             self.goal = None
         }
         if cmd != Complete {
@@ -2919,12 +2961,19 @@ impl Editor {
                 } else {
                     let text = self.paste.clone();
                     let b = &mut self.bufs[self.at];
-                    b.mark = None;
-                    b.insert(&text)
+                    b.unshift();
+                    b.insert(&text);
+                    if buffer::lines(&text) < geo.height {
+                        b.aim = Aim::Flow
+                    }
                 }
             }
             CutTillEnd => {
                 let b = &mut self.bufs[self.at];
+                if b.pos + usize::from(b.ends) >= b.data.len() {
+                    self.quiet("Nothing was cut");
+                    return Outcome::Key;
+                }
                 self.paste = b.data[b.pos..].to_vec();
                 b.change(b.pos..b.data.len(), b"", Kind::Cut, false)
             }
@@ -2950,6 +2999,7 @@ impl Editor {
                 let redo = cmd == Redo;
                 match self.bufs[self.at].undo(redo) {
                     Some(kind) => {
+                        self.anew = true;
                         self.buf().aim = Aim::Reveal;
                         self.quiet(format!(
                             "{} {}",
@@ -3102,17 +3152,16 @@ impl Editor {
                 }
             }
             Backspace | Delete => {
-                self.last = last;
                 let b = &self.bufs[self.at];
                 if (cmd == Backspace) != o.rebind {
                     self.erase(b.prev()..b.pos, Kind::Backspace)
                 } else {
                     self.erase(b.pos..b.next(), Kind::Delete)
                 }
-                self.last = Some(cmd);
             }
             ChopLeft => {
-                let b = &self.bufs[self.at];
+                let b = &mut self.bufs[self.at];
+                b.mark = None;
                 // Stop at the start of the line; from there, join the line of
                 // the word before.
                 let start = b.start();
@@ -3125,18 +3174,26 @@ impl Editor {
                 } else {
                     word.max(start)
                 };
-                self.erase(from..b.pos, Kind::Cut)
+                if from == b.pos {
+                    self.quiet("Nothing was cut");
+                    return Outcome::Key;
+                }
+                let range = from..b.pos;
+                self.erase(range, Kind::Cut)
             }
             ChopRight => {
-                let b = &self.bufs[self.at];
+                let b = &mut self.bufs[self.at];
+                b.mark = None;
                 let end = b.end();
                 let to = b.next_word(&o);
                 let to = if end == b.pos { to } else { to.min(end) };
-                if to == b.pos {
-                    self.say("Nothing was cut");
+                let last = b.ends && end == b.pos && end + 1 == b.data.len();
+                if to == b.pos || last {
+                    self.quiet("Nothing was cut");
                     return Outcome::Key;
                 }
-                self.erase(b.pos..to, Kind::Cut)
+                let range = b.pos..to;
+                self.erase(range, Kind::Cut)
             }
             Indent => {
                 let unit = self.indent_unit();
@@ -3176,8 +3233,9 @@ impl Editor {
             }
             Run => {
                 if self.recording {
-                    self.recording = false;
-                    self.macros.clear();
+                    // The key is not a part of what is recorded.
+                    let kept = self.macros.len().saturating_sub(self.chord);
+                    self.macros.truncate(kept);
                     self.alarm("Cannot run macro while recording")
                 } else if self.macros.is_empty() {
                     self.alarm("Macro is empty")
@@ -3239,7 +3297,9 @@ impl Editor {
             }
         })
     }
+    /// A Tab is a part of what is typed before and after it.
     fn tab(&mut self) {
+        let goes_on = !std::mem::take(&mut self.anew);
         let own = self.bufs[self.at]
             .syntax
             .and_then(|i| self.o.syntaxes[i].tab.clone());
@@ -3260,7 +3320,7 @@ impl Editor {
             None => vec![9],
         };
         b.unshift();
-        b.change(b.pos..b.pos, &text, Kind::Addition, false);
+        b.change(b.pos..b.pos, &text, Kind::Addition, goes_on);
         if o.hard_wrap {
             self.wrap_line()
         }
@@ -3364,12 +3424,11 @@ fn mouse(seq: &[u8]) -> Option<(usize, usize, Mouse)> {
     ))
 }
 /// What a shell command writes, its errors too, or `None` when it fails.
-fn shell(command: &[u8], input: Option<Vec<u8>>) -> io::Result<Option<Vec<u8>>> {
+fn shell(command: &[u8], input: Option<Vec<u8>>) -> io::Result<(Vec<u8>, bool)> {
     let shell = env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
     let mut run = Command::new(shell);
     run.arg("-c").arg(OsStr::from_bytes(command));
-    let (data, good) = collect(run, input, true)?;
-    Ok(good.then_some(data))
+    collect(run, input, true)
 }
 /// What a program writes, with its errors or without, and whether it was content. A signal that
 /// ends the editor ends the wait: the editor sees it at its next look at the keys.

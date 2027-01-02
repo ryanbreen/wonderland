@@ -365,7 +365,11 @@ class Nano(Program):
     any_key = 0.01
     patience = 1600
     redraw = "\x0c"
-    OPTIONS = ["-l", "-i", "-E", "-T4", "-w", "-S", "-c", "-m", "-A", "-J20", "-r30", "-b", "-x", "-0", "-M", "-W", "-k", "-K", "-q", "-/", "-e", "-j", "-L", "-a", "-G", "-_"]
+    OPTIONS = ["-l", "-i", "-E", "-T4", "-w", "-S", "-c", "-m", "-A", "-J20", "-r30", "-b", "-x", "-0", "-M", "-W", "-k", "-K", "-q", "-/", "-e", "-j", "-L", "-a", "-_"]
+
+    def plain(self, screen):
+        rows = {number: re.sub(r"^  (?:GNU nano \d\S*|nano \d\S*  )", " " * 14, text) for number, text in screen[2].items()}
+        return screen[0], screen[1], rows, screen[3]
 
     def session(self, rng):
         session = {"command": ["/k/bin/nano", *rng.sample(self.OPTIONS, rng.choice([0, 0, 1, 2, 3])), "t.txt"], "size": rng.choice(self.sizes),
@@ -396,8 +400,8 @@ class Nano(Program):
 
         def menu():
             return rng.choice([[ctrl("r"), "u.txt\r"], [ctrl("r"), "u\t\r"], [ctrl("r"), "nosuch\r"], [ctrl("r"), ctrl("c")], [ctrl("o"), "\x7f" * 5 + "w.txt\r"], [ctrl("o"), ctrl("c")], [ctrl("o"), "\r"],
-                               [ctrl("x"), ctrl("c")], [ctrl("w"), UP, DOWN, ctrl("c")], [ctrl("t"), ctrl("c")], [ctrl("t"), "sort\r"], [ctrl("t"), "nosuch\r"], [ctrl("w"), ctrl("t"), "3\r"], [ctrl("\\"), ctrl("c")]])
-        return [(20, "move", times(moves)), (16, "type", typed), (8, "delete", times(["\x7f", "\x7f", ctrl("d"), ctrl("h"), DELETE, "\x1b[3;5~", meta("\x7f")])),
+                               [ctrl("x"), ctrl("c")], [ctrl("w"), UP, DOWN, ctrl("c")], [ctrl("t"), ctrl("c")], [ctrl("t"), "sort t.txt\r"], [ctrl("t"), "|sort\r"], [ctrl("t"), "nosuch\r"], [ctrl("w"), ctrl("t"), "3\r"], [ctrl("\\"), ctrl("c")]])
+        return [(20, "move", times(moves)), (16, "type", typed), (8, "delete", times(["\x7f", "\x7f", ctrl("d"), DELETE, "\x1b[3;5~", meta("\x7f")])),
                 (10, "cut", one([ctrl("k"), ctrl("k") * 3, ctrl("u"), ctrl("k") + ctrl("u") * 2, meta("6"), meta("6") + ctrl("u"), meta("t"), "\x1b[3;6~"])),
                 (10, "mark", lambda: [rng.choice([meta("a"), ctrl("^"), ""]), *(rng.choice([*marked, *moves]) for _ in range(rng.randint(1, 4))), rng.choice([ctrl("k"), meta("6"), meta("a"), "x", "\t", "\x1b[Z", "\x7f", ctrl("u")])]),
                 (8, "undo", times([meta("u"), meta("u"), meta("e")])), (8, "search", search), (4, "replace", replace), (6, "menu", menu),

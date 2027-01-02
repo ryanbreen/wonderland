@@ -748,8 +748,8 @@ pub(super) fn help_rows(menu: Menu, o: &Config, cols: usize) -> [view::Row; 2] {
     let label_style = o.style(options::Part::Function);
     for (i, (key, label)) in all.iter().take(across * 2).enumerate() {
         let start = i / 2 * cell;
-        // The last pair has the rest of the line.
-        let end = if i / 2 + 1 == across {
+        // The last one of a row has the rest of it.
+        let end = if i / 2 + 1 == across || i + 2 >= all.len() {
             cols
         } else {
             start + cell

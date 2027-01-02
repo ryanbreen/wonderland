@@ -277,7 +277,11 @@ fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
                 let hidden = match editor.ask {
                     Some(editor::Ask::Each(..)) => true,
                     Some(_) => false,
-                    None => page && !editor.o.show_cursor || editor.spot.is_some(),
+                    None => {
+                        page && !editor.o.show_cursor
+                            || editor.spot.is_some()
+                            || editor.reads_code()
+                    }
                 };
                 modes.set(editor.o.mouse && !editor.o.raw_keys, hidden)?;
                 let (lines, (row, col)) = draw::draw(editor, (rows, cols));

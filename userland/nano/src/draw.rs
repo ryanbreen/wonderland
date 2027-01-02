@@ -272,12 +272,28 @@ fn prompt(e: &Editor, cols: usize) -> (Row, usize) {
     }
     // A long answer shows the part with the cursor, between marks that say that there is more.
     let room = cols.saturating_sub(start + 2).max(1);
+    let width = |text: &[u8]| {
+        text.unit_indices().fold(0, |x, (i, u)| match text[i] {
+            9 => x + e.o.tab - x % e.o.tab,
+            _ => x + glyph(&text[i..i + u.width()]).1,
+        })
+    };
     let x = width(&e.prompt[..e.caret]);
     let skip = x.saturating_sub(1) / room * room;
     let (mut col, mut seen) = (start, 0);
     let more = width(&e.prompt) > skip + cols - start.min(cols);
     for (i, u) in e.prompt.unit_indices() {
-        let (text, w) = glyph(&e.prompt[i..i + u.width()]);
+        let (mut text, mut w) = glyph(&e.prompt[i..i + u.width()]);
+        if e.prompt[i] == 9 {
+            // A pasted tab goes to the next column of a tab in the answer.
+            w = e.o.tab - seen % e.o.tab;
+            text = vec![b' '; w]
+        }
+        if e.o.show_blanks && matches!(e.prompt[i], 9 | 32) {
+            let [tab, space] = blank_marks(&e.o);
+            let mark = if e.prompt[i] == 9 { tab } else { space };
+            text.splice(..1, mark.into_bytes());
+        }
         if seen >= skip {
             if col + w >= cols && more {
                 row.glyph(cols - 1, b">", 1, style);
@@ -292,6 +308,10 @@ fn prompt(e: &Editor, cols: usize) -> (Row, usize) {
         row.glyph(start - 1, b"<", 1, style)
     }
     (row, (start + x - skip).min(cols - 1))
+}
+/// What M-P shows in place of a tab and of a space.
+fn blank_marks(o: &Config) -> [String; 2] {
+    o.whitespace.clone().unwrap_or(["»".into(), "·".into()])
 }
 /// Scroll the buffer so that the cursor is in the window, as it was asked.
 fn place(b: &mut Buffer, o: &Config, geo: &Geometry) {
@@ -352,7 +372,7 @@ fn text(e: &Editor, geo: &Geometry, rows: &mut [Row], cols: usize) -> (usize, us
         None => vec![],
     };
     let region = b.region();
-    let marks = o.whitespace.clone().unwrap_or(["»".into(), "·".into()]);
+    let marks = blank_marks(o);
     let mut cursor = (geo.first, geo.margin);
     let mut spot = Some(b.top);
     for (y, row) in rows[geo.first..geo.first + geo.height]
@@ -385,6 +405,8 @@ fn text(e: &Editor, geo: &Geometry, rows: &mut [Row], cols: usize) -> (usize, us
         };
         let stop = chunks.get(chunk + 1).copied().unwrap_or(start + geo.width);
         let mut over = false;
+        // A wide character in the first two columns, and one in the last two.
+        let mut halves = [None, None];
         let mut marked = 0..0;
         for (bytes, col, w) in lay.pieces(line) {
             if col >= stop {
@@ -429,14 +451,27 @@ fn text(e: &Editor, geo: &Geometry, rows: &mut [Row], cols: usize) -> (usize, us
                 // Half of a wide character shows as a blank.
                 row.put(here, &b" ".repeat(to - from), cols, style);
             } else {
-                row.glyph(here, &glyph(unit).0, w, style)
+                row.glyph(here, &glyph(unit).0, w, style);
+                if w == 2 && from == start {
+                    halves[0] = Some(style)
+                }
+                if w == 2 && to == start + geo.width {
+                    halves[1] = Some(style)
+                }
             }
         }
         if !o.wrap {
+            // The mark covers half of it, and a bracket stands for the other half.
             if start > 0 {
+                if let Some(style) = halves[0] {
+                    row.glyph(geo.margin + 1, b"]", 1, style)
+                }
                 row.glyph(geo.margin, b"<", 1, o.bar_style())
             }
             if over {
+                if let Some(style) = halves[1] {
+                    row.glyph(geo.margin + geo.width - 2, b"[", 1, style)
+                }
                 row.glyph(geo.margin + geo.width - 1, b">", 1, o.bar_style())
             }
         }
