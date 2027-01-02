@@ -97,22 +97,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => {}
         }
     }
-    if files.is_empty() {
-        return diag.usage("missing file operand", 1);
-    }
-    if relative && !symbolic {
-        return diag.error("cannot do --relative without --symbolic", 1);
-    }
-    if literal && target.is_some() {
-        return diag.usage(
-            "cannot combine --target-directory and --no-target-directory",
-            1,
-        );
-    }
     let mut files = files;
     let mut dest = None;
     if let Some(dir) = target {
         match fs::metadata(dir) {
+            Ok(_) if nofollow && dir.is_symlink() => {
+                return diag.error(format!("target {}: Not a directory", q(dir)), 1)
+            }
             Ok(m) if m.is_dir() => {}
             Ok(_) => return diag.error(format!("target {} is not a directory", q(dir)), 1),
             Err(e) => {
@@ -120,6 +111,19 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 return diag.error(format!("failed to access {}: {reason}", q(dir)), 1);
             }
         }
+    }
+    if files.is_empty() {
+        return diag.usage("missing file operand", 1);
+    }
+    if relative && !symbolic {
+        return diag.error("cannot do --relative without --symbolic", 1);
+    }
+    if literal && target.is_some() {
+        let text = "cannot combine --target-directory and --no-target-directory";
+        return diag.error(text, 1);
+    }
+    if target.is_some() {
+        // All the names are sources.
     } else if files.len() == 1 && !literal {
         target = Some(Path::new("."))
     } else {
@@ -166,7 +170,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     for arg in files {
         let src = Path::new(arg);
         let dst = if let Some(dir) = target {
-            dir.join(src.file_name().unwrap_or(src.as_os_str()))
+            // The last part of the name as it stands, also when it is a dot.
+            let name = bu_copy::trimmed(src).as_os_str().as_encoded_bytes();
+            let name = name.rsplit(|&b| b == b'/').next().unwrap_or(name);
+            bu_copy::trimmed(dir).join(OsStr::from_bytes(name))
         } else {
             dest.unwrap().to_owned()
         };
@@ -207,12 +214,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 in_the_way = true;
                 return Ok(false);
             }
-            if replace::loses(src, &dst, &old, symbolic)
-                && (!symbolic || matches!(backups, Backup::None))
-            {
-                same = true;
-                return Ok(false);
-            }
             if replacing.overwrite() == Overwrite::Interactive {
                 bu_sys::eprint!("ln: replace {}? ", q(&dst));
                 let mut line = Vec::new();
@@ -222,21 +223,44 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     return Ok(false);
                 }
             }
+            if replace::loses(src, &dst, &old, symbolic)
+                && (!symbolic || matches!(backups, Backup::None))
+            {
+                if !symbolic && replacing.overwrite() == Overwrite::Interactive {
+                    // The link that was asked for is there.
+                    return Ok(true);
+                }
+                same = true;
+                return Ok(false);
+            }
+            // The backup can take away a link that the path of the directory goes through.
+            let real = match (&backups, dst.file_name()) {
+                (Backup::None, _) | (_, None) => None,
+                (_, Some(name)) => fs::canonicalize(parent).ok().map(|dir| dir.join(name)),
+            };
+            let at = real.as_deref().unwrap_or(&dst);
+            let shown = |path: &Path| {
+                let mut name = dst.as_os_str().to_owned().into_encoded_bytes();
+                name.truncate(name.iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1));
+                name.extend(path.file_name().unwrap_or_default().as_bytes());
+                PathBuf::from(OsString::from_vec(name))
+            };
             // Stage in the same directory. A failed link keeps the old name.
             let change = |temp: &Path| loop {
-                let Some(path) = backups.name(&dst)? else {
-                    return fs::rename(temp, &dst);
+                let Some(path) = backups.name(at)? else {
+                    return fs::rename(temp, at);
                 };
-                if same_entry(&path, src)
-                    || same_entry(&path, &dst)
-                    || path
-                        .symlink_metadata()
-                        .is_ok_and(|m| (m.dev(), m.ino()) == (old.dev(), old.ino()))
-                {
+                if same_entry(&path, src) || same_entry(&path, at) {
                     return Err(io::Error::from_raw_os_error(17));
                 }
+                let there = path.symlink_metadata();
+                if there.is_ok_and(|m| (m.dev(), m.ino()) == (old.dev(), old.ino())) {
+                    // The backup is there already, as another name of the file.
+                    saved = Some(shown(&path));
+                    return fs::rename(temp, at);
+                }
                 let taken = |e: &io::Error| e.kind() == io::ErrorKind::AlreadyExists;
-                let kept = match backups.set_aside(&dst, &path) {
+                let kept = match backups.set_aside(at, &path) {
                     // Another program has taken the name. A numbered backup gets the next one.
                     Err(e) if taken(&e) => continue,
                     // Another program has moved the file away.
@@ -245,24 +269,24 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 };
                 // What another program puts at the destination meanwhile stays, and so does
                 // the backup then. With numbers, it gets one too.
-                match bu_copy::rename_new(temp, &dst) {
+                match bu_copy::rename_new(temp, at) {
                     Err(e) if taken(&e) && (!kept || matches!(backups, Backup::Numbered)) => {
                         continue
                     }
                     Err(e) if !kept => return Err(e),
                     Err(e) => {
-                        return match bu_copy::rename_new(&path, &dst) {
+                        return match bu_copy::rename_new(&path, at) {
                             Err(back) if !taken(&back) => Err(back),
                             _ => Err(e),
                         }
                     }
                     Ok(()) => {
-                        saved = kept.then_some(path);
+                        saved = kept.then(|| shown(&path));
                         return Ok(());
                     }
                 }
             };
-            replace::staged(&dst, create, change).map(|()| true)
+            replace::staged(at, create, change).map(|()| true)
         })();
         if same {
             status = diag.error(format!("{} and {} are the same file", q(src), q(&dst)), 1)
@@ -294,7 +318,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     true => source.metadata().is_err(),
                     false => source.symlink_metadata().is_err(),
                 };
-                if !symbolic && e.kind() == io::ErrorKind::NotFound && is_gone {
+                if !symbolic && e.kind() != io::ErrorKind::PermissionDenied && is_gone {
                     status = diag.error(
                         format!("failed to access {}: {}", q(src), bu_diag::file_error(&e)),
                         1,
@@ -331,7 +355,16 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 }
 use bu_copy::{Backup, Overwrite, Replacing};
 use replace::{parent_dir, place, same_entry};
-use std::{collections::HashSet, fs, io, os::unix::fs::MetadataExt, path::Path};
+use std::{
+    collections::HashSet,
+    ffi::{OsStr, OsString},
+    fs, io,
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::MetadataExt,
+    },
+    path::{Path, PathBuf},
+};
 fn q(p: &Path) -> String {
     bu_quote::diagnostic(p)
 }

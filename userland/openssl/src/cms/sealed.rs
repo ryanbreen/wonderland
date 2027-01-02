@@ -24,7 +24,7 @@ use bu_cipher::{
     wrap,
 };
 use bu_sys::accounts::session::Secret;
-use bu_tls::x509::{self, View};
+use bu_tls::x509::{self, form, View};
 
 pub const ENVELOPED: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x07\x03";
 pub const ENCRYPTED: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x07\x06";
@@ -96,7 +96,7 @@ impl Cipher {
     }
     /// The cipher of an AlgorithmIdentifier, its vector or nonce, and the size of a tag.
     pub fn read(mut own: Der) -> Option<(Self, Vec<u8>, usize)> {
-        let oid = own.oid()?;
+        let oid = form::oid(&mut own)?;
         let name = x509::short(oid).to_ascii_lowercase();
         if let Some(bits) = name
             .strip_prefix("id-aes")
@@ -207,7 +207,7 @@ pub struct Sealed<'a> {
 }
 impl<'a> Sealed<'a> {
     fn read(mut own: Der<'a>) -> Option<Self> {
-        own.oid()?;
+        form::oid(&mut own)?;
         Some(Self {
             algorithm: own.seq()?,
             content: match own.peek() {

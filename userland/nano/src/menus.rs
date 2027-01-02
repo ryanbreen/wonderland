@@ -319,7 +319,7 @@ fn with_meta(c: u8) -> Option<Cmd> {
         b'o' => Toggle(T::TabsToSpaces),
         b'p' => Toggle(T::Whitespace),
         b'r' => Replace,
-        b's' => Toggle(T::SoftWrap),
+        b's' | b'$' => Toggle(T::SoftWrap),
         b't' => CutTillEnd,
         b'u' => Undo,
         b'v' => Verbatim,

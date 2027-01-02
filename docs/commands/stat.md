@@ -4,7 +4,7 @@
 
 Show file metadata or filesystem statistics.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 21 of its [22 test cases](../../userland/stat/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 22 of its [23 test cases](../../userland/stat/suite).
 
 > [!NOTE]
 > **Limits:** With `QUOTING_STYLE=escape`, %N puts a backslash before a space, as [ls(1)](ls.md) does. The original leaves the space alone.

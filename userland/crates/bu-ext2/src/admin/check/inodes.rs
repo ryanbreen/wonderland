@@ -770,7 +770,8 @@ impl Volume<'_> {
         if sum
             || mode(inode) != 0
             || long(inode, 32) != 0
-            || word(inode, 26) != 0
+            || [2, 24, 26].iter().any(|&at| word(inode, at) != 0)
+            || long(inode, 104) != 0
             || has_extents(inode)
         {
             let problem = Problem::new("The bad block inode looks invalid.");
@@ -1438,7 +1439,7 @@ impl Volume<'_> {
         };
         if is_inline(inode) {
             let target = self.disk.inline(inode).unwrap_or_default();
-            return Ok(ends(&target) == size && !sealed);
+            return Ok(!sealed && ends(&target) == size);
         }
         if short {
             return Ok(size < 60 && ends(&inode[40..100]) == size);

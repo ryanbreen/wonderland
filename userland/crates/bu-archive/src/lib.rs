@@ -543,6 +543,18 @@ fn run(
     };
     // The names that were listed come before what ended the list.
     let listed = opts.show_lines(true);
+    let result = match result {
+        Err(err) if opts.tar && !writing && err.to_string().starts_with(NO_ARCHIVE) => {
+            bu_sys::eprintln!("tar: {err}");
+            if !opts.files.is_empty() && opts.op != tar::TEST_LABEL {
+                let _ = selection::Requests::new(&opts).finish();
+            }
+            Err(bad(FAILED))
+        }
+        // The totals are of a run that came to its end.
+        Err(err) if fatal(&err) || usage(&err) => return Err(err),
+        result => result,
+    };
     result.and(listed).and(opts.progress.report(writing, true))?;
     if status == ExitCode::SUCCESS {
         opts.metadata.remove_sources()?;
@@ -551,6 +563,12 @@ fn run(
         status = ExitCode::FAILURE;
     }
     rejected.map_or(Ok(status), Err)
+}
+
+const NO_ARCHIVE: &str = "This does not look like a tar archive";
+
+fn usage(err: &io::Error) -> bool {
+    err.get_ref().is_some_and(|e| e.is::<args::long::Usage>())
 }
 
 /// How tar ends when the archive is not whole.
@@ -602,7 +620,7 @@ fn read_archive(
             return Err(bad("premature end of file"));
         }
         if input.pos < 512 {
-            return Err(bad("This does not look like a tar archive"));
+            return Err(bad(NO_ARCHIVE));
         }
         return Err(bad(match opts.op {
             b't' => CUT,
@@ -657,8 +675,7 @@ pub fn run_with_args(
         }
     }
     result.unwrap_or_else(|err| {
-        let usage = err.get_ref().is_some_and(|e| e.is::<args::long::Usage>());
-        ExitCode::from(if usage { 64 } else { 2 })
+        ExitCode::from(if usage(&err) { 64 } else { 2 })
     })
 }
 

@@ -162,6 +162,7 @@ impl Stream {
             let mode = std::str::from_utf8(octal)
                 .ok()
                 .and_then(|s| u32::from_str_radix(s, 8).ok())
+                .filter(|_| !name.is_empty())
                 .ok_or(Failure::Header)?;
             let decoded;
             let path = if let Some(path) = output {
@@ -426,6 +427,14 @@ mod tests {
             let input = bu_case::Rationed(io::Cursor::new(bytes), 4);
             let result = Stream(Box::new(BufReader::new(input))).decode(Some("-".as_ref()), false);
             assert!(result.is_err(), "{}", case.id);
+        }
+    }
+
+    #[test]
+    fn a_begin_line_names_a_file() {
+        for (data, good) in [("begin 644 x\n`\nend\n", true), ("begin 644 \n`\nend\n", false)] {
+            let mut stream = Stream(Box::new(io::Cursor::new(data)));
+            assert_eq!(stream.decode(Some("/dev/null".as_ref()), false).is_ok(), good, "{data}");
         }
     }
 }

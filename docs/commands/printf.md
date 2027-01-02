@@ -4,7 +4,7 @@
 
 Format arguments as text and numbers.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [34 test cases](../../userland/printf/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [36 test cases](../../userland/printf/suite).
 
 > [!NOTE]
 > **Limits:** A floating point value has the 113 bits of a long double of 64-bit ARM, about 34 digits, on each kind of processor. The original has the 64 bits of the x86 format on an x86 processor, and shows them in another way with %a.

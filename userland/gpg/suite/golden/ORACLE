@@ -271,6 +271,7 @@ verify-notation	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8
 verify-primary-only	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 verify-opaque-beside	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 verify-beside-found	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+verify-clear-beside	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 verify-expired	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 verify-revoked	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: a key that was revoked is no success	gpg 2.4.7-21+deb13u1+b5
 verify-subexp	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5

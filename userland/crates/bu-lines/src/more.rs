@@ -63,6 +63,8 @@ pub(crate) enum More {
     BindScroll,
     Introduce,
     Options,
+    /// Show a folder, with this command.
+    Explore(&'static str),
     Align(Side),
     Retab,
     Registers,
@@ -228,6 +230,10 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("syncbind", 4, More::BindScroll),
     ("intro", 3, More::Introduce),
     ("options", 3, More::Options),
+    ("Explore", 2, More::Explore("edit")),
+    ("Sexplore", 2, More::Explore("split")),
+    ("Vexplore", 2, More::Explore("vsplit")),
+    ("Texplore", 2, More::Explore("tabedit")),
     ("left", 2, More::Align(Side::Left)),
     ("center", 2, More::Align(Side::Center)),
     ("right", 2, More::Align(Side::Right)),
@@ -1333,6 +1339,7 @@ impl More {
             | More::BindScroll
             | More::Introduce
             | More::Options
+            | More::Explore(_)
             | More::Registers
             | More::Marks
             | More::DeleteMarks
@@ -1774,6 +1781,7 @@ impl Editor {
             }
             More::Introduce => return self.introduce(out),
             More::Options => return self.option_window(input, out),
+            More::Explore(how) => return self.explore(how, args, input, out),
             More::Retab => return self.retab(range.unwrap_or(all), args, bang),
             More::Digraphs => return self.digraphs(args, bang, out),
             More::Registers => return self.show_registers(args, out),

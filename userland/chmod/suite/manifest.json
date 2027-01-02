@@ -104,6 +104,10 @@
     {"id": "conflict-0", "argv": ["--reference=a", "-x", "b"], "source": "gnu", "fixture": "conflicts", "env": {"LC_ALL": "C"}},
     {"id": "curly-mode", "argv": ["999", "a"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu", "fixture": "input"},
     {"id": "only-a-mode", "argv": ["644"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
-    {"id": "only-an-option", "argv": ["-x"], "source": "gnu"}
+    {"id": "only-an-option", "argv": ["-x"], "source": "gnu"},
+    {"id": "silent-abbreviated", "argv": ["a.txt", "--s"], "source": "gnu", "fixture": "mixed", "tree": ["a.txt"]},
+    {"id": "silent-before-mode", "argv": ["-R", "--s", "700", "d"], "source": "gnu", "fixture": "mixed", "tree": ["d"]},
+    {"id": "loop", "argv": ["-v", "644", "loop", "dangling"], "source": "gnu", "fixture": "mixed", "tree": ["a.txt"]},
+    {"id": "loop-not-followed", "argv": ["-h", "644", "loop"], "source": "gnu", "fixture": "mixed"}
   ]
 }

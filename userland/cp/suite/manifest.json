@@ -253,6 +253,19 @@
     {"id": "recursive-modes", "argv": ["-r", "d", "new"], "source": "gnu", "fixture": "mixed-modes", "env": {"LC_ALL": "C"}, "tree": ["new"]},
     {"id": "recursive-into-modes", "argv": ["-rT", "d", "old"], "source": "gnu", "fixture": "mixed-modes", "env": {"LC_ALL": "C"}, "tree": ["old"]},
     {"id": "file-after-failed-tree", "argv": ["-r", "d", "f", "out"], "source": "gnu", "fixture": "folder-for-a-file", "env": {"LC_ALL": "C"}, "tree": ["out"]},
-    {"id": "archive-after-failed-tree", "argv": ["-a", "d", "f", "out"], "source": "gnu", "fixture": "folder-for-a-file", "env": {"LC_ALL": "C"}, "tree": ["out"]}
+    {"id": "archive-after-failed-tree", "argv": ["-a", "d", "f", "out"], "source": "gnu", "fixture": "folder-for-a-file", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "link-in-the-way", "argv": ["-v", "-l", "a.txt", "b.txt"], "source": "gnu", "fixture": "mixed", "tree": ["b.txt"]},
+    {"id": "slash-kept-for-a-copy", "argv": ["--strip-trailing-slashes", "-r", "ld/", "new"], "source": "gnu", "fixture": "mixed", "tree": ["new"]},
+    {"id": "no-preserve-sticky", "argv": ["-r", "--no-preserve=mode", "e", "f"], "source": "gnu", "fixture": "sticky-folder"},
+    {"id": "verbose-before-link-error", "argv": ["-v", "-s", "a", "d"], "source": "gnu", "fixture": "link-into-folder"},
+    {"id": "recursive-hard-links-follow", "argv": ["-r", "-l", "d", "e"], "source": "gnu", "fixture": "tree-with-links"},
+    {"id": "tree-onto-itself-with-n", "argv": ["-r", "-n", "-v", "d/s", "d"], "source": "gnu", "fixture": "directory-in-a-directory"},
+    {"id": "tree-onto-itself-with-l", "argv": ["-r", "-l", "d/s", "d"], "source": "gnu", "fixture": "directory-in-a-directory"},
+    {"id": "link-in-place", "argv": ["-vlf", "src", "dst"], "source": "gnu", "fixture": "place", "tree": ["dst", "src"], "env": {"LC_ALL": "C"}},
+    {"id": "link-in-place-first-removed", "argv": ["-vl", "--remove-destination", "src", "dst"], "source": "gnu", "fixture": "place", "tree": ["dst", "src"], "env": {"LC_ALL": "C"}},
+    {"id": "symbolic-link-in-place", "argv": ["-vsf", "src", "dst"], "source": "gnu", "fixture": "place", "tree": ["dst", "src"], "env": {"LC_ALL": "C"}},
+    {"id": "copied-link-in-place", "argv": ["-vPf", "--remove-destination", "none", "dst"], "source": "gnu", "fixture": "place", "tree": ["dst"], "env": {"LC_ALL": "C"}},
+    {"id": "slashes-at-the-folder", "argv": ["-v", "src", "d//"], "source": "gnu", "fixture": "slashes", "tree": ["d/src"], "env": {"LC_ALL": "C"}},
+    {"id": "backup-of-itself-with-a-slash", "argv": ["-bf", "src", "src/"], "source": "gnu", "fixture": "slashes", "tree": ["src"], "env": {"LC_ALL": "C"}}
   ]
 }

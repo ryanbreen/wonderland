@@ -504,6 +504,22 @@
     {"id": "unknown-method", "argv": ["-dc"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "no-time", "argv": ["-k", "a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "no-time", "tree": ["a"]},
     {"id": "long-name", "argv": ["-n", "archive-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.tar", "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.txt"], "source": "gnu", "fixture": "long-name", "tree": ["archive-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.tgz"]},
-    {"id": "list-empty-files", "argv": ["-l", "b.gz", "b.gz"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "empty-files"}
+    {"id": "list-empty-files", "argv": ["-l", "b.gz", "b.gz"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "empty-files"},
+    {"id": "forced-rest-to-output", "argv": ["-dcf", "j.gz"], "source": "gnu", "fixture": "mixed"},
+    {"id": "forced-rest-in-place", "argv": ["-dfk", "j.gz"], "source": "gnu", "fixture": "mixed"},
+    {"id": "forced-test-of-rest", "argv": ["-tfv", "j.gz", "plain"], "source": "gnu", "fixture": "mixed"},
+    {"id": "suffix-z-beside-gz", "argv": ["-dv", "-S", "z", "ab.gz", "abcz"], "source": "gnu", "fixture": "mixed"},
+    {"id": "suffix-z-has-gz", "argv": ["-S", "z", "ab.gz"], "source": "gnu", "fixture": "mixed"},
+    {"id": "input-ends-operands", "argv": ["-d", "-", "ab.gz"], "source": "gnu", "fixture": "mixed"},
+    {"id": "link-to-nothing", "argv": ["-t", "nowhere"], "source": "gnu", "fixture": "mixed"},
+    {"id": "totals-after-refusal", "argv": ["-l", "ab.gz", "plain"], "source": "gnu", "fixture": "mixed"},
+    {"id": "lzw-refused", "argv": ["--lzw", "plain"], "source": "gnu", "fixture": "mixed"},
+    {"id": "ambiguous-t", "argv": ["--t", "plain"], "source": "gnu", "fixture": "mixed"},
+    {"id": "suffix-within-known", "argv": ["-dfv", "-S", "z", "data.gz"], "source": "gnu", "fixture": "two-suffixes", "tree": ["data"]},
+    {"id": "zeros-copied", "argv": ["-dcf", "p.gz"], "source": "gnu", "fixture": "zeros"},
+    {"id": "zeros-dropped", "argv": ["-dc", "p.gz"], "source": "gnu", "fixture": "zeros"},
+    {"id": "zeros-in-the-file", "argv": ["-df", "p.gz"], "source": "gnu", "fixture": "zeros", "tree": ["p"]},
+    {"id": "lzw-clear-twice", "argv": ["-dc"], "source": "gnu"},
+    {"id": "lzw-clear-first", "argv": ["-dc"], "source": "gnu"}
   ]
 }

@@ -369,10 +369,11 @@ fn options<'a>(parsed: bu_opt::Parsed<'a>) -> Result<(Options<'a>, Vec<&'a OsStr
             && opts.to.is_none()
             && opts.from == "none"
             && opts.padding.is_none()
-            && opts.multiplier == integer(1)
-            && opts.divisor == integer(1)
         {
             bu_sys::eprintln!("numfmt: no conversion option specified");
+        }
+        if opts.header > 0 && !parsed.operands.is_empty() {
+            bu_sys::eprintln!("numfmt: --header ignored with command-line input");
         }
     }
     if opts.fields.is_empty() {
@@ -520,7 +521,6 @@ impl Options<'_> {
         Some(text)
     }
     fn convert(&self, input: &[u8]) -> Result<Vec<u8>, String> {
-        let input = input.strip_suffix(self.suffix).unwrap_or(input);
         if let Some(text) = self.convert_whole(input) {
             return Ok(text);
         }
@@ -574,28 +574,14 @@ impl Options<'_> {
             "down" => negative,
             "up" => !negative,
             "towards-zero" => false,
-            _ if self.to.is_some()
-                && prefix == 0
-                && !tenths
-                && self.format.precision.is_none()
-                && !r.is_zero() =>
-            {
-                // Below the first prefix, ordinary decimal formatting handles
-                // fractions unless rounding would promote the unit.
-                let twice = r.add(&r);
-                twice > divisor
-                    || (twice == divisor && q.to_string().ends_with(['1', '3', '5', '7', '9']))
-                    || next
-                        == integer(if self.to == Some(Scale::Si) {
-                            1000
-                        } else {
-                            1024
-                        })
-            }
             _ => true,
         };
         if increment && !r.is_zero() {
             q = next;
+        }
+        // Tenths that are not zero leave their sign, also when the whole number is.
+        if q.is_zero() {
+            sign = "";
         }
         if tenths {
             let (whole, frac) = q.div_rem(&integer(1), 0).expect("unit divisor");
@@ -628,8 +614,6 @@ impl Options<'_> {
                     suffix.push('i');
                 }
             }
-        } else if q.is_zero() {
-            sign = "";
         }
         if let Some(places) = self.format.precision {
             precision = places;
@@ -661,12 +645,19 @@ impl Options<'_> {
             }
             .unwrap_or(line.len());
             let field = &line[..end];
+            let blanks = leading.min(end);
+            let number = &field[blanks..];
+            // A suffix that is there already does not count, unless nothing else is.
+            let number = match number.strip_suffix(self.suffix) {
+                Some(rest) if !rest.is_empty() => rest,
+                _ => number,
+            };
             if self.fields.iter().any(|range| range.contains(&index)) {
-                match self.convert(&field[leading.min(end)..]) {
+                match self.convert(number) {
                     Ok(value) => {
                         let auto = self.delimiter.is_none() && (index > 1 || leading != 0);
                         let width = self.format.width.or(self.padding).unwrap_or(if auto {
-                            end as isize
+                            (blanks + number.len()) as isize
                         } else {
                             0
                         });

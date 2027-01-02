@@ -112,6 +112,7 @@ pub fn load(config: &Config, pages: &Path) -> io::Result<Index> {
 fn reason(pattern: &[u8], error: Error) -> &'static str {
     match error {
         Error::Parenthesis => "Unmatched ( or \\(",
+        Error::Close => "Unmatched ) or \\)",
         Error::Bracket if pattern.ends_with(b"[") => "Invalid regular expression",
         Error::Bracket => "Unmatched [, [^, [:, [., or [=",
         Error::Escape => "Trailing backslash",

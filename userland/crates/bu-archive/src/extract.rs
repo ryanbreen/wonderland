@@ -23,7 +23,7 @@ use std::{
     ffi::{CStr, CString, OsStr},
     fs::{File, Permissions},
     os::{
-        fd::{AsFd, AsRawFd},
+        fd::AsRawFd,
         unix::fs::{fchown, MetadataExt, PermissionsExt},
     },
     rc::Rc,
@@ -242,6 +242,9 @@ impl Speaker<'_> {
     }
 }
 
+/// What stands for a time that stays as it is (utimensat(2), UTIME_OMIT).
+const LEAVE: (i64, i64) = (0, 0x3fff_fffe);
+
 impl Attr {
     /// Set what the file has besides its data, and name each part that cannot be set.
     fn apply_member(&self, file: &File, member: &Speaker) -> Result<()> {
@@ -277,7 +280,8 @@ impl Attr {
                 let result = file.set_permissions(Permissions::from_mode(mode));
                 trouble.check(|| mode_action(mode), result);
             } else if let Some(t) = self.time {
-                let result = bu_sys::datetime::set_fd_times(file.as_raw_fd(), t, t);
+                let accessed = if member.tar { LEAVE } else { t };
+                let result = bu_sys::datetime::set_fd_times(file.as_raw_fd(), accessed, t);
                 trouble.check(|| "Cannot utime".into(), result);
             }
         }
@@ -297,9 +301,9 @@ impl Attr {
             let result = entry(dir, leaf).set_owner_nofollow(uid, gid);
             trouble.check(|| owner_action(uid, gid), result);
         }
-        if let Some((tv_sec, tv_nsec)) = self.time {
-            let time = bu_sys::Timespec { tv_sec, tv_nsec };
-            let result = bu_sys::set_link_times_at(dir.as_fd(), leaf, time);
+        if let Some(t) = self.time {
+            let accessed = if member.tar { LEAVE } else { t };
+            let result = entry(dir, leaf).set_times(accessed, t);
             trouble.check(|| "Cannot utime".into(), result);
         }
         trouble.end()

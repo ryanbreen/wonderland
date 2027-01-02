@@ -290,7 +290,7 @@ impl Shared {
                 .to_vec();
             text.extend(jar.lines(true, now()));
             let done = if name == b"-" {
-                bu_sys::DataOutput.write_all(&text)
+                output::Page::now().write_all(&text)
             } else {
                 store::replace(name, &text)
             };
@@ -510,6 +510,8 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
             }
         }
         let bar = meter::end(info.reached);
+        let released = sink.release();
+        let result = result.and(released);
         info.failure = result.err();
         if let Err(error) = result {
             console::complain(error);
@@ -565,7 +567,10 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         break;
     }
     if let Some(tag) = info.tag.as_ref().filter(|_| info.failure.is_none()) {
-        store::save_tag(opts, tag);
+        if let Err(error) = store::save_tag(opts, tag) {
+            console::complain(error);
+            info.failure = Some(error);
+        }
     }
     // A file closes before anyone looks at it.
     let name = sink.close();
@@ -1472,7 +1477,9 @@ impl Try<'_, '_> {
                 let written = file
                     .write_all(&early)
                     .and_then(|()| file.write_all(&headers));
-                written.and_then(|()| file.flush()).map_err(|_| FULL)?;
+                let first = if early.is_empty() { &headers } else { &early };
+                let written = written.and_then(|()| file.flush());
+                written.map_err(|_| output::undumped(first))?;
             }
             let follows = web && (opts.has("location") || opts.has("location-trusted"));
             let moved = (300..400).contains(&status);
@@ -1751,7 +1758,7 @@ impl Try<'_, '_> {
             // A server also says that nothing changed to a header of the user.
             let nothing = unwanted || status == 304;
             if (200..400).contains(&status) {
-                self.info.tag = store::take_tag(opts, &reply);
+                self.info.tag = store::take_tag(opts, &reply)?;
             }
             // -J takes the name the server gives, but replaces no file for it by itself.
             if self.sink.waits {
@@ -1820,7 +1827,8 @@ impl Try<'_, '_> {
                         self.put(&self.styled(&trailer))?;
                     }
                     if let Some(file) = &mut *held(&self.job.plan.dump) {
-                        file.write_all(&trailer).map_err(|_| FULL)?;
+                        let written = file.write_all(&trailer);
+                        written.map_err(|_| output::undumped(&trailer))?;
                     }
                 }
                 line.over();
@@ -1932,7 +1940,8 @@ impl Try<'_, '_> {
     /// file keeps what it holds, as this is not what the user asked for.
     fn early(&mut self, headers: &[u8], include: bool) -> Result<()> {
         if let Some(file) = &mut *held(&self.job.plan.dump) {
-            file.write_all(headers).map_err(|_| FULL)?;
+            let written = file.write_all(headers);
+            written.map_err(|_| output::undumped(headers))?;
         }
         match include && !headers.is_empty() && !self.sink.waits && !self.sink.harms() {
             true => self.put(&self.styled(headers)),

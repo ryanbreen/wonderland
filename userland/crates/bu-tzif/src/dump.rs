@@ -337,11 +337,11 @@ pub fn zdump(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
             zone: &zone,
         };
         if let Err(e) = listing.print(&mut out, &opts, now) {
-            return fail("zdump", &name, e);
+            return failed("zdump", &name, &e);
         }
     }
     if let Err(e) = out.flush() {
-        return fail("zdump", OsStr::new(""), e);
+        return failed("zdump", OsStr::new(""), &e);
     }
     ExitCode::SUCCESS
 }

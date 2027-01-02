@@ -220,6 +220,7 @@
       "source": "gnu",
       "fixture": "image",
       "env": {
+        "PAGER": "cat",
         "TERM": "linux"
       },
       "steps": [

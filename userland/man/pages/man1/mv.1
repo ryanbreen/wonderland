@@ -29,8 +29,9 @@ it stands. With none or none-fail, neither -f nor -i makes mv replace a file, an
 --update does.
 .TP
 .B \-\-strip\-trailing\-slashes
-Trim slashes from the ends of source names. The original does so only where DEST is a
-directory.
+Trim slashes from the ends of source names, and from DEST unless it is a directory. So a link
+that DEST names with a slash gives way itself. Only slashes go: a name that ends in /. still asks for
+a directory. What is no directory cannot get a new name when either name had a slash.
 .TP
 .B \-t DIR, \-T
 Use DIR as the destination directory or treat DEST as the exact output
@@ -92,6 +93,10 @@ refused; the original replaces it.
 Combining --backup with --exchange, --no-clobber, or an --update of none or none-fail fails, and
 so does an unknown CONTROL, and nothing moves. Where DEST does not exist, the original moves the
 file first and then fails, except with --exchange.
+.PP
+With -i, mv does not ask about a move that fails in any case, such as a directory over a file.
+The original asks first. When \-\-exchange lacks one of the two files, the message says so, and that of
+the original gives an unknown error.
 .PP
 Wonderland sets no
 security labels. -Z has no effect and --context=LABEL gives a warning.

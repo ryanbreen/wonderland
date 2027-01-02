@@ -16,6 +16,15 @@ pub fn read<'a>(
     plain: &[u8],
     valued: &[u8],
 ) -> Option<(Vec<Given<'a>>, usize)> {
+    read_as("", words, plain, valued)
+}
+/// The same, for a program whose errors begin with its name.
+pub fn read_as<'a>(
+    name: &str,
+    words: &'a [Vec<u8>],
+    plain: &[u8],
+    valued: &[u8],
+) -> Option<(Vec<Given<'a>>, usize)> {
     let mut found = Vec::new();
     let mut at = 0;
     while let Some([b'-', letters @ ..]) = words.get(at).map(|word| &word[..]) {
@@ -36,14 +45,14 @@ pub fn read<'a>(
                 }
                 let Some(next) = words.get(at) else {
                     let letter = char::from(*letter);
-                    log::error(&format!("option requires an argument -- {letter}"));
+                    log::error(&format!("{name}option requires an argument -- {letter}"));
                     return None;
                 };
                 value = if rest.is_empty() { next } else { rest };
                 letters = &[];
             } else if !plain.contains(letter) {
                 let letter = super::config::shown(&[*letter]);
-                log::error(&format!("unknown option -- {letter}"));
+                log::error(&format!("{name}unknown option -- {letter}"));
                 return None;
             }
             found.push(Given {

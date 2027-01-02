@@ -171,11 +171,7 @@ impl<'a> Request<'a> {
             None => None,
             Some(raw) => {
                 let mut own = Der::sequence(raw)?;
-                let signed = Signed {
-                    text,
-                    algorithm: own.seq()?,
-                    signature: own.read(3)?.split_first()?.1,
-                };
+                let signed = Signed::new(text, own.seq()?, own.read(3)?)?;
                 let certificates = certificates(&mut own)?;
                 own.end()?;
                 Some((signed, certificates))
@@ -402,11 +398,7 @@ impl<'a> Basic<'a> {
     fn read(raw: &'a [u8]) -> Option<Self> {
         let mut whole = Der::sequence(raw)?;
         let (text, inside) = whole.element(48)?;
-        let signed = Signed {
-            text,
-            algorithm: whole.seq()?,
-            signature: whole.read(3)?.split_first()?.1,
-        };
+        let signed = Signed::new(text, whole.seq()?, whole.read(3)?)?;
         let certificates = certificates(&mut whole)?;
         whole.end()?;
         let mut own = Der(inside);

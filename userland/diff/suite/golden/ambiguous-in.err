@@ -1,0 +1,2 @@
+{prog}: option '--in' is ambiguous; possibilities: '--inhibit-hunk-merge' '--initial-tab'
+{prog}: Try '{prog} --help' for more information.

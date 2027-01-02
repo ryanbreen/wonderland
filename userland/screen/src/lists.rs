@@ -208,9 +208,13 @@ impl Session {
         let all = self.listed(&list);
         if !all.iter().any(|(window, _)| *window == list.chosen) { list.chosen = all.first().and_then(|(window, _)| *window); }
         list.top = scrolled(list.top, all.iter().position(|(window, _)| *window == list.chosen).unwrap_or(0), rows);
-        let chosen = list.chosen;
+        let (chosen, back) = (list.chosen, list.back);
         if stays { if let Some(display) = self.displays.get_mut(&id) { display.region_mut().over.push(Over::Windows(list)); } }
-        if let Some(window) = enters { self.show_window(id, window); }
+        if let Some(window) = enters {
+            self.show_window(id, window);
+            // Nothing was left for the window that was there before the list.
+            if let (Some((_, other)), Some(display)) = (back.filter(|(before, _)| *before == window), self.displays.get_mut(&id)) { display.other = other; }
+        }
         if let Some(action) = then {
             let what = self.window(chosen).map_or(String::new(), |window| format!("Really kill window {} ({}) [y/n]", window.number, self.title_for(user, window)));
             self.ask(id, &what, Ask::Sure(action, chosen), "");

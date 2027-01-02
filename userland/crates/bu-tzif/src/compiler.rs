@@ -236,15 +236,22 @@ impl Options {
     }
     fn run(&self) -> std::result::Result<(), ExitCode> {
         let bad = |s: &'static str| fail("zic", OsStr::new(""), s);
+        let open = |path: &OsStr| {
+            input(path).map_err(|e| {
+                let mut what = OsString::from("Can't open ");
+                what.push(path);
+                failed("zic", &what, &e)
+            })
+        };
         let mut db = Database::default();
         for path in &self.files {
-            let data = input(path).map_err(|e| fail("zic", path, e))?;
+            let data = open(path)?;
             db.parse(&data).map_err(|e| fail("zic", path, e))?;
         }
         let leaps = match &self.leaps {
             None => vec![],
             Some(path) => {
-                leap_file(&input(path).map_err(|e| fail("zic", path, e))?).map_err(bad)?
+                leap_file(&open(path)?).map_err(bad)?
             }
         };
         // Fat files keep the full calendar year following the last leap.
@@ -277,7 +284,7 @@ impl Options {
         for (name, data) in outputs {
             self.output(name)
                 .and_then(|p| self.install(&p, Content::Data(&data)))
-                .map_err(|e| fail("zic", OsStr::from_bytes(name), e))?;
+                .map_err(|e| failed("zic", OsStr::from_bytes(name), &e))?;
         }
         // Links by name. One that leads to a link still to come waits for the next
         // round, unless no link in a round can be made.
@@ -294,7 +301,7 @@ impl Options {
                 }
                 self.output(link)
                     .and_then(|p| self.link(&db, target, &p))
-                    .map_err(|e| fail("zic", OsStr::from_bytes(link), e))?;
+                    .map_err(|e| failed("zic", OsStr::from_bytes(link), &e))?;
                 pending.remove(link);
             }
             stuck = left.len() == count;
@@ -305,11 +312,11 @@ impl Options {
                 .clone()
                 .unwrap_or_else(|| self.root.join("localtime"));
             self.link(&db, name.as_bytes(), &path)
-                .map_err(|e| fail("zic", path.as_os_str(), e))?;
+                .map_err(|e| failed("zic", path.as_os_str(), &e))?;
         }
         if let Some(name) = &self.posix {
             self.link(&db, name.as_bytes(), &self.root.join("posixrules"))
-                .map_err(|e| fail("zic", name, e))?;
+                .map_err(|e| failed("zic", name, &e))?;
         }
         Ok(())
     }

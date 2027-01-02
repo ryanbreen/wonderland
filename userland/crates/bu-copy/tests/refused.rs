@@ -1,6 +1,6 @@
 //! A copy that cannot happen leaves the destination and its earlier backup.
 //! The reference empties the one and loses the other.
-use bu_copy::{Backup, Engine, Options, Outcome, Overwrite};
+use bu_copy::{Backup, Engine, Follow, Operation, Options, Outcome, Overwrite};
 use std::{
     fs,
     os::unix::fs::{symlink, PermissionsExt},
@@ -40,6 +40,33 @@ fn refused_copies_change_nothing() {
     assert_eq!(kept[0], dest.as_os_str().as_encoded_bytes());
     assert_eq!(kept[1], earlier.as_os_str().as_encoded_bytes());
     assert_eq!(names, 3);
+}
+
+/// A hard link to a device on another file system cannot be made. The reference has removed the
+/// destination by then.
+#[test]
+fn a_refused_link_keeps_the_destination() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-link-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let [dest, link] = ["dest", "link"].map(|name| dir.join(name));
+    fs::write(&dest, "old").unwrap();
+    symlink("/dev/null", &link).unwrap();
+    for (force, remove_destination) in [(true, false), (false, true), (true, true)] {
+        for source in [Path::new("/dev/null"), &link] {
+            let options = Options {
+                operation: Operation::HardLink,
+                follow: Follow::Logical,
+                force,
+                remove_destination,
+                ..Options::default()
+            };
+            let result = Engine::new(options).run(source, &dest, |_| Ok(true));
+            assert!(result.is_err(), "{source:?} {force} {remove_destination}");
+            assert_eq!(fs::read(&dest).unwrap(), b"old");
+            assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        }
+    }
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 /// The reference makes such a backup and then finds no source, and the link is

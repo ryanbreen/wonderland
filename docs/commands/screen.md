@@ -4,7 +4,7 @@
 
 Run programs in windows that stay when the terminal goes away.
 
-Compared with **GNU screen 4.9.1**, the version in Debian 13, in 55 of its [58 test cases](../../userland/screen/suite).
+Compared with **GNU screen 4.9.1**, the version in Debian 13, in 56 of its [59 test cases](../../userland/screen/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

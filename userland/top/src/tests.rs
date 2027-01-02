@@ -539,6 +539,22 @@ fn every_screen_fits_in_every_window() {
 }
 
 #[test]
+fn the_heading_stays_below_a_tall_summary() {
+    // Both measured from the original: what the summary loses in a low window, and how wide
+    // its graphs are.
+    let system = System::new("tall");
+    let mut top = system.top(&["-d1"]);
+    top.keys(b"1");
+    let view = top.frame.view(&mut top.o, 5, 40);
+    assert_eq!(view.message, 3);
+    assert!(plain(&view.lines[4]).contains("PID"));
+    let widths = |n| [80, 82, 90, 101, 120, 122].map(|width| super::summary::fit(n, width));
+    assert_eq!(widths(2).map(|(_, each)| each), [39, 40, 44, 49, 59, 60]);
+    assert_eq!(widths(3).map(|(_, each)| each), [25, 26, 28, 32, 38, 39]);
+    assert_eq!(widths(4)[3..], [(4, 24), (4, 28), (4, 29)]);
+}
+
+#[test]
 fn secure_mode_refuses_what_changes_a_task() {
     let system = System::new("secure");
     let mut top = system.top(&["-s"]);

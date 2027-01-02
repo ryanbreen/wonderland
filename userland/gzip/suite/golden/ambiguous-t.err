@@ -1,0 +1,2 @@
+{prog}: option '--t' is ambiguous; possibilities: '--to-stdout' '--test'
+Try `gzip --help' for more information.

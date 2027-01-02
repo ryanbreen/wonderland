@@ -372,6 +372,9 @@ pub(super) fn process(
         result?;
     }
     chosen.complain(talk)?;
+    if let Some(note) = &survey.unfinished {
+        talk.note(note)?;
+    }
     let missed = !chosen.unmatched[0].is_empty();
     let some = !o.patterns.is_empty() || !o.excluded.is_empty();
     let worst = before.max(talk.status);

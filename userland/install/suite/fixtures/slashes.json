@@ -1,0 +1,4 @@
+{"entries": [
+  {"kind": "file", "path": "f", "text": "new\n"},
+  {"kind": "directory", "path": "d"}
+]}

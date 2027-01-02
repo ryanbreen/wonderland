@@ -19,7 +19,7 @@ cfdisk [-rz] [-L[WHEN]] [--lock[=MODE]] [-b SIZE] [IMAGE]
 
 Open the selected disk or image and list its partitions and free space in sector order. The default path is `/dev/sda`. Changes can be saved to an image file, and to a block device that is not in use: one that is opens for reading alone.
 
-On a disk without a table, choose gpt, dos, sgi, or sun for a new one, or L to load a script of [sfdisk(8)](sfdisk.md). A new sgi or sun one has the partitions that such a disk has by custom, as the one for all of the disk. The signature of a file system, swap area, or RAID member that is already on the disk is named there. Saving a new label can destroy what was on the disk. Use [wipefs(8)](wipefs.md) to remove a signature. Changes stay in memory until you request a write with uppercase W and confirm by typing yes and Enter. Quitting discards outstanding edits. Saving can destroy data. Changing a partition boundary does not resize its file system.
+On a disk without a table, choose gpt, dos, sgi, or sun for a new one, or load for a script of [sfdisk(8)](sfdisk.md). A new sgi or sun one has the partitions that such a disk has by custom, as the one for all of the disk. The signature of a file system, swap area, or RAID member that is already on the disk is named there. Saving a new label can destroy what was on the disk. Use [wipefs(8)](wipefs.md) to remove a signature. Changes stay in memory until you request a write with uppercase W and confirm by typing yes and Enter. Quitting discards outstanding edits. Saving can destroy data. Changing a partition boundary does not resize its file system.
 
 ## Options
 
@@ -46,13 +46,15 @@ On a disk without a table, choose gpt, dos, sgi, or sun for a new one, or L to l
 
 ## Keys
 
-Use the up and down arrows to select a row. The left and right arrows select a menu entry. Enter runs it. Escape cancels a prompt.
+Use the up and down arrows to select a row. The left and right arrows select a menu entry, and the menu has the ones that fit the row. Enter runs it. Escape cancels a prompt.
+
+The kind of a new table and the type of a partition come from a list: go through it with the arrows, Page Up, and Page Down, or type the first letter of a line, and take one with Enter.
 
 Use n on a free row to add a partition, r to resize one, or d to delete one. Enter a size in bytes or append a binary suffix such as K, MiB, or G. Sizes round up to a sector. An empty response accepts the displayed size. Use t to set the partition type, b to toggle the DOS boot flag, or to choose the partition that an SGI computer starts from, and s to number entries in start order.
 
-Use x for details, h for help, u to export the staged layout to a new sfdisk script, W to save, and q to exit.
+Use x for details, h for a page with all keys, u to export the staged layout to a new sfdisk script, W to save, and q to exit.
 
-When standard input is not a terminal, the same keys are read from it, each answer ends with a new line, nothing is drawn, and the first error ends the program.
+When standard input is not a terminal, the same keys are read from it, each answer ends with a new line, a label and a type are typed as such, nothing is drawn, and the first error ends the program.
 
 ## Limits
 

@@ -166,6 +166,8 @@
     {"id": "show-cursor", "argv": ["-D", "logs", "-n", "1", "-t", "sshd", "--show-cursor"], "source": "manual", "fixture": "logs"},
     {"id": "export", "argv": ["-D", "logs", "-n", "1", "-t", "sshd", "-o", "export"], "source": "manual", "fixture": "logs"},
     {"id": "vacuum-files", "argv": ["-D", "logs", "--vacuum-files=1"], "source": "manual", "fixture": "logs", "tree": ["logs/journal"]},
-    {"id": "vacuum-wrong", "argv": ["-D", "logs", "--vacuum-size=x"], "source": "gnu", "fixture": "logs"}
+    {"id": "vacuum-wrong", "argv": ["-D", "logs", "--vacuum-size=x"], "source": "gnu", "fixture": "logs"},
+    {"id": "sd-verify-fresh", "argv": ["--verify", "--file", "fresh/fresh.journal"], "source": "manual", "fixture": "fresh"},
+    {"id": "sd-verify-begun", "argv": ["--verify", "--file", "fresh/begun.journal"], "source": "manual", "fixture": "fresh"}
   ]
 }

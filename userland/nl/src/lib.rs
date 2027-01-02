@@ -38,6 +38,20 @@ enum Style {
     Text,
     Pattern(bu_regex::Regex),
 }
+const LARGE: &str = ": Value too large for defined data type";
+
+/// The number that an option has, from LEAST on. The error is what a message says after the
+/// value.
+fn number(text: &str, least: i64) -> Result<i64, &'static str> {
+    use std::num::IntErrorKind::{NegOverflow, PosOverflow};
+    match text.parse::<i64>() {
+        Ok(n) if n < least => Err(": Numerical result out of range"),
+        Ok(n) => Ok(n),
+        Err(e) if matches!(e.kind(), PosOverflow | NegOverflow) => Err(LARGE),
+        Err(_) => Err(""),
+    }
+}
+
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("nl");
     if let Err(e) = bu_sys::default_sigpipe() {
@@ -62,19 +76,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
 
     let mut styles = [Style::None, Style::Text, Style::None];
-    let (mut width, mut group, mut step, mut first) = (6usize, 1usize, 1i64, 1i64);
+    let (mut width, mut group, mut step, mut first) = (6usize, 1u64, 1i64, 1i64);
     let (mut format, mut sep, mut delim, mut reset) =
         ("rn", b"\t".as_slice(), b"\\:".to_vec(), true);
     for o in parsed.options {
         let value = o.value.unwrap_or_default();
-        let rendered = bu_diag::option_value(value);
         let s = value.to_str().unwrap_or_default();
-        let invalid = || {
-            diag.error(
-                format!("invalid {}: ‘{rendered}’", o.name.replace('-', " ")),
-                1,
-            )
-        };
+        let quoted = || bu_quote::locale(value);
         match o.name {
             "body-numbering" | "header-numbering" | "footer-numbering" => {
                 let i = match o.name {
@@ -82,10 +90,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     "header-numbering" => 2,
                     _ => 0,
                 };
-                styles[i] = match s {
-                    "a" => Style::All,
-                    "n" => Style::None,
-                    "t" => Style::Text,
+                // Only p goes on after its letter.
+                styles[i] = match s.as_bytes().first() {
+                    Some(b'a') => Style::All,
+                    Some(b'n') => Style::None,
+                    Some(b't') => Style::Text,
                     _ => {
                         if let Some(p) = o.value.unwrap().as_encoded_bytes().strip_prefix(b"p") {
                             match bu_regex::Regex::new_bytes(
@@ -96,11 +105,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                                 },
                             ) {
                                 Ok(re) => Style::Pattern(re),
-                                Err(e) => return diag.error(e.to_string(), 1),
+                                Err(e) => return diag.error(e.regcomp(p), 1),
                             }
                         } else {
                             return diag.usage(
-                                format!("invalid {} style: ‘{rendered}’", o.name.replace('-', " ")),
+                                format!("invalid {} style: {}", o.name.replace('-', " "), quoted()),
                                 1,
                             );
                         }
@@ -117,40 +126,50 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 if matches!(s, "ln" | "rn" | "rz") {
                     format = s
                 } else {
-                    return invalid();
+                    let text = format!("invalid line numbering format: {}", quoted());
+                    return diag.usage(text, 1);
                 }
             }
             "number-separator" => sep = o.value.unwrap().as_encoded_bytes(),
             "no-renumber" => reset = false,
-            "line-increment" => {
-                step = match s.parse() {
-                    Ok(n) => n,
-                    _ => return invalid(),
+            "line-increment" => match number(s, i64::MIN) {
+                Ok(n) => step = n,
+                Err(why) => {
+                    let text = format!("invalid line number increment: {}{why}", quoted());
+                    return diag.error(text, 1);
                 }
-            }
-            "starting-line-number" => {
-                first = match s.parse() {
-                    Ok(n) => n,
-                    _ => return invalid(),
+            },
+            "starting-line-number" => match number(s, i64::MIN) {
+                Ok(n) => first = n,
+                Err(why) => {
+                    let text = format!("invalid starting line number: {}{why}", quoted());
+                    return diag.error(text, 1);
                 }
-            }
+            },
             "number-width" => {
-                width = match s.parse() {
-                    Ok(n) if n > 0 => n,
-                    _ => return invalid(),
+                let wide = |n: i64| usize::try_from(n).ok().filter(|_| n <= i64::from(i32::MAX));
+                match number(s, 1).and_then(|n| wide(n).ok_or(LARGE)) {
+                    Ok(n) => width = n,
+                    Err(why) => {
+                        let text = format!("invalid line number field width: {}{why}", quoted());
+                        return diag.error(text, 1);
+                    }
                 }
             }
-            "join-blank-lines" => {
-                group = match s.parse() {
-                    Ok(n) => n,
-                    _ => return invalid(),
+            "join-blank-lines" => match number(s, 0) {
+                Ok(n) => group = n as u64,
+                // Any count that large is one that no input reaches.
+                Err(LARGE) => group = u64::MAX,
+                Err(why) => {
+                    let text = format!("invalid line number of blank lines: {}{why}", quoted());
+                    return diag.error(text, 1);
                 }
-            }
+            },
             _ => {}
         }
     }
     let sections = [delim.clone(), delim.repeat(2), delim.repeat(3)];
-    let (mut section, mut number, mut blanks) = (1, Some(first), 0);
+    let (mut section, mut number, mut blanks) = (1, Some(first), 0u64);
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
         for file in files {
@@ -176,7 +195,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 let print = match &styles[section] {
                     Style::None => false,
                     Style::Text => !line.is_empty(),
-                    Style::All => blanks == 0 || group != 0 && blanks % group == 0,
+                    Style::All => blanks == 0 || group == 0 || blanks % group == 0,
                     Style::Pattern(re) => re.is_match_bytes(&line).map_err(io::Error::other)?,
                 };
                 if print {

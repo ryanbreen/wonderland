@@ -1,0 +1,8 @@
+Frames  Skips  Compressed  Uncompressed  Ratio  Check  Filename
+     0      0     300   B                       XXH64  cut
+     0      0       7   B                        None  block
+File "head" not compressed by zstd 
+File "short" not compressed by zstd 
+     1      0      21   B                       XXH64  a.zst
+----------------------------------------------------------------- 
+     1      0     328   B                              3 files

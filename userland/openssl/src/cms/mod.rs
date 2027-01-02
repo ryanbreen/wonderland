@@ -380,7 +380,7 @@ impl Message {
 fn holds(raw: &[u8], dialect: Dialect) -> Option<bool> {
     let (kind, inside) = signed::kind(raw)?;
     let Some(inside) = inside else {
-        return Some(true);
+        return (dialect == Dialect::Smime).then_some(true);
     };
     let newer = matches!(kind, sealed::AUTHENTICATED | COMPRESSED);
     if dialect == Dialect::Smime && newer {
@@ -397,7 +397,13 @@ fn holds(raw: &[u8], dialect: Dialect) -> Option<bool> {
         }
         sealed::ENCRYPTED => Sealed::encrypted(inside).is_some(),
         signed::DATA => Der(inside).read(4).is_some(),
-        DIGESTED | COMPRESSED => holding(inside).is_some(),
+        DIGESTED | COMPRESSED => {
+            let (.., mut rest) = holding(inside)?;
+            if kind == DIGESTED {
+                rest.read(4)?;
+            }
+            rest.end().is_some()
+        }
         store::BOTH => store::Both::read(inside).is_some(),
         _ => true,
     })
@@ -408,7 +414,7 @@ type Holding<'a> = (Der<'a>, &'a [u8], Option<&'a [u8]>, Der<'a>);
 fn holding(raw: &[u8]) -> Option<Holding<'_>> {
     let mut own = Der::sequence(raw)?;
     own.number()?;
-    let how = own.seq()?;
+    let how = x509::form::algorithm(&mut own)?;
     let (kind, content) = signed::content(own.seq()?)?;
     Some((how, kind, content, own))
 }
@@ -1027,6 +1033,9 @@ impl<'a> Task<'a> {
             let Some(kind) = signed::digest(one.digest) else {
                 return end(4, "A signer used a digest that is not built");
             };
+            if !own.announces(one) {
+                return end(4, "The message does not announce the digest of a signer");
+            }
             let digest = hashed(kind);
             let is_made = || one.is_made_by(raw, &digest);
             if one.signed.is_some() {

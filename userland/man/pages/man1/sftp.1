@@ -208,6 +208,7 @@ sftp \-a web.example.com:disk.img
 The file .editrc is not read, so the keys cannot be changed.
 A folder with more than about two million files is an error, so that a server without an end does not fill the memory.
 Tab leaves out a name that has a control character in it, such as a newline.
+ls shows a tab and a newline in a name as \e011 and \e012, so that each name stays on its line.
 \-a cannot tell when a file differs only between the places that it compares, so when a copy over an older file broke off, copy all of it again without \-a. It always finds the gap of a new file in which a write failed, if sftp or scp of this version made it. A put with \-a fails where a link has the name of the target and leads to no file.
 When another program writes to a file while it is copied, and its size stays the same, the copy can have one part from before that and another from after it, with and without \-a, as with the original. Copy a disk image while nothing uses it.
 .PP

@@ -859,6 +859,13 @@
     {"id": "cmp-from-files", "argv": ["cmp", "-config", "cmp.cnf", "-verbosity", "3", "-section", "cmp,from"], "source": "gnu", "fixture": "cmpfiles", "tree": ["c"]},
     {"id": "cmp-from-few-files", "argv": ["cmp", "-config", "cmp.cnf", "-verbosity", "3", "-section", "cmp,from", "-rspin", "ip.der"], "source": "manual", "fixture": "cmpfiles"},
     {"id": "cmp-from-waits", "argv": ["cmp", "-config", "cmp.cnf", "-verbosity", "3", "-section", "cmp,from", "-rspin", "wait-p1.der,wait-p1.der", "-total_timeout", "1"], "source": "manual", "fixture": "cmpfiles"},
-    {"id": "cmp-old-requests", "argv": ["cmp", "-config", "cmp.cnf", "-verbosity", "3", "-reqin", "ir.der,conf.der"], "source": "gnu", "fixture": "cmpfiles", "tree": ["c"]}
+    {"id": "cmp-old-requests", "argv": ["cmp", "-config", "cmp.cnf", "-verbosity", "3", "-reqin", "ir.der,conf.der"], "source": "gnu", "fixture": "cmpfiles", "tree": ["c"]},
+    {"id": "verify-dsa-sha384", "argv": ["verify", "-no_check_time", "-CAfile", "dsa.pem", "dsa-sha384.pem"], "source": "gnu", "fixture": "older"},
+    {"id": "verify-beside-a-locked-key", "argv": ["verify", "-no_check_time", "-CAfile", "locked.pem", "leaf.pem"], "source": "gnu", "fixture": "older"},
+    {"id": "verify-blank-line-in-pem", "argv": ["verify", "-no_check_time", "-CAfile", "blank.pem", "leaf.pem"], "source": "manual", "fixture": "older"},
+    {"id": "x509-pubkey-other-curve", "argv": ["x509", "-in", "k1.pem", "-noout", "-pubkey"], "source": "gnu", "fixture": "older"},
+    {"id": "x509-pubkey-explicit-curve", "argv": ["x509", "-in", "explicit.pem", "-noout", "-pubkey"], "source": "gnu", "fixture": "older"},
+    {"id": "verify-dsa-hashes", "argv": ["verify", "-no_check_time", "-CAfile", "dsa.pem", "dsa.pem", "dsa-sha1.pem", "dsa-sha224.pem", "dsa-sha256.pem"], "source": "gnu", "fixture": "older"},
+    {"id": "x509-pubkey-no-curve", "argv": ["x509", "-in", "k0.pem", "-noout", "-pubkey"], "source": "manual", "fixture": "older"}
   ]
 }

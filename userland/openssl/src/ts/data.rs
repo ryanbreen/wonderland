@@ -22,7 +22,7 @@ pub struct Imprint<'a> {
 impl<'a> Imprint<'a> {
     fn read(own: &mut Der<'a>) -> Option<Self> {
         let mut own = own.seq()?;
-        let mut algorithm = own.seq()?;
+        let mut algorithm = x509::form::algorithm(&mut own)?;
         let imprint = Self {
             kind: algorithm.oid()?,
             hashed: own.read(4)?,
@@ -58,7 +58,7 @@ fn count<'a>(own: &mut Der<'a>, tag: u8) -> Option<Option<&'a [u8]>> {
         return Some(None);
     }
     let raw = own.read(tag)?;
-    let good = raw.first().is_some_and(|byte| *byte < 128);
+    let good = x509::form::is_whole(2, raw) && raw[0] < 128;
     good.then_some(Some(raw))
 }
 fn number(raw: Option<&[u8]>) -> String {
@@ -123,7 +123,7 @@ impl<'a> Request<'a> {
             version: own.number()?,
             imprint: Imprint::read(&mut own)?,
             policy: match own.peek() {
-                Some(6) => Some(own.oid()?),
+                Some(6) => Some(x509::form::oid(&mut own)?),
                 _ => None,
             },
             nonce: count(&mut own, 2)?,

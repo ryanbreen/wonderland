@@ -390,7 +390,7 @@ fn to_command(command: &str, text: &[u8]) -> Result<(), String> {
     let output = std::thread::scope(|scope| {
         scope.spawn(move || {
             // One that reads only a part has its reasons.
-            let _ = input.map(|mut input| input.write_all(text));
+            let _ = bu_sys::unbroken(|| input.map(|mut input| input.write_all(text)));
         });
         child.wait_with_output()
     });

@@ -594,6 +594,7 @@ pub fn wanted(raw: &[u8]) -> Option<Wanted<'_>> {
                     text,
                     algorithm: inside.seq()?,
                     signature: inside.aligned_bits()?,
+                    spare: 0,
                 }),
                 _ => Proof::Other,
             })

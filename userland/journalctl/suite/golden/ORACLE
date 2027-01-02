@@ -160,3 +160,5 @@ show-cursor	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c
 export	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -n 1 -t sshd -o export; the fields that our logs have	systemd 257.13-1~deb13u1
 vacuum-files	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs --vacuum-files=1; the old logs of Breenix go, and those that are written to stay	systemd 257.13-1~deb13u1
 vacuum-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+sd-verify-fresh	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 journalctl manual: journalctl --verify --file fresh/fresh.journal; it needs a folder for temporary files, which bcapture does not give	systemd 257.13-1~deb13u1
+sd-verify-begun	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 journalctl manual: journalctl --verify --file fresh/begun.journal; it needs a folder for temporary files, which bcapture does not give	systemd 257.13-1~deb13u1

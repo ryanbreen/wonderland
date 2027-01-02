@@ -1,0 +1,2 @@
+{prog}: invalid ‘not-a-number’ argument: ‘nan’
+Try '{prog} --help' for more information.

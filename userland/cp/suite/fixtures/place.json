@@ -1,0 +1,6 @@
+{"entries": [
+  {"kind": "file", "path": "src", "text": "new\n"},
+  {"kind": "file", "path": "dst", "text": "old\n"},
+  {"kind": "symlink", "path": "link", "target": "src"},
+  {"kind": "symlink", "path": "none", "target": "nowhere"}
+]}

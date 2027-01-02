@@ -417,3 +417,16 @@ pax-raw-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f
 range-places	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tar	tar 1.35+dfsg-3.1
 utc-alone	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 tar	tar 1.35+dfsg-3.1
 compare-transformed	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 tar	tar 1.35+dfsg-3.1
+list-to-stdout	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1
+late-exclude-removes	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1
+zstd-reads-gzip	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1
+names-of-no-archive	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1
+label-in-listing	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1
+style-in-messages	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1
+start-before-directory	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1
+density-option	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1
+list-missing-without-operation	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1
+nothing-and-no-patterns	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1
+directory-missing-for-names	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1
+compare-long	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1
+dereference-same-file	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1

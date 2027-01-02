@@ -54,6 +54,16 @@ enum ReadOnly {
     Fail,
 }
 
+/// A name as messages show it. As in the original, no locale changes that.
+pub(crate) fn quoted(style: bu_quote::Style, name: &[u8]) -> Vec<u8> {
+    let mut out = style.quote_in(name, bu_bytes::Charset::Bytes);
+    if style == bu_quote::Style::Escape && name.contains(&b' ') {
+        let parts: Vec<_> = name.split(|&c| c == b' ').collect();
+        let parts = parts.iter().map(|part| quoted(style, part));
+        out = parts.collect::<Vec<_>>().join(&b' ');
+    }
+    out
+}
 struct Session<'a> {
     options: &'a Parsed<'a>,
     output: Option<&'a OsStr>,
@@ -121,7 +131,7 @@ impl Session<'_> {
         Ok(refused)
     }
     fn quoted(&self, name: impl AsRef<OsStr>) -> Vec<u8> {
-        self.quoting.quote_bytes(name.as_ref().as_bytes())
+        quoted(self.quoting, name.as_ref().as_bytes())
     }
     /// The answer to a question, without its newline. It is empty when no
     /// terminal is there to answer.
@@ -461,8 +471,35 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         quoting,
     };
     if data.is_empty() {
+        let found = file.as_ref().and_then(|file| match has("follow-symlinks") {
+            true => fs::metadata(file).ok(),
+            false => fs::symlink_metadata(file).ok(),
+        });
+        let regular = found.as_ref().is_some_and(fs::Metadata::is_file);
+        let mut status = 0;
+        // Nothing to change in FILE, and -o still gets its text.
+        if let (Some(out), Some(file), true) = (output, &file, regular) {
+            let text = fs::read(file).map_err(|e| os_reason("open file", file.as_ref(), &e))?;
+            let verb: &[u8] = if s.dry { b"checking" } else { b"patching" };
+            let name = s.quoted(file);
+            let from = [b" (read from ", &name[..], b")"].concat();
+            s.progress(&[verb, b" file ", &s.quoted(out), &from])?;
+            if out == "-" {
+                bu_diag::stdout(|out| out.write_all(&text))
+                    .map_err(|e| bu_diag::write_reason(&e).map_or(e, write_failed))?;
+            } else if !s.dry && !same_file(file, out.as_ref()) {
+                write_output(out.as_ref(), &text, true).map_err(created(out))?;
+            }
+        } else if let (Some(out), Some(file), Some(_)) = (output, &file, found) {
+            s.unlike(file, Kind::File)?;
+            status = 1;
+            // An older output stays, as after a patch that is refused.
+            if out != "-" && !s.dry && !Path::new(out).is_file() {
+                write_output(out.as_ref(), b"", true).map_err(created(out))?;
+            }
+        }
         s.detail(&[NO_PATCH])?;
-        return Ok(0);
+        return Ok(status);
     }
     let dry = s.dry;
     // POSIX patch deletes no file, and with -o the input stays.
@@ -582,6 +619,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             fuzz,
         };
         let index = first.strip_prefix(b"Index: ");
+        let offsets = hunks(delta);
         let mut names = git.names;
         // Undoing a copy changes the file that was copied, or makes it from the copy.
         let undone = git.moves == Some(Move::Copy)
@@ -595,6 +633,12 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             names.clone().map(|name| Some((name, b"".as_slice())))
         } else if context || unified {
             [Some(header(first)?), Some(header(second)?)]
+        } else if first.starts_with(b"--- ") && second.starts_with(b"@@ -") {
+            [Some(header(first)?), None]
+        } else if first.starts_with(b"+++ ") && second.starts_with(b"@@ -") {
+            [None, Some(header(first)?)]
+        } else if let (Some(names), true) = (&names, offsets.first() == Some(&0)) {
+            names.clone().map(|name| Some((name, b"".as_slice())))
         } else if let Some(path) = index {
             let name = OsStr::from_bytes(path.trim_ascii_end());
             [Some((PathBuf::from(name), b"".as_slice())), None]
@@ -638,13 +682,14 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         if bare && file_change.is_some() {
             let deleting = file_change == Some(!opt.reverse);
             absent = [!deleting, deleting];
+        } else if offsets.first() == Some(&0) && file_change == Some(opt.reverse) {
+            absent[0] = true;
         }
         let null = |head: &Option<(PathBuf, &[u8])>| {
             head.as_ref().is_some_and(|h| h.0 == Path::new("/dev/null"))
         };
         let mut dest_null = absent[1] || whole[1] && null(&heads[1]);
         let mut creating = absent[0] || whole[0] && null(&heads[0]);
-        let offsets = hunks(delta);
         // Only an ed script has a command with nothing after its letter, or a pattern.
         let ed = has("ed")
             || offsets.first().is_some_and(|&at| {
@@ -667,7 +712,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             continue;
         }
         // A heading of Git's alone says nothing.
-        if bare && git.known == first_row {
+        if bare && git.known == first_row.min(chunk.len()) {
             continue;
         }
         idle = false;
@@ -709,6 +754,15 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             _ if bare => begin + git.known,
             _ => begin + chunk.len(),
         };
+        if !ed && !bare {
+            let start = &delta[offsets.first().copied().unwrap_or(0)..];
+            if has("unified") && !start.starts_with(b"@@ ")
+                || has("context") && !start.starts_with(b"***************")
+                || has("normal") && !start.first().is_some_and(u8::is_ascii_digit)
+            {
+                return Err(invalid(GARBAGE));
+            }
+        }
         let kind = if ed {
             "an ed script"
         } else if bare || unified || delta[skip.min(delta.len())..].starts_with(b"@@") {
@@ -734,6 +788,9 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         if let Some((_, width)) = indents.get(next).filter(within) {
             let text = format!("(Patch is indented {width} space{}.)", plural(*width));
             s.progress(&[text.as_bytes()])?;
+        }
+        if returns {
+            s.progress(&[b"(Stripping trailing CRs from patch; use --binary to disable.)"])?;
         }
         let follow = has("follow-symlinks");
         // Pass over a patch that has no file, and count its hunks.
@@ -848,11 +905,21 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 // As the patch has them.
                 candidates.reverse();
             }
+            if posix && (unified || context) {
+                let rows = leading.split(|&c| c == b'\n').rev();
+                let index = rows.filter_map(|row| row.strip_prefix(b"Index: ")).next();
+                let index = index.map(|name| Path::new(OsStr::from_bytes(name.trim_ascii_end())));
+                candidates.extend(index.and_then(|name| later.relative(name, strip).ok()));
+            }
             if candidates.iter().any(|path| later.touches(path)) {
                 later.flush()?;
             }
             for path in &candidates {
                 later.vacate(path);
+            }
+            // No name belongs to such a script, so without one, or a word above it, it is no patch.
+            if ed && candidates.is_empty() && unusable.is_empty() && leading.is_empty() {
+                return Err(garbage(&s));
             }
             if candidates.is_empty() {
                 let named = heads.iter().flatten();
@@ -884,12 +951,15 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             let there = |f: &&PathBuf| {
                 (f.exists() || !follow && f.is_symlink()) && !made(later, f) && !later.frees(f)
             };
-            let best = candidates.iter().filter(there).min_by_key(|f| rank(f));
+            let mut old = candidates.iter().filter(there);
+            // POSIX takes the first name that is there, and asks when there is none.
+            let best = if posix { old.next() } else { old.min_by_key(|f| rank(f)) };
             // A patch that adds lines to nothing makes the file.
             let adds = (unified || context) && !ed && whole[0] && !candidates.is_empty();
             // Git's header can say what to do with a file and not tell its name.
             let named = !candidates.is_empty();
-            found = best.is_some() || named && (creating || dest_null || adds || clears);
+            let makes = creating || dest_null || adds || clears;
+            found = best.is_some() || named && !posix && makes;
             creating |= adds && best.is_none();
             // A new file goes where the fewest directories have to be made for it.
             let unmade = |f: &Path| {
@@ -1077,7 +1147,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 format!(",\nwhich {state}!  ").as_bytes(),
             ]
             .concat();
-            let choice = if has("force") {
+            let choice = if has("force") && !has("forward") {
                 s.progress(&[&lead, b"Applying it anyway."])?;
                 Direction::Keep
             } else {
@@ -1097,18 +1167,6 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         if !skipped {
             s.version(leading, &source)?;
         }
-        if !ed && !bare {
-            let start = &delta[offsets.first().copied().unwrap_or(0)..];
-            if has("unified") && !start.starts_with(b"@@ ")
-                || has("context") && !start.starts_with(b"***************")
-                || has("normal") && !start.first().is_some_and(u8::is_ascii_digit)
-            {
-                return Err(invalid(GARBAGE));
-            }
-        }
-        if returns {
-            s.progress(&[b"(Stripping trailing CRs from patch; use --binary to disable.)"])?;
-        }
         if (!ed || bare) && !skipped {
             let verb: &[u8] = if dry { b"checking" } else { b"patching" };
             let what: &[u8] = match kind {
@@ -1116,7 +1174,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 Kind::Link => b" symbolic link ",
             };
             if let Some(o) = output {
-                let how = moved.unwrap_or_else(|| [b" (read from ", &shown[..], b")"].concat());
+                let how = moved.unwrap_or_else(|| [b" (read from ", name, b")"].concat());
                 s.progress(&[verb, what, &s.quoted(o), &how])?;
             } else {
                 s.progress(&[verb, what, &shown, &moved.unwrap_or_default()])?;
@@ -1251,7 +1309,9 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                     continue;
                 }
                 let placement = placements.next().ok_or_else(|| invalid(GARBAGE))?;
-                let mut info = format!("Hunk #{n} succeeded at {}", line(placement.start));
+                // Where the hunk says that it goes, also if the file ends before that.
+                let start = range.start.saturating_add_signed(placement.offset);
+                let mut info = format!("Hunk #{n} succeeded at {}", line(start));
                 if placement.fuzz > 0 {
                     info.push_str(&format!(" with fuzz {}", placement.fuzz))
                 }
@@ -1389,7 +1449,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         let vanishes = bytes.is_empty() && goes && !failed;
         if output.is_some() {
             // A file that is not there gives no text, unless the patch makes it.
-            if !dry && !refused && (exists || creating || !bytes.is_empty()) {
+            if !refused && (exists || creating || !bytes.is_empty()) {
                 combined.get_or_insert_default().extend(bytes);
             }
             continue;
@@ -1537,6 +1597,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 like,
                 // The time of a link stays that of its making.
                 time: time.filter(|_| !link),
+                read: None,
                 mode,
                 link,
             };
@@ -1569,15 +1630,16 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         s.detail(&[b"Hmm...  Ignoring the trailing garbage."])?;
     }
     s.detail(&[b"done"])?;
+    // What goes to standard output changes no file.
+    if let (Some("-"), Some(text)) = (output.and_then(OsStr::to_str), &combined) {
+        bu_diag::stdout(|out| out.write_all(text))
+            .map_err(|e| bu_diag::write_reason(&e).map_or(e, write_failed))?;
+    }
     if !dry {
         for line in &later.removed {
             s.detail(&[line])?;
         }
-        match output {
-            Some(path) if path == "-" => {
-                bu_diag::stdout(|out| out.write_all(&combined.unwrap_or_default()))
-                    .map_err(|e| bu_diag::write_reason(&e).map_or(e, write_failed))?
-            }
+        match output.filter(|o| *o != "-") {
             Some(name) => {
                 let path = Path::new(name);
                 let regular = fs::metadata(path).is_ok_and(|m| m.is_file());

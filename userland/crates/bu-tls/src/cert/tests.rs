@@ -345,6 +345,39 @@ const EXPONENT: &str = concat!(
     "a33ef9b525107c60ac8564c19cfe6e0e3775f242a1cafd3b9617d225dacf74ce",
     "4f972976d61b057f82ff9870aea056aeee076c3df1cfc718d539c3a906b433c1",
 );
+/// What follows from them: the primes, the exponents for each, and the inverse of the second prime.
+const REST: [&str; 5] = [
+    concat!(
+        "dd297183f0f04d725c6fad3de51a17ca0402019e519c0bd9967a35ca11ed9d47",
+        "b1fdfa7b019ffd9d168eec75fff9215f1907aeb5aa364c38c301653856ea64f2",
+        "bc3d251d00cd9d0dd9fbee2009abfd60ac986a5e36a4277afd53ec8c84b2787c",
+        "50cb7e9f909a7e1922933844b2b9a7747e8bc4eaef44996c3e9e99bfc6d4ab49",
+    ),
+    concat!(
+        "b8a136761f9c4dfe84445e24e1efe3cbbf067cf61421a532a12489b81ce9dc2b",
+        "9b937382aacea0ad3f1b47f72ed039b5319c169ad76a0f223de47ad47aadcc3f",
+        "5e6f30c38df251d3799bb69662afc2a5bb6a757953384cd6267bcf8c8c92e530",
+        "156a01bf263cf7c117bd10fe85da91c47952a80675f76cc1de9545274b3ba457",
+    ),
+    concat!(
+        "07c3d5bd792f26b8f62fe19843bbf7cbdafa2b0e60f526a15c1c2c594ce9d7d4",
+        "d596023e615f39ab53486f5af142d0fe22c5d7477f936a77afb913d1b7938139",
+        "d88c190a7ca5bb76ea096361f294fc4f719fe4542c7cf4f9e77d13d8172ca0f8",
+        "5469e0a73f8f7d0feadbda64e71587a09a74d3d41fd47bc2862c515f9f5e8629",
+    ),
+    concat!(
+        "08b0e60c676e87295cf68eebf38ac45159fba7343a3c5f3763e881671e4d4fe4",
+        "e99ce64a175a44ac031578acc5125e350e51c7aaa04b48cd16d6c3856f04f161",
+        "66439bab08ea88398936f0406202de09c929b8bfee4fef260187c07c603da5f6",
+        "3e7bcffb3c84903111b9ffabcb873f675d42abd02a0b6c9e2fa91d293d5c605f",
+    ),
+    concat!(
+        "dcf8aabd740dd33c0c784fac06f6608b6f3d5cff57090177556a8fccc2a72204",
+        "29eff4ee828ebe35904a090b0c7f71da1060634d526cfe370af3e4d15ef68a7b",
+        "eed931a423f157c175892cb1bbb434a0c386327e1ad8ac79a0d55adedd707d1c",
+        "7f0c601541e9421ec5a02ae3149ea1e99129305eb19ae8ece2a3293f3f1a688e",
+    ),
+];
 /// Its certificate and key, for the fixture.
 pub(crate) fn rsa_identity() -> crate::Identity {
     let modulus = [vec![0], bytes(MODULUS)].concat();
@@ -352,10 +385,10 @@ pub(crate) fn rsa_identity() -> crate::Identity {
     let public = tlv(48, &[&modulus, b"\x02\x03\x01\x00\x01"]);
     let cert = certificate(&public, false, &[0]);
     let private = tlv(2, &[&bytes(EXPONENT)]);
-    let key = tlv(
-        48,
-        &[&[2, 1, 0], &modulus, b"\x02\x03\x01\x00\x01", &private],
-    );
+    let rest = REST.map(|own| bu_cipher::der::integer(&bytes(own)));
+    let mut parts = vec![&[2, 1, 0], &modulus[..], b"\x02\x03\x01\x00\x01", &private];
+    parts.extend(rest.iter().map(Vec::as_slice));
+    let key = tlv(48, &parts);
     crate::Identity::read(&cert, &key).unwrap()
 }
 
