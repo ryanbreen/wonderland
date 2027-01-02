@@ -1,0 +1,2 @@
+ERROR: cannot overwrite non-directory with a directory
+rsync error: errors selecting input/output files, dirs (code 3) at main.c(783) [Receiver=3.5.0]

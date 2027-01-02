@@ -141,3 +141,4 @@ zeros-between-odc	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935
 pass-dot-at-end	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cpio	cpio 2.15+dfsg-2
 list-with-nul	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 cpio	cpio 2.15+dfsg-2
 owner-without-right	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 cpio	cpio 2.15+dfsg-2
+into-new-folder	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 cpio manual: cpio -idm --quiet -D new/deep; ours makes the folder and ends with 0	cpio 2.15+dfsg-2

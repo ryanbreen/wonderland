@@ -45,7 +45,7 @@ the one that these cases were run from.
 | [GNU Coreutils](https://ftp.gnu.org/gnu/coreutils/) | 9.7 | same | coreutils 9.7-3 | 2,241 | `[ arch b2sum base32 base64 basename basenc bracket cat chcon chgrp chmod chown chroot cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
 | [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.11 | same | grep 3.11-4+b1 | 232 | `egrep fgrep grep` |
 | [GNU sed](https://ftp.gnu.org/gnu/sed/) | 4.9 | same | sed 4.9-2+deb13u1 | 161 | `sed` |
-| [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 405 | `awk gawk` |
+| [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 407 | `awk gawk` |
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.4.2 | 5.2.1 | unknown (Homebrew) | 1 | `gawk` |
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.10.0 | same | findutils 4.10.0-3, locate 4.10.0-3 | 229 | `find locate updatedb xargs` |
 | [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.10 | same | diffutils 1:3.10-4 | 254 | `cmp diff diff3 sdiff` |
@@ -65,9 +65,9 @@ the one that these cases were run from.
 | [bzip2](https://sourceware.org/bzip2/) | 1.0.8 | same | bzip2 1.0.8-6 | 185 | `bunzip2 bzcat bzcmp bzdiff bzegrep bzfgrep bzgrep bzip2 bzip2recover bzless bzmore` |
 | [XZ Utils](https://github.com/tukaani-project/xz/releases) | 5.8.1 | same | xz-utils 5.8.1-1+deb13u2, xzdec 5.8.1-1+deb13u2 | 491 | `lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore` |
 | [Zstandard](https://github.com/meta/zstd/releases) | 1.5.7 | same | zstd 1.5.7+dfsg-1+deb13u1 | 210 | `unzstd zstd zstdcat zstdgrep zstdless zstdmt` |
-| [Zip](https://infozip.sourceforge.net/Zip.html) | 3.0 | same | zip 3.0-15+deb13u1 | 114 | `zip zipnote zipsplit` |
+| [Zip](https://infozip.sourceforge.net/Zip.html) | 3.0 | same | zip 3.0-15+deb13u1 | 116 | `zip zipnote zipsplit` |
 | [UnZip](https://infozip.sourceforge.net/UnZip.html) | 6.0 | same | unzip 6.0-29+deb13u1 | 212 | `funzip unzip zip zipinfo` |
-| [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | same | cpio 2.15+dfsg-2 | 143 | `cpio` |
+| [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | same | cpio 2.15+dfsg-2 | 144 | `cpio` |
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 99 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
 | [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 339 | `bash rbash` |
@@ -161,11 +161,11 @@ the one that these cases were run from.
 | [fd](https://github.com/sharkdp/fd/releases) | 10.2.0 | same | fd-find 10.2.0-1+b5 | 83 | `fd fdfind` |
 | [dialog](https://invisible-island.net/dialog/dialog.html) | 1.3-20250116 | same | dialog 1.3-20250116-1 | 144 | `dialog` |
 | [newt](https://pagure.io/newt) | 0.52.25 | same | whiptail 0.52.25-1 | 51 | `whiptail` |
-| [jq](https://github.com/jqlang/jq/releases) | 1.7.1 | same | jq 1.7.1-6+deb13u4 | 100 | `jq` |
+| [jq](https://github.com/jqlang/jq/releases) | 1.7.1 | same | jq 1.7.1-6+deb13u4 | 101 | `jq` |
 | [GNU screen](https://ftp.gnu.org/gnu/screen/) | 4.9.1 | same | screen 4.9.1-3 | 56 | `screen` |
 | [strace](https://github.com/strace/strace/releases) | 6.13 | same | strace 6.13+ds-1 | 106 | `strace` |
 | [tcpdump](https://www.tcpdump.org/release/) | 4.99.5 | same | tcpdump 4.99.5-2 | 80 | `tcpdump` |
-| [rsync](https://rsync.samba.org/ftp/rsync/) | 3.5.0 | same | rsync 3.5.0+ds1-0+deb13u2 | 177 | `rsync rsync-ssl` |
+| [rsync](https://rsync.samba.org/ftp/rsync/) | 3.5.0 | same | rsync 3.5.0+ds1-0+deb13u2 | 179 | `rsync rsync-ssl` |
 | [tmux](https://github.com/tmux/tmux/releases) | 3.5a | same | tmux 3.5a-3 | 108 | `tmux` |
 | [at](https://tracker.debian.org/pkg/at) | 3.2.5 | same | at 3.2.5-2.2 | 39 | `at atd atq atrm batch` |
 | [bsd-mailx](https://tracker.debian.org/pkg/bsd-mailx) | 8.1.2-0.20220412cvs | same | bsd-mailx 8.1.2-0.20220412cvs-1.1 | 39 | `mail mailx` |
@@ -195,7 +195,7 @@ cases are to be captured again from Debian stable's.
 |---|---|---|---|
 | `chsh` | shadow-utils 4.17.5 (8), util-linux 2.41.6 (1) | 4.17.5 | Debian's `chsh` has no `-l`, so that case ran util-linux's. |
 | `crond` | cron 3.0pl1 (1) | cronie 1.7.2 | Its case ran `cron`, the daemon of Debian's cron, whose `-L` ours has. Debian 13's `crond` is cronie's, which has no `-L`. |
-| `gawk` | GNU Awk 5.2.1 (385), GNU Awk 5.4.2 (1) | 5.2.1 | Debian's `gawk` has no `--csv`, so that case ran 5.4.2 from Homebrew. |
+| `gawk` | GNU Awk 5.2.1 (387), GNU Awk 5.4.2 (1) | 5.2.1 | Debian's `gawk` has no `--csv`, so that case ran 5.4.2 from Homebrew. |
 | `last` | util-linux 2.38.1 (22), wtmpdb 0.73.0 (8) | 0.73.0 |  |
 | `lsirq` | util-linux 2.42.4 (7), util-linux 2.41.5 (6) | 2.41.5 | Debian 13's `lsirq` has no `-i`, which reads a saved table, so the cases with one ran 2.42.4 from Debian unstable. |
 
@@ -409,7 +409,7 @@ written by hand.
 | `vi` | none | 474 | `recover-edit term hangup window-long scriptout-joined` |
 | `watchdog` | watchdog 5.16 | 13 | `stop` |
 | `whiptail` | newt 0.52.25 | 51 | `help version says-nothing says-missing says-number says-huge says-two says-file says-no-terminal` |
-| `zip` | none | 103 | `sealed-ask sealed-differ` |
+| `zip` | none | 105 | `sealed-ask sealed-differ` |
 
 ## Programs with no original, or no record of one
 

@@ -524,6 +524,10 @@ impl Options {
     fn enter_failure(&mut self) -> Option<io::Error> {
         let (name, dir, err) = self.unusable.take()?;
         if !self.tar {
+            // With -d, the folder to extract into is made too.
+            if self.parents && self.op == b'x' && err.kind() == io::ErrorKind::NotFound && std::fs::create_dir_all(&*dir).is_ok() {
+                return None;
+            }
             return Some(io::Error::other(format!(
                 "cannot change to directory `{}': {}",
                 String::from_utf8_lossy(&name),

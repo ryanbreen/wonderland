@@ -98,3 +98,4 @@ filter-is-a-directory	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed
 colors-raw-ascii-and-nan	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
 debug-sorted-and-colored	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
 debug-sorted	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
+least-of-several-nan	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4

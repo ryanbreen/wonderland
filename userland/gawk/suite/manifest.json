@@ -816,6 +816,8 @@
     {"id": "directory-traditional", "argv": ["-c", "{print}", "f", "d"], "source": "gnu", "fixture": "mixed"},
     {"id": "assign-to-call", "argv": ["BEGIN { f(1) = 2 } function f(x) { return x }"], "source": "gnu"},
     {"id": "increment-of-call", "argv": ["BEGIN { length(x)++ }"], "source": "gnu"},
-    {"id": "power-of-whole-number", "argv": ["BEGIN { printf \"%.17g %.17g %.17g\\n\", 1002^6, 1.1^10, 7^-3; x = 3; x ^= 35; printf \"%.17g\\n\", x; print 2^0.5, (-8)^3, 0^0, 2^-1 }"], "source": "gnu"}
+    {"id": "power-of-whole-number", "argv": ["BEGIN { printf \"%.17g %.17g %.17g\\n\", 1002^6, 1.1^10, 7^-3; x = 3; x ^= 35; printf \"%.17g\\n\", x; print 2^0.5, (-8)^3, 0^0, 2^-1 }"], "source": "gnu"},
+    {"id": "record-from-string", "argv": ["{sub(/%/, \"\"); print typeof($0), ($0 > 5), ($1 > 5)}\nNR == 2 {$0 = \"9\"; print ($0 < 10), ($1 < 10); $0 = toupper($0); print typeof($0); $0 = $1; print typeof($0)}\nNR == 3 {$0 = 3.14159265; printf \"%.8f %s\\n\", $0, typeof($0); $0 = unset; print typeof($0), ($0 == 0)}\nNR == 4 {sub(/x/, \"\"); print typeof($0); gsub(/0/, \"&\"); print typeof($0), $0 ? \"true\" : \"false\"}"], "source": "gnu"},
+    {"id": "groups-that-are-numbers", "argv": ["{if (match($0, /v([0-9]+)\\.([0-9]+)(.*)/, m)) print m[1], m[2], (m[1] < m[2]), (m[2] > 9), typeof(m[2]), typeof(m[3]), typeof(m[0])}"], "source": "gnu"}
   ]
 }

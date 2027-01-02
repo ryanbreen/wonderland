@@ -829,6 +829,8 @@ impl Machine {
                     let key = self.key(trees[0], env, &item)?;
                     let better = match &best {
                         None => true,
+                        // nan comes before itself too.
+                        Some((held, _)) if is_nan(&key) && is_nan(held) => special == Special::MinBy,
                         Some((least, _)) if special == Special::MinBy => key.order(least).is_lt(),
                         Some((most, _)) => key.order(most).is_ge(),
                     };

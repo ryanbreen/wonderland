@@ -4,7 +4,7 @@
 
 Copy files into an archive, out of one, or to another directory.
 
-Compared with **GNU cpio 2.15**, the version in Debian 13, in 141 of its [157 test cases](../../userland/cpio/suite).
+Compared with **GNU cpio 2.15**, the version in Debian 13, in 143 of its [158 test cases](../../userland/cpio/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -79,7 +79,7 @@ Copy-out reads one path per line from standard input and writes an archive to st
   Create missing parents while unpacking or copying.
 
 - **`-D DIR`**, **`--directory=DIR`**\
-  Change to DIR first. The archive's own name is still taken from the starting directory.
+  Change to DIR first. The archive's own name is still taken from the starting directory. `-i` with `-d` makes DIR if it is not there.
 
 - **`-E FILE`**, **`--pattern-file=FILE`**\
   Read more patterns from FILE, one per line.

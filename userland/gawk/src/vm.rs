@@ -1248,6 +1248,12 @@ impl Vm {
             Place::Field(0) => {
                 let mut text = self.text(&v)?.to_vec();
                 self.set_record(&mut text);
+                match v {
+                    Num(_) => self.record.is(v),
+                    Unset | Blank | Absent => self.record.is(Blank),
+                    v if v.bytes().is_some() && !v.is_input() => self.record.is_string(),
+                    _ => {}
+                }
             }
             Place::Field(i) => {
                 if self.lint {

@@ -397,7 +397,15 @@ impl Zip {
         }
         // A split archive stays split unless -s says otherwise.
         self.o.split = self.o.split.or(source.volume_size());
-        self.archive = Archive::open(source).map_err(|e| self.invalid(&e))?;
+        self.archive = if self.o.has("A") || self.o.has("J") {
+            let (archive, shift, _) = Archive::open_with(source, true).map_err(|e| self.invalid(&e))?;
+            if self.o.has("A") {
+                self.offsets(shift)?;
+            }
+            archive
+        } else {
+            Archive::open(source).map_err(|e| self.invalid(&e))?
+        };
         self.existed = true;
         self.unicode()
     }
@@ -449,7 +457,9 @@ impl Zip {
         if self.o.has("F") || self.o.has("FF") {
             return self.repair();
         }
-        if self.o.has("A") || self.o.has("J") {
+        // With files to take in, -A only corrects the offsets on the way, and -J does not take the stub away.
+        let alone = self.o.paths.len() == 1 && self.o.mode == Mode::Add;
+        if alone && (self.o.has("A") || self.o.has("J")) {
             return self.unstub();
         }
         self.report.step(&[b"Reading archive"])?;
@@ -1149,6 +1159,7 @@ impl Zip {
                 }
                 self.report.say(&[b"Archive is current\n"])?;
                 return Ok(0);
+            } else if self.o.has("A") && self.existed {
             } else if matches!(self.o.mode, Mode::Update | Mode::Freshen) {
                 return Ok(12);
             } else if !self.o.include.is_empty() && self.archive.items.is_empty() {

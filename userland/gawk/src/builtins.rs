@@ -287,7 +287,7 @@ impl Vm {
             }
             if let Some(a) = &dest {
                 let mut a = a.borrow_mut();
-                a.insert(Look::Int(i as i64), Value::text(&s[r]));
+                a.insert(Look::Int(i as i64), Value::input(&s[r]));
                 let mut key = i.to_string().into_bytes();
                 key.extend_from_slice(&self.globals[SUBSEP as usize].plain());
                 let size = key.len();
@@ -348,7 +348,10 @@ impl Vm {
             drop(original);
             match (place, edit) {
                 (Some(place), _) => self.write(place, Value::text(&out))?,
-                (None, Edit::Record) => self.set_record(&mut out),
+                (None, Edit::Record) => {
+                    self.set_record(&mut out);
+                    self.record.is_string();
+                }
                 _ => {}
             }
         } else if let Some(Place::Field(i)) = place {
