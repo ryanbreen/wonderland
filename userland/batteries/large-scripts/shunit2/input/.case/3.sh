@@ -1,1 +1,1 @@
-cd examples; for t in *.sh; do echo "== $t"; sh ./$t; echo "= $?"; done
+cd examples; for t in *.sh; do echo "== $t"; dash ./$t; echo "= $?"; done

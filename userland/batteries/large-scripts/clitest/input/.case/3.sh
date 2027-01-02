@@ -1,1 +1,2 @@
-./clitest --list examples/*.md 2>/dev/null; for f in test/[a-i]*.sh; do ./clitest "$f"; echo "= $? $f"; done
+export PATH=/work/.case/bin:$PATH
+bash ./clitest --diff-options '-u' --color always examples/hello-world.txt examples/cut.md examples/cut-doc.md; sh ./clitest --list-run --prefix tab test/prefix-tab.sh
