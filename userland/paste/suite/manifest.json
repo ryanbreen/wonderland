@@ -37,6 +37,7 @@
     {"id": "bad-list", "argv": ["-d", "a\\"], "source": "gnu"},
     {"id": "zero-ended", "argv": ["-z", "-d:", "-", "-"], "source": "gnu"},
     {"id": "line-ends-between", "argv": ["-d", "\\n:", "-", "-", "-"], "source": "gnu"},
-    {"id": "last-list", "argv": ["-d", "a\\", "-d", ",", "-s"], "source": "gnu"}
+    {"id": "last-list", "argv": ["-d", "a\\", "-d", ",", "-s"], "source": "gnu"},
+    {"id": "directory-among", "argv": ["a", "d", "b"], "source": "gnu", "fixture": "directory-among"}
   ]
 }

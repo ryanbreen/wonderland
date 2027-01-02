@@ -327,6 +327,11 @@ impl Options {
                     o.color = match v.to_ascii_lowercase().as_slice() {
                         b"yes" | b"force" => true,
                         b"no" | b"none" => false,
+                        // --color= has no word, and is no --color.
+                        b"" if opt.value.is_some() => {
+                            help = true;
+                            false
+                        }
                         b"" | b"tty" | b"if-tty" => {
                             bu_sys::isatty_fd(1)
                                 && std::env::var_os("TERM").is_some_and(|t| t != "dumb")

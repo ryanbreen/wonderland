@@ -1,0 +1,11 @@
+{prog}: -: input contains a loop:
+{prog}: d
+{prog}: b
+{prog}: c
+{prog}: -: input contains a loop:
+{prog}: a
+{prog}: b
+{prog}: c
+{prog}: -: input contains a loop:
+{prog}: a
+{prog}: e

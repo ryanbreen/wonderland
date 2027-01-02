@@ -4,7 +4,7 @@
 
 Join files on standard output.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [13 test cases](../../userland/cat/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 13 of its [14 test cases](../../userland/cat/suite).
 
 ## Examples
 
@@ -26,7 +26,7 @@ cat part1 part2 > whole
 cat [OPTION]... [FILE]...
 ```
 
-Read the files in order. A dash reads standard input at that point. With no operands read standard input alone.
+Read the files in order. A dash reads standard input at that point. With no operands read standard input alone. A file that is the output too is an error where cat would read what it has written, and is left out.
 
 ## Options
 

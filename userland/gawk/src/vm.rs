@@ -199,13 +199,33 @@ pub(super) fn argument(v: &mut Value) -> Value {
     v.clone()
 }
 
+/// A whole power is a product, from squares, and has what each step rounds off.
+fn power(x: f64, y: f64) -> f64 {
+    if y.fract() != 0. || y.abs() > i32::MAX as f64 {
+        return x.powf(y);
+    }
+    let (mut square, mut left, mut product) = (x, y.abs() as u32, 1.);
+    while left != 0 {
+        if left & 1 == 1 {
+            product *= square;
+        }
+        square *= square;
+        left >>= 1;
+    }
+    if y < 0. {
+        1. / product
+    } else {
+        product
+    }
+}
+
 #[inline]
 fn update(m: Math, x: f64, y: f64) -> Option<f64> {
     Some(match m {
         Math::Add => x + y,
         Math::Sub => x - y,
         Math::Mul => x * y,
-        Math::Pow => x.powf(y),
+        Math::Pow => power(x, y),
         _ if y == 0. => return None,
         Math::Div => x / y,
         Math::Rem => remainder(x, y),

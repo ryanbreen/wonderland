@@ -1,0 +1,4 @@
+{prog}: list:5: unrecognized option
+{prog}: Removing leading `../' from member names
+{prog}: ../f: Cannot stat: No such file or directory
+{prog}: Exiting with failure status due to previous errors

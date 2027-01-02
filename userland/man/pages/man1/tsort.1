@@ -6,7 +6,7 @@ tsort \- order items by their dependencies
 .SH DESCRIPTION
 Read pairs of words from FILE or standard input. Print each word once,
 before its successors. A repeated word in a pair declares a single item.
-Report loops on standard error and continue with the remaining edges.
+Report each loop on standard error, leave out the pair that closes it, and go on.
 .SH EXAMPLE
 Print things in an order where each comes after what it needs.
 .EX

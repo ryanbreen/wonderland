@@ -5,7 +5,8 @@ cat \- join files on standard output
 .B cat [OPTION]... [FILE]...
 .SH DESCRIPTION
 Read the files in order. A dash reads standard input at that point. With
-no operands read standard input alone.
+no operands read standard input alone. A file that is the output too is
+an error where cat would read what it has written, and is left out.
 .SH OPTIONS
 .TP
 .B \-n, \-\-number, \-b, \-\-number\-nonblank

@@ -226,6 +226,28 @@ fn linear(header: &[u8]) -> Option<(String, &'static str)> {
     Some((text, extensions))
 }
 
+/// A COM program has no header. These start with an instruction of the 8086 that such a program
+/// often begins with: a move to AX, or a short jump ahead in the file.
+pub fn command(head: &[u8]) -> Option<Match> {
+    let &[first, second, third, fourth, ref rest @ ..] = head else {
+        return None;
+    };
+    let starts = match first {
+        0xb8 => true,
+        0xeb => second < 0x80 && head.len() > 30.max(usize::from(second) + 2),
+        _ => false,
+    };
+    let word = |b: [u8; 4]| format!("{:08x}", u32::from_be_bytes(b));
+    let mut text = format!(
+        "DOS executable (COM), start instruction 0x{}",
+        word([first, second, third, fourth])
+    );
+    if let Some(more) = rest.first_chunk() {
+        text = text + " " + &word(*more);
+    }
+    starts.then(|| Match::new(text, "application/x-dosexec").extensions("com"))
+}
+
 /// An object starts with the COFF header and has no optional one. It lacks a
 /// signature, so the section table ("Section Table (Section Headers)") has to fit too.
 pub fn object(input: &Input) -> Option<Match> {

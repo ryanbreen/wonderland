@@ -1,0 +1,10 @@
+listed() {
+  declare -p | while read -r line; do
+    [[ $line =~ ^declare\ [-Aairx]+\ (RANDOM|SECONDS|PIPESTATUS|BASH_ALIASES|COMP_WORDBREAKS|BASH_ARGC|DIRSTACK|LINENO)(=.*)?$ ]] && echo "${BASH_REMATCH[1]} ${BASH_REMATCH[2]:0:3}"
+  done
+}
+listed
+: $SECONDS
+listed
+COMP_WORDBREAKS=ab
+declare -p COMP_WORDBREAKS

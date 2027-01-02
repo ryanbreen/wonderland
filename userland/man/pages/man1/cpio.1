@@ -48,6 +48,7 @@ format, and a warning counts them. The first member settles the format, unless
 .TP
 .B \-0, \-\-null
 Separate input names with NUL bytes. This preserves newlines within names.
+With \-t and without \-v, the names that cpio writes end with one too.
 .TP
 .B \-a, \-\-reset\-access\-time
 Put back the access time of each file after reading it.
@@ -176,7 +177,8 @@ Take the new names from FILE, a line for each member that is selected. An empty
 line, or the end of FILE, skips the member.
 .TP
 .B \-R USER[:GROUP], \-\-owner=USER[:GROUP]
-Set the owner on copy-out, copy-pass, or privileged copy-in. Names and
+Set the owner. Without the right to do so, extracted files keep the owner that they get, and that is no error.
+Names and
 numbers both work, and a dot can stand for the colon. A colon with no
 group means the login group of USER. Without a colon the group stays as
 it was. This option conflicts with

@@ -487,6 +487,7 @@ fn format(
         .or_else(|| pack::zip_behind(start, text.is_some()))
         .or_else(|| archive::zlib(head).filter(|_| text.is_none()))
         .or_else(|| language::marked(head, text?))
+        .or_else(|| pe::command(head).filter(|_| text.is_none()))
 }
 
 /// The same with the caller's patterns in place of the formats here. An answer

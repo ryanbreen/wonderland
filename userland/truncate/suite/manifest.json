@@ -58,6 +58,7 @@
     {"id": "earlier-operation", "argv": ["-s", "+4", "-s", "4", "file"], "source": "gnu", "fixture": "sample", "tree": ["file"]},
     {"id": "earlier-minus", "argv": ["-s", "-2", "-s", "9", "file"], "source": "gnu", "fixture": "sample", "tree": ["file"]},
     {"id": "small-unit", "argv": ["-s", "2m", "file"], "source": "gnu", "fixture": "sample", "tree": ["file"]},
-    {"id": "block-unit", "argv": ["-s", "1b", "file"], "source": "gnu", "fixture": "sample", "tree": ["file"]}
+    {"id": "block-unit", "argv": ["-s", "1b", "file"], "source": "gnu", "fixture": "sample", "tree": ["file"]},
+    {"id": "like-directory", "argv": ["-r", "d", "a"], "source": "gnu", "fixture": "like-directory"}
   ]
 }

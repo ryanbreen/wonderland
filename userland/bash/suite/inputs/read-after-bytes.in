@@ -1,0 +1,1 @@
+printf '\377a\nb\n' | { read -r x; read -r y; printf '%q|%q\n' "$x" "$y"; }

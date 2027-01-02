@@ -1,0 +1,4 @@
+{"entries": [
+  {"kind": "file", "path": "é.txt", "text": "one\n", "mtime": 946684800},
+  {"kind": "file", "path": "b.txt", "text": "two\n", "mtime": 946684800}
+]}

@@ -149,6 +149,12 @@ fn dos_name(name: &[u8]) -> Vec<u8> {
     parts.collect::<Vec<_>>().join(&b'/')
 }
 
+fn standard_input() -> Option<fs::Metadata> {
+    use std::os::fd::AsFd;
+    let input = std::io::stdin().as_fd().try_clone_to_owned().ok()?;
+    File::from(input).metadata().ok()
+}
+
 /// The Unicode name in an Info-ZIP path field, §4.6.9, and whether the CRC in
 /// it belongs to the entry's name.
 fn unicode_field(e: &Member) -> Option<(Vec<u8>, bool)> {
@@ -932,9 +938,14 @@ impl Zip {
             }
         }
         let now = || SystemTime::now().duration_since(UNIX_EPOCH);
-        let time = match meta {
+        // A file that is standard input gives its time and its mode.
+        let source = match meta {
+            None => standard_input().filter(fs::Metadata::is_file),
+            Some(_) => None,
+        };
+        let time = match meta.or(source.as_ref()) {
             Some(meta) => meta.mtime(),
-            // Standard input has the time of now.
+            // A pipe has the time of now.
             None => now().map_or(0, |d| d.as_secs() as i64),
         };
         // The data of a link are its target.
@@ -984,7 +995,7 @@ impl Zip {
             Some(_) if dir => Input::Bytes(Vec::new()),
             Some(_) => Input::File(p.to_owned()),
         };
-        let mode = meta.map_or(FILE | 0o600, MetadataExt::mode);
+        let mode = meta.or(source.as_ref()).map_or(FILE | 0o600, MetadataExt::mode);
         let (method, level) = self.o.compression(&name);
         // Appendix D: bit 11 says that the name is UTF-8.
         // In an archive that was there, -UN=n makes names without it.

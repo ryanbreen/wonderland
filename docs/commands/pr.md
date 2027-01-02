@@ -4,7 +4,7 @@
 
 Arrange text in pages or columns.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [55 test cases](../../userland/pr/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 55 of its [57 test cases](../../userland/pr/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -73,7 +73,7 @@ Lines are printed as they are read, so neither a long line nor a long page has t
   Show control characters as `^X`, and other bytes that are not printable ASCII in octal, such as \\303. With `-v` control characters are in octal too.
 
 - **`-w N`**\
-  Use width N for headings and multiple columns. The default is 72. Use `-W` N to limit a single column too. A `-w` after it takes that limit away, but not the width.
+  Use width N for headings and columns. The default is 72. One column, as with `-1`, is cut only where `-w` or `-W` is given. Use `-W` N to limit a single column too. A `-w` after it takes that limit away, but not the width.
 
 - **`-r`**\
   Suppress messages for inputs that cannot be opened.

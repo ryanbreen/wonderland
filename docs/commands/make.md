@@ -4,7 +4,7 @@
 
 Bring files up to date by the rules of a makefile.
 
-Compared with **GNU Make 4.4.1**, the version in Debian 13, in 300 of its [301 test cases](../../userland/make/suite).
+Compared with **GNU Make 4.4.1**, the version in Debian 13, in 300 of its [302 test cases](../../userland/make/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -133,7 +133,7 @@ A makefile is a program: it can run any command, even with `-n`. Look at one tha
 ### Several jobs
 
 - **`-j [n]`**, **`--jobs[=n]`**\
-  Run up to n recipes at once, or as many as there are without a number. Each make below shares them.
+  Run up to n recipes at once, or as many as there are without a number. Each make below shares them. The number can also be the next word.
 
 - **`-l [n]`**, **`--load-average[=n]`**, **`--max-load[=n]`**\
   Start no further recipe beside another one while the load of the system is n or more. Without a number there is no such limit.

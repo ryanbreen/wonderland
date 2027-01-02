@@ -1,0 +1,9 @@
+(trap 'echo left' EXIT; { exit 3; } > a)
+echo "$? [$(cat a)]"
+(trap 'echo left' EXIT; eval 'exit 4' > b)
+echo "$? [$(cat b)]"
+(trap 'echo left' EXIT; set -e; { false; } > c)
+echo "$? [$(cat c)]"
+trap 'echo end' EXIT
+for i in 1; do echo in; done | cat
+if true; then echo in; fi | cat

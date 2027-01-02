@@ -1,7 +1,12 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt, process::ExitCode};
+use std::{
+    ffi::OsStr,
+    io::{self, Seek},
+    os::unix::ffi::OsStrExt,
+    process::ExitCode,
+};
 const HELP: &str = "Usage: truncate [OPTION]... FILE...
 Resize files, filling any new space with zero bytes.
   -s --size=SIZE  Use bytes or a scaled count. + and - adjust, < and > bound,
@@ -146,19 +151,26 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     if files.is_empty() {
         return diag.usage("missing file operand", 1);
     }
-    let base = match reference.map(fs::metadata).transpose() {
-        Ok(m) => m.map(|v| v.len()),
-        Err(e) => {
-            return diag.error(
-                format!(
-                    "cannot stat {}: {}",
-                    bu_quote::diagnostic(reference.unwrap()),
-                    bu_diag::file_error(&e)
-                ),
-                1,
-            )
+    let mut base = None;
+    if let Some(name) = reference {
+        // Only a regular file has its length there. A folder has none at all.
+        let length = match fs::metadata(name) {
+            Ok(m) if m.is_file() => Ok(m.len()),
+            Ok(m) if m.is_dir() => Err(("get the size of", io::ErrorKind::InvalidInput.into())),
+            Ok(_) => fs::File::open(name)
+                .and_then(|mut file| file.seek(io::SeekFrom::End(0)))
+                .map_err(|e| ("get the size of", e)),
+            Err(e) => Err(("stat", e)),
+        };
+        match length {
+            Ok(length) => base = Some(length),
+            Err((what, e)) => {
+                let e = bu_diag::file_error(&e);
+                let name = bu_quote::diagnostic(name);
+                return diag.error(format!("cannot {what} {name}: {e}"), 1);
+            }
         }
-    };
+    }
     let mut status = ExitCode::SUCCESS;
     for path in files {
         let f = match OpenOptions::new()

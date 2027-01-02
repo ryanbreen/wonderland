@@ -1441,6 +1441,8 @@
     {"id": "names-as-written", "argv": ["-idv"], "source": "gnu", "fixture": "names-as-written", "tree": ["one", "two", "d/f"]},
     {"id": "zeros-between", "argv": ["-iv"], "source": "gnu", "tree": ["one", "two"]},
     {"id": "zeros-between-odc", "argv": ["-it"], "source": "gnu"},
-    {"id": "pass-dot-at-end", "argv": ["-pdm", "--quiet", "out/."], "source": "gnu", "fixture": "files", "env": {"LC_ALL": "C"}, "tree": [{"path": "out/s/a", "mtime": true}]}
+    {"id": "pass-dot-at-end", "argv": ["-pdm", "--quiet", "out/."], "source": "gnu", "fixture": "files", "env": {"LC_ALL": "C"}, "tree": [{"path": "out/s/a", "mtime": true}]},
+    {"id": "list-with-nul", "argv": ["-t", "-0", "--quiet"], "source": "gnu"},
+    {"id": "owner-without-right", "argv": ["-i", "--quiet", "-R", "0:0"], "source": "gnu"}
   ]
 }

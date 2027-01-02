@@ -406,6 +406,15 @@ impl<'a> Source<'a> {
                 self.roots[usize::from(root)].tree.also(&on_the_way, true);
             }
         }
+        // A slash after a link names the folder that it leads to.
+        if contents && matches!(self.look(root, &name, true), Some(Ok(look)) if look.is_link()) {
+            let tree = &mut self.roots[usize::from(root)].tree;
+            let full = tree.full(&name);
+            let there = if tree.confined { crate::trust::look_inside(&full) } else { crate::trust::look(&full).map(Ok) };
+            if matches!(there, Ok(Ok(there)) if there.is_folder()) {
+                tree.also(&name, true);
+            }
+        }
         // The folders on the way are listed only if the end of it is.
         let with_way = !self.o.no_implied || self.a.protocol >= 30;
         let look = self.look(root, &name, true);

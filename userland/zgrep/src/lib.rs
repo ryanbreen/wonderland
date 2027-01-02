@@ -120,6 +120,10 @@ impl Search {
             let mut file = false;
             let mut value_at = None;
             if let Some(word) = bytes.strip_prefix(b"--") {
+                // --color and --colour are one option, so a part of both names it.
+                let end = word.iter().position(|&b| b == b'=').unwrap_or(word.len());
+                let color = matches!(&word[..end], b"col" | b"colo");
+                let word = if color { b"color" } else { word };
                 let (key, kind) = bu_opt::long_option(grep::OPTIONS, word)?;
                 match key {
                     "help" => {
@@ -285,11 +289,15 @@ impl Search {
         if multiple {
             cmd.arg("-H");
         }
-        // The scripts of gzip and XZ Utils write the names in a list themselves.
-        if file != "-" || self.lists && matches!(self.kind, Kind::Gzip | Kind::Xz) {
+        // The scripts of gzip and XZ Utils write the names in a list themselves, without color.
+        let lists = self.lists && matches!(self.kind, Kind::Gzip | Kind::Xz);
+        if file != "-" || lists {
             cmd.arg("--label").arg(file);
         }
         cmd.args(&self.options);
+        if lists {
+            cmd.arg("--color=never");
+        }
         if self.kind == Kind::Zstd {
             // Without an operand, -r would search the working directory.
             cmd.arg("-");

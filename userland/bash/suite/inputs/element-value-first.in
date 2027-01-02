@@ -1,0 +1,7 @@
+declare -A m n
+k=key
+set -x
+m[$k]=$(echo v >&2; echo v)
+n['a b']=1
+set +x
+declare -p m n

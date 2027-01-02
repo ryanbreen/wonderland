@@ -124,12 +124,13 @@ impl Settings {
                 assign(&mut vars, record);
             }
         }
-        for name in &self.unset {
-            if name.as_bytes().contains(&b'=') || name.is_empty() {
-                return Err(format!("cannot unset {}: Invalid argument", locale(name)));
-            }
+        // Nothing is left to unset in an empty environment.
+        for name in self.unset.iter().filter(|_| !self.clear) {
             if self.debug {
                 trace("unset:    ", name);
+            }
+            if name.as_bytes().contains(&b'=') || name.is_empty() {
+                return Err(format!("cannot unset {}: Invalid argument", locale(name)));
             }
             vars.retain(|(key, _)| key != name);
         }
@@ -178,6 +179,9 @@ impl Settings {
         if self.null {
             return DIAG.usage("cannot specify --null (-0) with command", INTERNAL_ERROR);
         }
+        if let Err(e) = self.signals.apply(self.debug) {
+            return DIAG.error(e, INTERNAL_ERROR);
+        }
         if let Some(dir) = &self.directory {
             let name = bu_quote::diagnostic(dir);
             if self.debug {
@@ -195,13 +199,13 @@ impl Settings {
         }
         let arg0 = self.argv0.as_ref().unwrap_or(program);
         if self.debug {
+            if let Some(name) = &self.argv0 {
+                bu_sys::eprintln!("argv0:     {}", bu_quote::diagnostic(name));
+            }
             trace("executing: ", program);
             for (i, arg) in std::iter::once(arg0).chain(rest).enumerate() {
                 bu_sys::eprintln!("   arg[{i}]= {}", locale(arg));
             }
-        }
-        if let Err(e) = self.signals.apply() {
-            return DIAG.error(e, INTERNAL_ERROR);
         }
         let error = bu_sys::preserve_sigpipe(&mut Command::new(program))
             .arg0(arg0)

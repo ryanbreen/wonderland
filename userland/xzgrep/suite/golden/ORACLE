@@ -43,3 +43,5 @@ damaged	sha256:d1b19f8cacbe37a3c0395dc212b8a13ee85c17e3e9e5f9664133d79937f68aee 
 null-data	sha256:d1b19f8cacbe37a3c0395dc212b8a13ee85c17e3e9e5f9664133d79937f68aee xzgrep	xz-utils 5.8.1-1+deb13u2
 select-files	sha256:d1b19f8cacbe37a3c0395dc212b8a13ee85c17e3e9e5f9664133d79937f68aee xzgrep	xz-utils 5.8.1-1+deb13u2
 misnamed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xzgrep	xz-utils 5.8.1-1+deb13u2
+listed-input	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 xzgrep	xz-utils 5.8.1-1+deb13u2
+list-without-color	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 xzgrep	xz-utils 5.8.1-1+deb13u2

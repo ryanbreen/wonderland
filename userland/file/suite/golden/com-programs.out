@@ -1,0 +1,4 @@
+a: DOS executable (COM), start instruction 0xb8004ccd 21000000
+b: DOS executable (COM), start instruction 0xeb109000 01020304
+c: data
+d: data

@@ -195,6 +195,8 @@ struct Attr {
     as_made: bool,
     /// The owner and the group to set.
     owner: Option<(u32, u32)>,
+    /// Whether it is no error that they cannot be set, as for cpio -R without the right to it.
+    lenient: bool,
     /// Those in the archive, for which the set-ID bits are.
     recorded: (u32, u32),
     time: Option<(i64, i64)>,
@@ -255,7 +257,9 @@ impl Attr {
         let mut mode = self.mode;
         if let Some((uid, gid)) = self.owner {
             let result = fchown(file, Some(uid), Some(gid));
-            trouble.check(|| owner_action(uid, gid), result);
+            if !self.lenient {
+                trouble.check(|| owner_action(uid, gid), result);
+            }
         }
         if mode & 0o6000 != 0 {
             // Each of these bits is for the owner or the group in the archive. The file can have
@@ -299,7 +303,9 @@ impl Attr {
         };
         if let Some((uid, gid)) = self.owner {
             let result = entry(dir, leaf).set_owner_nofollow(uid, gid);
-            trouble.check(|| owner_action(uid, gid), result);
+            if !self.lenient {
+                trouble.check(|| owner_action(uid, gid), result);
+            }
         }
         if let Some(t) = self.time {
             let accessed = if member.tar { LEAVE } else { t };
@@ -698,9 +704,6 @@ enum Found {
 impl Root {
     pub fn new(dir: &Path, opts: &Options) -> Result<Self> {
         let privileged = bu_sys::user_ids().1 == 0;
-        if !opts.tar && (opts.uid.is_some() || opts.gid.is_some()) && !privileged {
-            return Err(bad("-R requires privilege to write files"));
-        }
         let root = Rc::new(File::open(dir)?.into());
         let mask = bu_sys::replace_umask(0);
         bu_sys::replace_umask(mask);
@@ -1159,7 +1162,8 @@ impl Root {
             self.apart(e, &parent, &leaf)?;
         }
         let mode = self.mode(o, e);
-        let restore_owner = (self.privileged || o.extraction.same_owner) && !o.no_owner;
+        let lenient = !o.tar && !self.privileged && (o.uid.is_some() || o.gid.is_some());
+        let restore_owner = (self.privileged || o.extraction.same_owner || lenient) && !o.no_owner;
         let used = restore_owner || mode & 0o6000 != 0;
         let owner = if o.tar && used && !o.numeric {
             let [user, group] = e.owners();
@@ -1181,6 +1185,7 @@ impl Root {
             mode,
             as_made: false,
             owner: restore_owner.then_some(owner),
+            lenient,
             recorded: owner,
             time: (o.tar && !o.extraction.touch || o.times).then_some(e.mtime),
             acls: o.labels.acls.then(|| e.labels.clone()),

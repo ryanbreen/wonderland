@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 332 of its [334 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 332 of its [341 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -600,8 +600,9 @@ Different from bash:
 - At level 51 and below, the original expands a subscript in an arithmetic expression twice, so that a command in the text of a variable runs. Here it does not.
 - An associative array lists its subscripts in the order in which they came.
 - In the expression after =\~, an equivalence class such as \[\[=a=]] has more than its one character only where the locale is installed as a compiled file, as on Linux. After an empty last round of a repeated group, `BASH_REMATCH` has the text of the round before: \[\[ one,two,two =\~ ((\[^,]\*)\*,){2} ]] gives two for the second group, and the original gives an empty text.
-- `declare -f` and `--pretty-print` show a command substitution as it was written. What they write does the same as the commands when it runs. The original writes 1\<>FILE as \<>FILE, and text that is not valid after the here-document of a command with &. Of the commands behind a here-document, `--pretty-print` there makes one command of two, without the semicolon.
+- What `declare -f` and `--pretty-print` write does the same as the commands when it runs. The original writes 1\<>FILE as \<>FILE, and text that is not valid after the here-document of a command with &. Of the commands behind a here-document, `--pretty-print` there makes one command of two, without the semicolon.
 - A trap for EXIT also runs when the shell cannot read its commands, as in bash \< DIRECTORY.
+- A variable that the shell computes, such as `RANDOM`, has no value in `declare -p` without names until something has read it, as in the original.
 - `set +B` counts from the next line.
 - Function calls that nest too deeply end with a message, after about 16,000 levels on Linux. The original has no limit of its own, and crashes when its stack is full.
 - A trap for CHLD does not run for the children of its own action. A child of the shell that ends while the action runs has its turn after it.

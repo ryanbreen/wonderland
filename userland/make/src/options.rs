@@ -259,15 +259,7 @@ impl Make {
                         }
                     },
                     Perhaps if !rest.is_empty() => Some(std::mem::take(&mut rest).to_vec()),
-                    // The next word counts only if it is a number.
-                    Perhaps => {
-                        let number = |word: &&Vec<u8>| word.first().is_some_and(|&byte| byte.is_ascii_digit() || (letter == b'l' && byte == b'.'));
-                        if matches!(letter, b'j' | b'l') && args.clone().next().filter(number).is_some() {
-                            args.next().cloned()
-                        } else {
-                            None
-                        }
-                    }
+                    Perhaps => number_after(letter, &mut args),
                 };
                 bad |= self.option(letter, value, source)?;
             }
@@ -287,7 +279,7 @@ impl Make {
         }
     }
 
-    fn long_option<'a>(&mut self, long: &[u8], args: &mut impl Iterator<Item = &'a Vec<u8>>, source: Source) -> Res<bool> {
+    fn long_option(&mut self, long: &[u8], args: &mut std::slice::Iter<Vec<u8>>, source: Source) -> Res<bool> {
         let equal = bu_bytes::find_byte(long, b'=');
         let name = &long[..equal.unwrap_or(long.len())];
         let value = equal.map(|at| long[at + 1..].to_vec());
@@ -324,6 +316,7 @@ impl Make {
                     return Ok(true);
                 }
             },
+            Perhaps if value.is_none() => number_after(row.1, args),
             _ => value,
         };
         self.option(row.1, value, source)
@@ -620,6 +613,12 @@ pub fn shuffle_text(shuffle: Shuffle) -> Vec<u8> {
 }
 
 /// Quote what would end a word of `MAKEFLAGS`.
+/// The word after -j or -l, which counts for the option only if it is a number.
+fn number_after(letter: u8, args: &mut std::slice::Iter<Vec<u8>>) -> Option<Vec<u8>> {
+    let number = |word: &&Vec<u8>| word.first().is_some_and(|&byte| byte.is_ascii_digit() || (letter == b'l' && byte == b'.'));
+    if matches!(letter, b'j' | b'l') && args.clone().next().filter(number).is_some() { args.next().cloned() } else { None }
+}
+
 fn quote(text: &[u8], out: &mut Vec<u8>) {
     for &byte in text {
         if is_space(byte) || byte == b'\\' {

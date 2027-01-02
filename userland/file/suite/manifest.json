@@ -210,6 +210,9 @@
     {"id": "own-old-mime", "argv": ["-i", "-f", "LIST"], "source": "manual", "fixture": "own-old-formats"},
     {"id": "own-old-extension", "argv": ["--extension", "-f", "LIST"], "source": "manual", "fixture": "own-old-formats"},
     {"id": "own-old-apple", "argv": ["--apple", "-f", "LIST"], "source": "manual", "fixture": "own-old-formats"},
-    {"id": "exclude-simh", "argv": ["-e", "simh", "simh-512"], "source": "gnu", "fixture": "old-formats"}
+    {"id": "exclude-simh", "argv": ["-e", "simh", "simh-512"], "source": "gnu", "fixture": "old-formats"},
+    {"id": "directory-codes", "argv": ["--apple", "d", "a"], "source": "gnu", "fixture": "directory-codes"},
+    {"id": "text-before-zeros", "argv": ["a", "b", "c"], "source": "gnu", "fixture": "text-before-zeros"},
+    {"id": "com-programs", "argv": ["a", "b", "c", "d"], "source": "gnu", "fixture": "com-programs"}
   ]
 }

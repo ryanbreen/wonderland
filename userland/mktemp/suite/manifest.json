@@ -58,6 +58,8 @@
     {"id": "argument-latin", "argv": [{"hex": "2d2d626164e9"}], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "input-latin", "argv": ["XX"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "input"},
     {"id": "directory", "argv": ["-d", "-p", "d", "--suffix=.log", "abcXXXXXX"], "source": "manual", "fixture": "sample", "tree": ["d"]},
-    {"id": "temporary", "argv": ["-p", "missing", "-t", "abcXXXXXX"], "source": "manual", "fixture": "sample", "env": {"TMPDIR": "d"}, "tree": ["d"]}
+    {"id": "temporary", "argv": ["-p", "missing", "-t", "abcXXXXXX"], "source": "manual", "fixture": "sample", "env": {"TMPDIR": "d"}, "tree": ["d"]},
+    {"id": "template-errors", "argv": ["-p", "none", "--suffix=.c", "abcXXXX"], "source": "gnu"},
+    {"id": "suffix-with-slash", "argv": ["--suffix=a/b", "XXXX"], "source": "gnu"}
   ]
 }

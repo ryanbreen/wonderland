@@ -4,7 +4,7 @@
 
 Make files the same in two places, and send only what differs.
 
-Compared with **rsync 3.5.0**, the version in Debian 13, in 173 of its [209 test cases](../../userland/rsync/suite).
+Compared with **rsync 3.5.0**, the version in Debian 13, in 173 of its [211 test cases](../../userland/rsync/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -96,7 +96,7 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
   Go into folders.
 
 - **`-R`**, **`--relative`**\
-  Keep the whole path of each source: a/b/c becomes a/b/c at the destination. A /./ in the path is where the kept part begins.
+  Keep the whole path of each source: a/b/c becomes a/b/c at the destination. A /./ in the path is where the kept part begins. A link to a folder that is named with a slash at its end counts as the folder.
 
 - **`--no-implied-dirs`**\
   With `-R`, do not give the folders above a source the attributes that they have at the source.

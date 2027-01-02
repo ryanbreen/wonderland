@@ -171,9 +171,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     if name.is_empty() {
         return diag.error("No value for $TERM and no -T specified", 2);
     }
-    if !script && p.operands.is_empty() {
-        return diag.usage("name a capability, or use -S", 2);
-    }
     let entry = match Entry::load(&name) {
         Ok(entry) => entry,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -183,6 +180,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
         Err(e) => return diag.error(bu_diag::file_error(&e), 3),
     };
+    if !script && p.operands.is_empty() {
+        return diag.usage("name a capability, or use -S", 2);
+    }
     let terminal = Terminal {
         entry,
         explicit: has("terminal"),

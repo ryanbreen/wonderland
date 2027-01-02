@@ -29,12 +29,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         env!("CARGO_PKG_VERSION"),
         &argv.skip(1).collect::<Vec<_>>(),
         &[
+            Spec::new("heading", Some('H'), Flag),
             Spec::new("help", None, Flag),
             Spec::new("version", None, Flag),
             Spec::new("all", Some('a'), Flag),
             Spec::new("boot", Some('b'), Flag),
             Spec::new("dead", Some('d'), Flag),
-            Spec::new("heading", Some('H'), Flag),
             Spec::new("login", Some('l'), Flag),
             Spec::new("lookup", None, Flag),
             Spec::short_only("mine", 'm'),

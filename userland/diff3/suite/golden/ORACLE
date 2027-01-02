@@ -46,3 +46,5 @@ binary-mine-merge	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935
 binary-mine-ed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff3	diffutils 1:3.10-4
 binary-mine-all	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff3	diffutils 1:3.10-4
 binary-theirs-merge	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff3	diffutils 1:3.10-4
+missing-after-options	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 diff3	diffutils 1:3.10-4
+empty-and-directory	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 diff3	diffutils 1:3.10-4

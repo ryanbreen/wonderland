@@ -4,7 +4,7 @@
 
 Copy files into an archive, out of one, or to another directory.
 
-Compared with **GNU cpio 2.15**, the version in Debian 13, in 141 of its [155 test cases](../../userland/cpio/suite).
+Compared with **GNU cpio 2.15**, the version in Debian 13, in 141 of its [157 test cases](../../userland/cpio/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -52,7 +52,7 @@ Copy-out reads one path per line from standard input and writes an archive to st
 ## Options
 
 - **`-0`**, **`--null`**\
-  Separate input names with NUL bytes. This preserves newlines within names.
+  Separate input names with NUL bytes. This preserves newlines within names. With `-t` and without `-v`, the names that cpio writes end with one too.
 
 - **`-a`**, **`--reset-access-time`**\
   Put back the access time of each file after reading it.
@@ -166,7 +166,7 @@ Copy-out reads one path per line from standard input and writes an archive to st
   Take the new names from FILE, a line for each member that is selected. An empty line, or the end of FILE, skips the member.
 
 - **`-R USER[:GROUP]`**, **`--owner=USER[:GROUP]`**\
-  Set the owner on copy-out, copy-pass, or privileged copy-in. Names and numbers both work, and a dot can stand for the colon. A colon with no group means the login group of USER. Without a colon the group stays as it was. This option conflicts with `--no-preserve-owner`.
+  Set the owner. Without the right to do so, extracted files keep the owner that they get, and that is no error. Names and numbers both work, and a dot can stand for the colon. A colon with no group means the login group of USER. Without a colon the group stays as it was. This option conflicts with `--no-preserve-owner`.
 
 - **`--renumber-inodes`**\
   Number the files from zero in the archive.

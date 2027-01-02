@@ -34,6 +34,7 @@
     {"id": "missing-lines", "argv": ["-l"], "source": "gnu"},
     {"id": "extra-operand", "argv": ["extra"], "source": "gnu"},
     {"id": "struck-over", "argv": ["-b"], "source": "gnu"},
-    {"id": "struck-over-kept", "argv": [], "source": "gnu"}
+    {"id": "struck-over-kept", "argv": [], "source": "gnu"},
+    {"id": "bytes-in-c", "argv": ["-b"], "source": "gnu", "env": {"LC_ALL": "C"}}
   ]
 }

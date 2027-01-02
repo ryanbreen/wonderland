@@ -2,7 +2,7 @@
 """Make shell programs at random, run them with Debian's commands and with ours, and show what differs.
 
     python3 scripts/random-programs.py KIND SEED COUNT [--show N] [--jobs N] [--out FILE] [--self]
-    python3 scripts/random-programs.py KIND SEED --only WORKER/NUMBER      # one program, shown whole
+    python3 scripts/random-programs.py KIND SEED --only WORKER/NUMBER [--short]   # one program
     python3 scripts/random-programs.py --try FILE [INTERPRETER [LOCALE]]   # a program of your own, in both
 
 KIND is pipe (pipelines of two to seven commands), script (small scripts for sh and bash), awk, sed, jq, or all. A
@@ -559,6 +559,9 @@ def main():
             prog = text.program(kinds_of[int(i) % len(kinds_of)], int(args[1]), int(number), int(i))
         box = Box(f"try{os.getpid()}", ours)
         kinds, a, b = box.differs(prog)
+        if kinds and "--short" in args:
+            prog = box.shorten(prog, kinds, b["step"])
+            kinds, a, b = box.differs(prog)
         if args[0] != "--try":
             print(source(prog))
         print("differs:", kinds or "no", "" if not kinds or box.steady(prog) else "(and Debian's from run to run)", f"seconds {a['used']:.2f} ours {b['used']:.2f}")

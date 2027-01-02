@@ -58,7 +58,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let mut buf = [0; 8192];
             let mut carried = 0;
             let mut pos = 0usize;
-            // The blanks that stay of a tab that was cut; a character must follow them.
+            // The blanks that stay behind the cut of a tab; a character must follow them.
             let mut blanks = 0;
             loop {
                 let n = input.read(&mut buf[carried..])?;
@@ -101,12 +101,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                             if cut == 0 && (width != 0 || !(first..=last).contains(&pos)) {
                                 out.write_all(bytes)?;
                             } else if cut < width {
-                                let left = width - cut;
-                                if next > last {
-                                    blanks = left;
-                                } else {
-                                    bu_io::pad(out, b' ', left)?;
-                                }
+                                let before = (first - 1).saturating_sub(pos);
+                                bu_io::pad(out, b' ', before)?;
+                                blanks = width - cut - before;
                             }
                             pos = next;
                         }

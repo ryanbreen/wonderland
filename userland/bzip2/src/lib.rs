@@ -206,10 +206,7 @@ impl Options {
         let mut prefix = Vec::new();
         if self.force && self.mode == Mode::Decompress {
             input.by_ref().take(4).read_to_end(&mut prefix)?;
-            // Empty input has no signature. B, BZ, and BZh are truncated headers.
-            if prefix.is_empty() {
-                return Ok(false);
-            }
+            // B, BZ, BZh, and nothing at all are truncated headers.
             if is_plain(&prefix) {
                 out.write_all(&prefix)?;
                 io::copy(&mut input, &mut out)?;
@@ -721,7 +718,13 @@ pub fn is_plain(head: &[u8]) -> bool {
     !b"BZh".starts_with(head) && !matches!(head, [b'B', b'Z', b'h', b'1'..=b'9'])
 }
 
-pub fn filter(input: impl Read, output: impl Write) -> io::Result<()> {
+pub fn filter(mut input: impl Read, output: impl Write) -> io::Result<()> {
+    // To a search or a comparison, an empty file is one without lines.
+    let mut first = Vec::new();
+    if input.by_ref().take(1).read_to_end(&mut first)? == 0 {
+        return Ok(());
+    }
+    let input = first.as_slice().chain(input);
     let mut opts = Options {
         name: "bzip2",
         version: "",

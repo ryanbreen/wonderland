@@ -120,6 +120,8 @@
     {"id": "binary-mine-merge", "argv": ["-m", "z", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "binary-mine-merge"},
     {"id": "binary-mine-ed", "argv": ["-e", "z", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "binary-mine-ed"},
     {"id": "binary-mine-all", "argv": ["-A", "z", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "binary-mine-all"},
-    {"id": "binary-theirs-merge", "argv": ["-m", "a", "b", "z"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "binary-theirs-merge"}
+    {"id": "binary-theirs-merge", "argv": ["-m", "a", "b", "z"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "binary-theirs-merge"},
+    {"id": "missing-after-options", "argv": ["a", "-m"], "source": "gnu"},
+    {"id": "empty-and-directory", "argv": ["d", "empty", "text"], "source": "gnu", "fixture": "empty-and-directory"}
   ]
 }

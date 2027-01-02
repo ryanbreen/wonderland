@@ -1,0 +1,6 @@
+: > Ab > aB > cd
+shopt -s nocasematch nocaseglob
+[[ a == [[:upper:]] ]]; echo $?
+[[ A == [[:upper:]]* ]]; echo $?
+[[ Ax == [[:upper:]]X ]]; echo $?
+LC_ALL=C; echo [[:upper:]]* C*

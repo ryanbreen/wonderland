@@ -1,0 +1,10 @@
+f () 
+{ 
+    x=$(echo a; echo b | tr a b
+if true; then
+    echo c;
+fi
+( cd /; pwd ));
+    y=$( ( echo d ));
+    cat <(echo 1; echo 2) > /dev/null
+}

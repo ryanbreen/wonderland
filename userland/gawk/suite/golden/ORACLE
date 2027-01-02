@@ -381,3 +381,6 @@ debug-numbers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339
 star-behind-anchor	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gawk	gawk 1:5.2.1-2+b2
 star-behind-anchor-posix	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gawk	gawk 1:5.2.1-2+b2
 directory-traditional	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gawk	gawk 1:5.2.1-2+b2
+assign-to-call	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gawk	gawk 1:5.2.1-2+b2
+increment-of-call	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gawk	gawk 1:5.2.1-2+b2
+power-of-whole-number	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gawk	gawk 1:5.2.1-2+b2

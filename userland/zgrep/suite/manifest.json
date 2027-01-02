@@ -194,6 +194,7 @@
     {"id": "grep-options", "argv": ["cat", "log.gz"], "source": "gnu", "env": {"GREP": " grep  -c -i"}, "fixture": "log"},
     {"id": "zip-several", "argv": ["two", "two.zip"], "source": "manual", "fixture": "zip"},
     {"id": "zip-binary", "argv": ["-I", "needle", "binary.zip"], "source": "manual", "fixture": "zip"},
-    {"id": "zeros-after-the-member", "argv": ["one", "p.gz"], "source": "gnu", "fixture": "zeros"}
+    {"id": "zeros-after-the-member", "argv": ["one", "p.gz"], "source": "gnu", "fixture": "zeros"},
+    {"id": "listed-input", "argv": ["-l", "a", "-", "b"], "source": "gnu", "fixture": "listed-input"}
   ]
 }

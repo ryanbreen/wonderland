@@ -97,7 +97,8 @@ Go into folders.
 .TP
 .BR \-R ", " \-\-relative
 Keep the whole path of each source: a/b/c becomes a/b/c at the destination. A
-/./ in the path is where the kept part begins.
+/./ in the path is where the kept part begins. A link to a folder that is named with a
+slash at its end counts as the folder.
 .TP
 .B \-\-no\-implied\-dirs
 With \-R, do not give the folders above a source the attributes that they have
