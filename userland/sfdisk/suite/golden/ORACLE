@@ -120,3 +120,4 @@ delete-sun	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f58
 script-sgi	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk manual: sfdisk -q sgi; the reference counts 255 heads and 63 sectors for a new SGI label and wants a disk of a whole cylinder of these, and ours takes the geometry of the label that was there; ours warns of partitions that start where the volume header is, and sets no mark that the script does not name	fdisk 2.41.5-0+deb13u1
 type-sgi	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk	fdisk 2.41.5-0+deb13u1
 move-data-settled	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 sfdisk	fdisk 2.41.5-0+deb13u1
+label-id-without-0x	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 sfdisk	fdisk 2.41.5-0+deb13u1

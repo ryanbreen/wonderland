@@ -541,7 +541,7 @@ impl Header {
         };
         self.grain.into_iter().for_each(|grain| t.align(grain));
         // One that is no identifier leaves the random one, as in the reference.
-        let _ = self.id.as_ref().map(|id| t.set_id(id));
+        let _ = self.id.as_ref().map(|id| t.set_id(&if gpt { id.clone() } else { hexadecimal(id) }));
         if !quiet {
             out.write_all(created(&t).as_bytes())?;
         }
@@ -856,6 +856,14 @@ pub fn script<W: Write>(
     }
 }
 
+/// The identifier of a DOS table in a script: a hexadecimal number with or without 0x, as
+/// dumps of other programs have it. Everywhere else, only 0x makes it one.
+fn hexadecimal(id: &str) -> String {
+    let digits = id.strip_prefix("0x").or_else(|| id.strip_prefix("0X")).unwrap_or(id);
+    let end = digits.find(|c: char| !c.is_ascii_hexdigit()).unwrap_or(digits.len());
+    let number = u64::from_str_radix(&digits[..end], 16).ok();
+    number.map_or_else(|| id.to_owned(), |n| format!("0x{:x}", n & 0xffff_ffff))
+}
 fn is_invalid(e: &Error) -> bool {
     e.to_string() == invalid().to_string()
 }
