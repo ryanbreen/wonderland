@@ -381,3 +381,11 @@ debug-numbers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339
 star-behind-anchor	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gawk	gawk 1:5.2.1-2+b2
 star-behind-anchor-posix	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gawk	gawk 1:5.2.1-2+b2
 directory-traditional	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gawk	gawk 1:5.2.1-2+b2
+letters-of-a-long-text	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+version-of-the-language	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+source-names-without-suffix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+source-names-without-suffix-traditional	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+quote-in-a-program	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+backslash-in-a-program	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+rules-with-nothing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+rules-with-nothing-only	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2

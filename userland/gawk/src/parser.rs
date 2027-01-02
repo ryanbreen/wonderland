@@ -380,6 +380,8 @@ struct Parser<'a> {
     fault: RefCell<Option<String>>,
     /// The included file that was named last as one.
     told: Cell<usize>,
+    /// What is said of each rule that has nothing in it.
+    empty: Vec<String>,
     /// Each division by a constant zero, as an error to print.
     zeros: Vec<String>,
     /// For the debugger, the line of what the next expression is a part of, or 0 if that is
@@ -754,7 +756,16 @@ impl<'a> Parser<'a> {
     fn between_rules(&mut self, mut ended: bool) -> Parsed<()> {
         loop {
             if self.tok == ";" && !std::mem::take(&mut ended) {
-                return Err(EMPTY.into());
+                self.eat(";");
+                self.lines();
+                let source = &self.cfg.source[..self.source_len];
+                let read = source[..self.at()].matches('\n').count();
+                let last = self.tok.is_empty() && source.ends_with('\n');
+                let line = 1 + read - usize::from(last);
+                // The rest is looked at before the program is refused.
+                self.empty
+                    .push(format!("{}: {EMPTY}", self.cfg.place(line)));
+                continue;
             }
             if !self.eat(";") && !self.eat("\n") {
                 return Ok(());
@@ -1714,6 +1725,7 @@ impl<'a> Parser<'a> {
         while !self.tok.is_empty() {
             self.sources_noted()?;
             let start = self.at();
+            let mut ended = true;
             self.here();
             if self.tok == "@" && self.directive() {
                 self.namespace()?;
@@ -1843,6 +1855,8 @@ impl<'a> Parser<'a> {
                 };
                 let action =
                     if matches!(pattern, Pattern::Test(_) | Pattern::Range(_, _)) && self.end() {
+                        // The newline behind a pattern ends the rule, as its semicolon does.
+                        ended = self.tok != "\n";
                         vec![Stmt::Print(false, Vec::new(), None)]
                     } else {
                         self.lines();
@@ -1851,7 +1865,7 @@ impl<'a> Parser<'a> {
                 result.rules.push((pattern, action));
                 result.rule_at.push(start);
             }
-            self.between_rules(true)?;
+            self.between_rules(ended)?;
         }
         self.sources_noted()
     }
@@ -2018,9 +2032,16 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
         said: Cell::new(0),
         fault: RefCell::default(),
         told: Cell::new(0),
+        empty: Vec::new(),
         around: (cfg.debug.is_some() && !keep).then_some(0),
     };
-    let parsed = p.program(source).map_err(|err| complain(cfg, &p, &err));
+    let mut parsed = p.program(source).map_err(|err| complain(cfg, &p, &err));
+    if let (Ok(_), Some(last)) = (&parsed, p.empty.pop()) {
+        for text in &p.empty {
+            bu_sys::eprintln!("{}: {text}", cfg.name());
+        }
+        parsed = Err(last);
+    }
     let mut errors = std::mem::take(&mut p.zeros);
     let parsed = parsed.map_err(|err| errors.push(err));
     let Some(mut program) = parsed.ok().filter(|_| errors.is_empty()) else {
@@ -2209,6 +2230,9 @@ fn check(cfg: &Config, program: &Program) -> Parsed<()> {
 
 /// Say what is wrong, and first what is known of the sources up to there.
 fn complain(cfg: &Config, p: &Parser, err: &str) -> String {
+    for text in &p.empty {
+        bu_sys::eprintln!("{}: {text}", cfg.name());
+    }
     if p.fault.borrow().is_none() {
         let _ = p.sources_noted();
     }
@@ -2231,11 +2255,7 @@ fn complaint(cfg: &Config, p: &Parser, err: &str) -> String {
     let mut at = p.at();
     let mut start = source[..at].rfind('\n').map_or(0, |i| i + 1);
     let mut line = 1 + source[..at].matches('\n').count();
-    if err.starts_with("error: ")
-        || err.starts_with("fatal: ")
-        || err == EMPTY
-        || err.ends_with(ACTION)
-    {
+    if err.starts_with("error: ") || err.starts_with("fatal: ") || err.ends_with(ACTION) {
         return format!("{}: {err}", cfg.place(line));
     }
     // A program on the command line ends like any other line.
@@ -2253,6 +2273,7 @@ fn complaint(cfg: &Config, p: &Parser, err: &str) -> String {
         });
         return format!("{place}: (END OF FILE)\n{name}: {place}: {gap}^ {WHOLE}");
     }
+    let strange;
     let err = match err {
         "unterminated string" => err,
         _ if err.ends_with("nested includes") => err,
@@ -2291,7 +2312,25 @@ fn complaint(cfg: &Config, p: &Parser, err: &str) -> String {
             }
             END
         }
-        _ if err.starts_with("expected") => "syntax error",
+        _ if err == "syntax error" || err.starts_with("expected") => {
+            // No word of the language begins with some characters.
+            match source[at..].chars().next() {
+                Some('\\') => "backslash not last character on line",
+                Some(c @ ('\'' | '`' | '\u{80}'..)) => {
+                    let c = raw(c.encode_utf8(&mut [0; 4])).diagnostic().to_string();
+                    strange = format!("invalid char '{c}' in expression");
+                    &strange
+                }
+                Some(c) if c.is_ascii_control() && !matches!(c, '\n' | '\r' | '\t') => {
+                    let c = u32::from(c);
+                    let place = cfg.place(line);
+                    return format!(
+                        "{place}: fatal: error: invalid character '\\{c:03o}' in source code"
+                    );
+                }
+                _ => "syntax error",
+            }
+        }
         _ => err,
     };
     let text = source[start..].split('\n').next().unwrap_or_default();

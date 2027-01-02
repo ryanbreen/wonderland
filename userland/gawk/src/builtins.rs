@@ -752,8 +752,11 @@ impl Vm {
                 Some(a) => a.borrow().len(),
                 None => {
                     let s = self.text(x)?;
-                    self.check_characters(&s);
-                    self.count(&s)
+                    self.check_value(x, &s);
+                    match x.place() {
+                        Some((held, text)) if !bytes => held.count(text),
+                        _ => self.count(&s),
+                    }
                 }
             } as f64),
             Builtin::Typeof => Value::text(kind(x).as_bytes()),
@@ -762,6 +765,12 @@ impl Vm {
                 let s = self.text(x)?;
                 let skip = (second() as usize).saturating_sub(1);
                 let take = args.get(2).map_or(usize::MAX, |v| v.num() as usize);
+                if let (Some((held, text)), false) = (x.place(), bytes) {
+                    self.check_value(x, &s);
+                    let from = text.start;
+                    let part = held.cut(text, skip, take);
+                    return Ok(x.part(&s, part.start - from..part.end - from, false));
+                }
                 if bytes || s.is_ascii() {
                     let start = skip.min(s.len());
                     let end = start.saturating_add(take).min(s.len());

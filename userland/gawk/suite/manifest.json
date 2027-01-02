@@ -813,6 +813,14 @@
     {"id": "debug-numbers", "argv": ["-D", "-f", "p.awk", "in.txt"], "source": "gnu", "fixture": "debug"},
     {"id": "star-behind-anchor", "argv": ["/^* /;/b$*/;/^{1}/;/\\\\<+x/"], "source": "gnu"},
     {"id": "star-behind-anchor-posix", "argv": ["-P", "/^* /"], "source": "gnu"},
-    {"id": "directory-traditional", "argv": ["-c", "{print}", "f", "d"], "source": "gnu", "fixture": "mixed"}
+    {"id": "directory-traditional", "argv": ["-c", "{print}", "f", "d"], "source": "gnu", "fixture": "mixed"},
+    {"id": "letters-of-a-long-text", "argv": ["BEGIN { for (i = 0; i < 50000; i++) s = s \"abéd\"; for (i = 1; i <= length(s); i++) n[substr(s, i, 1)]++; print length(s), n[\"a\"], n[\"é\"], substr(s, 199997), index(s, \"da\") }"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "version-of-the-language", "argv": ["BEGIN { print PROCINFO[\"version\"] }"], "source": "gnu"},
+    {"id": "source-names-without-suffix", "argv": ["-f", "lib/main"], "source": "gnu", "fixture": "source-names"},
+    {"id": "source-names-without-suffix-traditional", "argv": ["-c", "-f", "lib/main"], "source": "gnu", "fixture": "source-names"},
+    {"id": "quote-in-a-program", "argv": ["BEGIN { print 'x' }"], "source": "gnu"},
+    {"id": "backslash-in-a-program", "argv": ["BEGIN { print \\x }"], "source": "gnu"},
+    {"id": "rules-with-nothing", "argv": [";a\n\n;\n# b\n\n;BEGIN { x y( }"], "source": "gnu"},
+    {"id": "rules-with-nothing-only", "argv": ["BEGIN { print 1 };\n;\n\nBEGIN { print 2 }; ;"], "source": "gnu"}
   ]
 }

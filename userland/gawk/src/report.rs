@@ -15,6 +15,9 @@ use bu_num::Context;
 use std::{cell::RefCell, fs, io::Write, rc::Rc};
 use Value::*;
 
+/// The version of the language that this program reads.
+const LANGUAGE: &str = "5.2.1";
+
 /// Write to a file, or to standard output for "-".
 pub(super) fn write(path: &OsStr, text: &[u8]) -> Result<(), String> {
     if path == "-" || path == "/dev/stdout" {
@@ -181,7 +184,8 @@ impl Vm {
         add("prec_max", Num(exact::MOST));
         for (name, value) in [
             ("FS", "FS"),
-            ("version", self.cfg.version),
+            // Programs ask it for what the language has, so it is the version that this one follows.
+            ("version", LANGUAGE),
             ("platform", "posix"),
             ("strftime", "%a %b %e %H:%M:%S %Z %Y"),
         ] {

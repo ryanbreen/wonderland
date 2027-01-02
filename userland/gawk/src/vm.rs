@@ -8,6 +8,7 @@ use super::{
     exact::{self, Exact},
     folded,
     format::Format,
+    held::{Held, LONG_TEXT},
     inplace::Edits,
     input::InputFiles,
     lint::Once,
@@ -29,6 +30,7 @@ use std::{
     cell::{Cell, OnceCell, RefCell},
     cmp::Ordering,
     collections::HashMap,
+    ops::Range,
     rc::Rc,
 };
 use Value::*;
@@ -154,7 +156,7 @@ pub(super) struct Vm {
     /// Whether a module that turns output around is there.
     pub(super) mirrors: bool,
     /// Buffers that nothing refers to.
-    pool: Vec<Rc<Vec<u8>>>,
+    pool: Vec<Rc<Held>>,
     pub(super) debugger: Option<Box<Debugger>>,
     /// Where the debugger writes, while it runs statements or a condition of its user.
     pub(super) aside: Option<Rc<std::fs::File>>,
@@ -511,6 +513,13 @@ impl Vm {
         // What was printed before comes first where both go to one file.
         self.streams.settle();
         bu_sys::eprintln!("{}warning: {text}", self.record_spot());
+    }
+    /// Look for bytes that are no character in S, the text of V. A long one is looked at once.
+    pub(super) fn check_value(&self, v: &Value, s: &[u8]) {
+        let valid = |(held, text): (&Held, Range<usize>)| held.is_valid(text);
+        if !self.malformed.get() && !self.cfg.bytes && !v.place().is_some_and(valid) {
+            self.check_characters(s);
+        }
     }
     /// Say once that S, whose characters are to be counted, has other bytes too.
     pub(super) fn check_characters(&self, s: &[u8]) {
@@ -1385,6 +1394,13 @@ impl Vm {
         }
         self.record.known(self.field_of(op)?).map(Direct::Text)
     }
+    /// Where the long text of an operand is.
+    fn place_of<'a>(&'a self, code: &'a Code, op: Op) -> Option<(&'a Held, Range<usize>)> {
+        match self.standing(code, op) {
+            Some(v) => v.place(),
+            None => self.record.place(self.field_of(op)?),
+        }
+    }
     /// The number of an operand.
     #[inline(always)]
     fn number_of(&self, code: &Code, op: Op) -> Option<f64> {
@@ -1448,12 +1464,21 @@ impl Vm {
         let Direct::Text(s) = self.plain_of(code, ops[0])? else {
             return None;
         };
+        let skip = (from as usize).saturating_sub(1);
+        let mut piece = Pieces::default();
+        if !self.cfg.bytes && s.len() >= LONG_TEXT {
+            let (held, text) = self.place_of(code, ops[0])?;
+            if !self.malformed.get() && !held.is_valid(text.clone()) {
+                return None;
+            }
+            let part = held.cut(text, skip, take);
+            return piece.add(&held[part]).then(|| piece.value());
+        }
         if !self.cfg.bytes && !s.is_ascii() {
             return None;
         }
-        let start = (from as usize).saturating_sub(1).min(s.len());
+        let start = skip.min(s.len());
         let end = start.saturating_add(take).min(s.len());
-        let mut piece = Pieces::default();
         // A longer one can share the bytes.
         piece.add(&s[start..end]).then(|| piece.value())
     }
@@ -1464,6 +1489,13 @@ impl Vm {
         }
         self.reach(op)?;
         match self.plain_of(code, op)? {
+            Direct::Text(s) if !self.cfg.bytes && s.len() >= LONG_TEXT => {
+                let (held, text) = self.place_of(code, op)?;
+                if !self.malformed.get() && !held.is_valid(text.clone()) {
+                    return None;
+                }
+                Some(held.count(text) as f64)
+            }
             Direct::Text(s) if self.cfg.bytes || s.is_ascii() => Some(s.len() as f64),
             _ => None,
         }
@@ -1519,7 +1551,7 @@ impl Vm {
             return None;
         }
         let size = u32::try_from(buf.len() + s.len()).ok()?;
-        Rc::get_mut(buf)?.extend_from_slice(s);
+        Rc::get_mut(buf)?.add(s);
         *len = size;
         Some(())
     }
@@ -1571,7 +1603,7 @@ impl Vm {
         };
         if let Some((text, len)) = own {
             for v in &self.stack[from..] {
-                text.extend_from_slice(&self.text(v)?);
+                text.add(&self.text(v)?);
             }
             if let Ok(size) = u32::try_from(text.len()) {
                 *len = size;
@@ -1587,7 +1619,7 @@ impl Vm {
                 }
                 // A small element of an array must not keep a large buffer.
                 if text.len() > SHORT && text.capacity() / 4 > text.len() {
-                    let small = Rc::new(text.clone());
+                    let small = Rc::new(Vec::clone(text).into());
                     self.pool.push(std::mem::replace(&mut buf, small));
                 }
             }
