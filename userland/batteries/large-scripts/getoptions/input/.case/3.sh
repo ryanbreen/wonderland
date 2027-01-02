@@ -1,1 +1,1 @@
-cd examples; ../bin/gengetoptions parser -f parser_definition.sh parser_definition parse prog; ../bin/gengetoptions embed --overwrite your-script.sh; md5sum your-script.sh; ../bin/gengetoptions example
+PATH="$PWD/bin:$PATH"; export PATH; cd examples; ../bin/gengetoptions parser -f parser_definition.sh parser_definition parse prog; ../bin/gengetoptions embed --overwrite your-script.sh; md5sum your-script.sh; ../bin/gengetoptions example

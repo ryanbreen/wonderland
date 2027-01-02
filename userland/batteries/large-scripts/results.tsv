@@ -2,117 +2,123 @@
 # Written by run.py whole, and the last three columns by hand.
 # README.md says what each column means.
 script	side	wonderland	exit	first run	later wonderland	later run	ms	debian ms	ratio	spread	first command that differs	shortest command	fault
-ansi-sh	breenix	ce0fe6320e88	0	same	-	-	3042.9	3158.8	-	-	-	-	-
+ansi-sh	breenix	ce0fe6320e88	0	same	dff96f153989	same	3042.9	3158.8	-	-	-	-	-
 ansi-sh	debian	-	0	the reference	-	-	3158.8	3158.8	-	-	-	-	-
-ansi-sh	ours	e077913900a6	0	same	-	-	3105.9	3158.8	0.98	0.98-1.01	-	-	-
-ants-scripts	breenix	ce0fe6320e88	0	same	-	-	37.0	195.6	-	-	-	-	-
+ansi-sh	ours	e077913900a6	0	same	80a9b1fc8199	same	3105.9	3158.8	0.98	0.98-1.01	-	-	-
+ants-scripts	breenix	ce0fe6320e88	0	same	dff96f153989	same	37.0	195.6	-	-	-	-	-
 ants-scripts	debian	-	0	the reference	-	-	195.6	195.6	-	-	-	-	-
-ants-scripts	ours	e077913900a6	0	same	-	-	126.1	195.6	0.64	0.61-0.98	-	-	-
-bash-concurrent	breenix	ce0fe6320e88	0	same	-	-	132.1	234.3	-	-	-	-	-
+ants-scripts	ours	e077913900a6	0	same	80a9b1fc8199	same	126.1	195.6	0.64	0.61-0.98	-	-	-
+bash-concurrent	breenix	ce0fe6320e88	0	same	dff96f153989	same	132.1	234.3	-	-	-	-	-
 bash-concurrent	debian	-	0	the reference	-	-	234.3	234.3	-	-	-	-	-
-bash-concurrent	ours	e077913900a6	0	same	-	-	221.5	234.3	0.95	0.61-1.06	-	-	-
-bash-my-aws	breenix	ce0fe6320e88	0	same	-	-	192.7	931.0	-	-	-	-	-
+bash-concurrent	ours	e077913900a6	0	same	80a9b1fc8199	same	221.5	234.3	0.95	0.61-1.06	-	-	-
+bash-my-aws	breenix	ce0fe6320e88	0	same	dff96f153989	same	192.7	931.0	-	-	-	-	-
 bash-my-aws	debian	-	0	the reference	-	-	931.0	931.0	-	-	-	-	-
-bash-my-aws	ours	e077913900a6	0	same	-	-	532.2	931.0	0.57	0.17-0.76	-	-	-
-bash-utility	breenix	ce0fe6320e88	0	same	-	-	54.7	223.6	-	-	-	-	-
+bash-my-aws	ours	e077913900a6	0	same	80a9b1fc8199	same	532.2	931.0	0.57	0.17-0.76	-	-	-
+bash-script-template	breenix	dff96f153989	0	same	-	-	35.4	174.0	-	-	-	-	-
+bash-script-template	debian	-	0	the reference	-	-	174.0	174.0	-	-	-	-	-
+bash-script-template	ours	80a9b1fc8199	0	same	-	-	92.1	174.0	0.53	0.52-0.86	-	-	-
+bash-utility	breenix	ce0fe6320e88	0	same	dff96f153989	same	54.7	223.6	-	-	-	-	-
 bash-utility	debian	-	0	the reference	-	-	223.6	223.6	-	-	-	-	-
-bash-utility	ours	e077913900a6	0	same	-	-	148.9	223.6	0.67	0.47-0.80	-	-	-
-bashup-jqmd	breenix	ce0fe6320e88	0	same	-	-	22.2	99.9	-	-	-	-	-
+bash-utility	ours	e077913900a6	0	same	80a9b1fc8199	same	148.9	223.6	0.67	0.47-0.80	-	-	-
+bashup-jqmd	breenix	ce0fe6320e88	0	same	dff96f153989	same	22.2	99.9	-	-	-	-	-
 bashup-jqmd	debian	-	0	the reference	-	-	99.9	99.9	-	-	-	-	-
-bashup-jqmd	ours	e077913900a6	0	same	-	-	78.4	99.9	0.79	0.50-0.84	-	-	-
-bpkg	breenix	ce0fe6320e88	0	same	-	-	746.6	3512.9	-	-	-	-	-
+bashup-jqmd	ours	e077913900a6	0	same	80a9b1fc8199	same	78.4	99.9	0.79	0.50-0.84	-	-	-
+bpkg	breenix	ce0fe6320e88	0	same	dff96f153989	same	746.6	3512.9	-	-	-	-	-
 bpkg	debian	-	0	the reference	-	-	3512.9	3512.9	-	-	-	-	-
-bpkg	ours	e077913900a6	0	same	-	-	2339.3	3512.9	0.67	0.46-0.85	-	-	-
-clitest	breenix	ce0fe6320e88	0	same	-	-	944.3	2759.8	-	-	-	-	-
+bpkg	ours	e077913900a6	0	same	80a9b1fc8199	same	2339.3	3512.9	0.67	0.46-0.85	-	-	-
+clitest	breenix	ce0fe6320e88	0	same	dff96f153989	same	944.3	2759.8	-	-	-	-	-
 clitest	debian	-	0	the reference	-	-	2759.8	2759.8	-	-	-	-	-
-clitest	ours	e077913900a6	0	same	-	-	1687.4	2759.8	0.61	0.61-0.67	-	-	-
-cowboy-dotfiles	breenix	ce0fe6320e88	0	same	-	-	26.1	101.3	-	-	-	-	-
+clitest	ours	e077913900a6	0	same	80a9b1fc8199	same	1687.4	2759.8	0.61	0.61-0.67	-	-	-
+cowboy-dotfiles	breenix	ce0fe6320e88	0	same	dff96f153989	same	26.1	101.3	-	-	-	-	-
 cowboy-dotfiles	debian	-	0	the reference	-	-	101.3	101.3	-	-	-	-	-
-cowboy-dotfiles	ours	e077913900a6	0	same	-	-	93.5	101.3	0.92	0.57-1.50	-	-	-
-elixir-bin	breenix	ce0fe6320e88	0	same	-	-	37.6	151.2	-	-	-	-	-
+cowboy-dotfiles	ours	e077913900a6	0	same	80a9b1fc8199	same	93.5	101.3	0.92	0.57-1.50	-	-	-
+elixir-bin	breenix	ce0fe6320e88	0	same	dff96f153989	same	37.6	151.2	-	-	-	-	-
 elixir-bin	debian	-	0	the reference	-	-	151.2	151.2	-	-	-	-	-
-elixir-bin	ours	e077913900a6	0	same	-	-	129.7	151.2	0.86	0.79-0.86	-	-	-
-esh	breenix	ce0fe6320e88	0	same	-	-	440.5	1309.4	-	-	-	-	-
+elixir-bin	ours	e077913900a6	0	same	80a9b1fc8199	same	129.7	151.2	0.86	0.79-0.86	-	-	-
+esh	breenix	ce0fe6320e88	0	same	dff96f153989	same	440.5	1309.4	-	-	-	-	-
 esh	debian	-	0	the reference	-	-	1309.4	1309.4	-	-	-	-	-
-esh	ours	e077913900a6	0	same	-	-	827.0	1309.4	0.63	0.53-0.66	-	-	-
-fasd	breenix	ce0fe6320e88	0	same	-	-	92.3	305.9	-	-	-	-	-
+esh	ours	e077913900a6	0	same	80a9b1fc8199	same	827.0	1309.4	0.63	0.53-0.66	-	-	-
+fasd	breenix	ce0fe6320e88	0	same	dff96f153989	same	92.3	305.9	-	-	-	-	-
 fasd	debian	-	0	the reference	-	-	305.9	305.9	-	-	-	-	-
-fasd	ours	e077913900a6	0	same	-	-	245.7	305.9	0.80	0.74-0.80	-	-	-
-ffscreencast	breenix	ce0fe6320e88	0	same	-	-	43.4	171.4	-	-	-	-	-
+fasd	ours	e077913900a6	0	same	80a9b1fc8199	same	245.7	305.9	0.80	0.74-0.80	-	-	-
+ffscreencast	breenix	ce0fe6320e88	0	same	dff96f153989	same	43.4	171.4	-	-	-	-	-
 ffscreencast	debian	-	0	the reference	-	-	171.4	171.4	-	-	-	-	-
-ffscreencast	ours	e077913900a6	0	same	-	-	106.6	171.4	0.62	0.41-0.98	-	-	-
-goinstall	breenix	ce0fe6320e88	0	same	-	-	26.8	94.8	-	-	-	-	-
+ffscreencast	ours	e077913900a6	0	same	80a9b1fc8199	same	106.6	171.4	0.62	0.41-0.98	-	-	-
+getoptions	breenix	dff96f153989	0	same	-	-	216.1	325.6	-	-	-	-	-
+getoptions	debian	-	0	the reference	-	-	325.6	325.6	-	-	-	-	-
+getoptions	ours	80a9b1fc8199	0	same	-	-	296.2	325.6	0.91	0.80-0.93	-	-	-
+goinstall	breenix	ce0fe6320e88	0	same	dff96f153989	same	26.8	94.8	-	-	-	-	-
 goinstall	debian	-	0	the reference	-	-	94.8	94.8	-	-	-	-	-
-goinstall	ours	e077913900a6	0	same	-	-	53.4	94.8	0.56	0.45-0.66	-	-	-
-gradlew	breenix	ce0fe6320e88	0	same	-	-	32.6	205.7	-	-	-	-	-
+goinstall	ours	e077913900a6	0	same	80a9b1fc8199	same	53.4	94.8	0.56	0.45-0.66	-	-	-
+gradlew	breenix	ce0fe6320e88	0	same	dff96f153989	same	32.6	205.7	-	-	-	-	-
 gradlew	debian	-	0	the reference	-	-	205.7	205.7	-	-	-	-	-
-gradlew	ours	e077913900a6	0	same	-	-	91.4	205.7	0.44	0.27-0.89	-	-	-
-gron-awk	breenix	ce0fe6320e88	0	same	-	-	141.0	193.0	-	-	-	-	-
+gradlew	ours	e077913900a6	0	same	80a9b1fc8199	same	91.4	205.7	0.44	0.27-0.89	-	-	-
+gron-awk	breenix	ce0fe6320e88	0	same	dff96f153989	same	141.0	193.0	-	-	-	-	-
 gron-awk	debian	-	0	the reference	-	-	193.0	193.0	-	-	-	-	-
-gron-awk	ours	e077913900a6	0	same	-	-	222.3	193.0	1.15	0.94-1.20	-	-	-
-hbase	breenix	ce0fe6320e88	0	same	-	-	75.3	326.8	-	-	-	-	-
+gron-awk	ours	e077913900a6	0	same	80a9b1fc8199	same	222.3	193.0	1.15	0.94-1.20	-	-	-
+hbase	breenix	ce0fe6320e88	0	same	dff96f153989	same	75.3	326.8	-	-	-	-	-
 hbase	debian	-	0	the reference	-	-	326.8	326.8	-	-	-	-	-
-hbase	ours	e077913900a6	0	same	-	-	184.1	326.8	0.56	0.48-0.59	-	-	-
-kafka-run	breenix	ce0fe6320e88	0	same	-	-	356.9	514.9	-	-	-	-	-
+hbase	ours	e077913900a6	0	same	80a9b1fc8199	same	184.1	326.8	0.56	0.48-0.59	-	-	-
+kafka-run	breenix	ce0fe6320e88	0	same	dff96f153989	same	356.9	514.9	-	-	-	-	-
 kafka-run	debian	-	0	the reference	-	-	514.9	514.9	-	-	-	-	-
-kafka-run	ours	e077913900a6	0	same	-	-	433.3	514.9	0.84	0.82-0.98	-	-	-
-kiss	breenix	ce0fe6320e88	0	same	-	-	103.9	219.0	-	-	-	-	-
+kafka-run	ours	e077913900a6	0	same	80a9b1fc8199	same	433.3	514.9	0.84	0.82-0.98	-	-	-
+kiss	breenix	ce0fe6320e88	0	same	dff96f153989	same	103.9	219.0	-	-	-	-	-
 kiss	debian	-	0	the reference	-	-	219.0	219.0	-	-	-	-	-
-kiss	ours	e077913900a6	0	same	-	-	234.7	219.0	1.07	0.80-1.55	-	-	-
-maven	breenix	ce0fe6320e88	0	same	-	-	56.9	220.9	-	-	-	-	-
+kiss	ours	e077913900a6	0	same	80a9b1fc8199	same	234.7	219.0	1.07	0.80-1.55	-	-	-
+maven	breenix	ce0fe6320e88	0	same	dff96f153989	same	56.9	220.9	-	-	-	-	-
 maven	debian	-	0	the reference	-	-	220.9	220.9	-	-	-	-	-
-maven	ours	e077913900a6	0	same	-	-	173.3	220.9	0.78	0.78-1.01	-	-	-
-mdsh	breenix	ce0fe6320e88	0	same	-	-	39.5	125.7	-	-	-	-	-
+maven	ours	e077913900a6	0	same	80a9b1fc8199	same	173.3	220.9	0.78	0.78-1.01	-	-	-
+mdsh	breenix	ce0fe6320e88	0	same	dff96f153989	same	39.5	125.7	-	-	-	-	-
 mdsh	debian	-	0	the reference	-	-	125.7	125.7	-	-	-	-	-
-mdsh	ours	e077913900a6	0	same	-	-	60.4	125.7	0.48	0.43-0.58	-	-	-
-mvnw	breenix	ce0fe6320e88	0	same	-	-	28.8	158.6	-	-	-	-	-
+mdsh	ours	e077913900a6	0	same	80a9b1fc8199	same	60.4	125.7	0.48	0.43-0.58	-	-	-
+mvnw	breenix	ce0fe6320e88	0	same	dff96f153989	same	28.8	158.6	-	-	-	-	-
 mvnw	debian	-	0	the reference	-	-	158.6	158.6	-	-	-	-	-
-mvnw	ours	e077913900a6	0	same	-	-	160.7	158.6	1.01	0.98-1.09	-	-	-
-pure-bash-bible	breenix	ce0fe6320e88	0	differs: stdout, stderr	-	-	44.3	1151.2	-	-	-	-	-
+mvnw	ours	e077913900a6	0	same	80a9b1fc8199	same	160.7	158.6	1.01	0.98-1.09	-	-	-
+pure-bash-bible	breenix	ce0fe6320e88	0	differs: stdout, stderr	dff96f153989	differs: stdout, stderr	44.3	1151.2	-	-	-	-	-
 pure-bash-bible	debian	-	0	the reference	-	-	1151.2	1151.2	-	-	-	-	-
-pure-bash-bible	ours	e077913900a6	0	same	-	-	1108.4	1151.2	0.96	0.93-1.02	-	-	-
-rustup-init	breenix	ce0fe6320e88	0	same	-	-	76.8	332.8	-	-	-	-	-
+pure-bash-bible	ours	e077913900a6	0	same	80a9b1fc8199	same	1108.4	1151.2	0.96	0.93-1.02	-	-	-
+rustup-init	breenix	ce0fe6320e88	0	same	dff96f153989	same	76.8	332.8	-	-	-	-	-
 rustup-init	debian	-	0	the reference	-	-	332.8	332.8	-	-	-	-	-
-rustup-init	ours	e077913900a6	0	same	-	-	220.7	332.8	0.66	0.57-0.91	-	-	-
-sbt	breenix	ce0fe6320e88	0	same	-	-	162.8	864.8	-	-	-	-	-
+rustup-init	ours	e077913900a6	0	same	80a9b1fc8199	same	220.7	332.8	0.66	0.57-0.91	-	-	-
+sbt	breenix	ce0fe6320e88	0	same	dff96f153989	same	162.8	864.8	-	-	-	-	-
 sbt	debian	-	0	the reference	-	-	864.8	864.8	-	-	-	-	-
-sbt	ours	e077913900a6	0	same	-	-	593.4	864.8	0.69	0.62-0.81	-	-	-
-sdkman	breenix	ce0fe6320e88	0	same	-	-	78.8	334.6	-	-	-	-	-
+sbt	ours	e077913900a6	0	same	80a9b1fc8199	same	593.4	864.8	0.69	0.62-0.81	-	-	-
+sdkman	breenix	ce0fe6320e88	0	same	dff96f153989	same	78.8	334.6	-	-	-	-	-
 sdkman	debian	-	0	the reference	-	-	334.6	334.6	-	-	-	-	-
-sdkman	ours	e077913900a6	0	same	-	-	262.4	334.6	0.78	0.77-0.82	-	-	-
-sed-bin	breenix	ce0fe6320e88	0	same	-	-	27.5	110.5	-	-	-	-	-
+sdkman	ours	e077913900a6	0	same	80a9b1fc8199	same	262.4	334.6	0.78	0.77-0.82	-	-	-
+sed-bin	breenix	ce0fe6320e88	0	same	dff96f153989	same	27.5	110.5	-	-	-	-	-
 sed-bin	debian	-	0	the reference	-	-	110.5	110.5	-	-	-	-	-
-sed-bin	ours	e077913900a6	0	same	-	-	57.3	110.5	0.52	0.49-0.65	-	-	-
-server-log-report	breenix	ce0fe6320e88	0	same	-	-	171.7	406.3	-	-	-	-	-
+sed-bin	ours	e077913900a6	0	same	80a9b1fc8199	same	57.3	110.5	0.52	0.49-0.65	-	-	-
+server-log-report	breenix	ce0fe6320e88	0	same	dff96f153989	same	171.7	406.3	-	-	-	-	-
 server-log-report	debian	-	0	the reference	-	-	406.3	406.3	-	-	-	-	-
-server-log-report	ours	e077913900a6	0	same	-	-	282.3	406.3	0.69	0.67-0.81	-	-	-
-shdoc	breenix	ce0fe6320e88	0	same	-	-	71.1	409.4	-	-	-	-	-
+server-log-report	ours	e077913900a6	0	same	80a9b1fc8199	same	282.3	406.3	0.69	0.67-0.81	-	-	-
+shdoc	breenix	ce0fe6320e88	0	same	dff96f153989	same	71.1	409.4	-	-	-	-	-
 shdoc	debian	-	0	the reference	-	-	409.4	409.4	-	-	-	-	-
-shdoc	ours	e077913900a6	0	same	-	-	158.2	409.4	0.39	0.38-0.62	-	-	-
-shflags	breenix	ce0fe6320e88	0	same	-	-	1713.2	6329.2	-	-	-	-	-
+shdoc	ours	e077913900a6	0	same	80a9b1fc8199	same	158.2	409.4	0.39	0.38-0.62	-	-	-
+shflags	breenix	ce0fe6320e88	0	same	dff96f153989	same	1713.2	6329.2	-	-	-	-	-
 shflags	debian	-	0	the reference	-	-	6329.2	6329.2	-	-	-	-	-
-shflags	ours	e077913900a6	0	same	-	-	5294.8	6329.2	0.84	0.64-1.05	-	-	-
-shunit2	breenix	ce0fe6320e88	0	same	-	-	1819.0	6322.5	-	-	-	-	-
+shflags	ours	e077913900a6	0	same	80a9b1fc8199	same	5294.8	6329.2	0.84	0.64-1.05	-	-	-
+shunit2	breenix	ce0fe6320e88	0	same	dff96f153989	same	1819.0	6322.5	-	-	-	-	-
 shunit2	debian	-	0	the reference	-	-	6322.5	6322.5	-	-	-	-	-
-shunit2	ours	e077913900a6	0	same	-	-	5132.0	6322.5	0.81	0.72-0.81	-	-	-
-starship-install	breenix	ce0fe6320e88	0	same	-	-	59.0	270.8	-	-	-	-	-
+shunit2	ours	e077913900a6	0	same	80a9b1fc8199	same	5132.0	6322.5	0.81	0.72-0.81	-	-	-
+starship-install	breenix	ce0fe6320e88	0	same	dff96f153989	same	59.0	270.8	-	-	-	-	-
 starship-install	debian	-	0	the reference	-	-	270.8	270.8	-	-	-	-	-
-starship-install	ours	e077913900a6	0	same	-	-	230.5	270.8	0.85	0.62-0.99	-	-	-
-tfenv	breenix	ce0fe6320e88	0	same	-	-	173.2	704.2	-	-	-	-	-
+starship-install	ours	e077913900a6	0	same	80a9b1fc8199	same	230.5	270.8	0.85	0.62-0.99	-	-	-
+tfenv	breenix	ce0fe6320e88	0	same	dff96f153989	same	173.2	704.2	-	-	-	-	-
 tfenv	debian	-	0	the reference	-	-	704.2	704.2	-	-	-	-	-
-tfenv	ours	e077913900a6	0	same	-	-	404.7	704.2	0.57	0.48-0.62	-	-	-
-tldr-sh	breenix	ce0fe6320e88	0	same	-	-	313.1	1099.2	-	-	-	-	-
+tfenv	ours	e077913900a6	0	same	80a9b1fc8199	same	404.7	704.2	0.57	0.48-0.62	-	-	-
+tldr-sh	breenix	ce0fe6320e88	0	same	dff96f153989	same	313.1	1099.2	-	-	-	-	-
 tldr-sh	debian	-	0	the reference	-	-	1099.2	1099.2	-	-	-	-	-
-tldr-sh	ours	e077913900a6	0	same	-	-	873.8	1099.2	0.79	0.79-0.96	-	-	-
-tmpmail	breenix	ce0fe6320e88	0	same	-	-	73.7	315.4	-	-	-	-	-
+tldr-sh	ours	e077913900a6	0	same	80a9b1fc8199	same	873.8	1099.2	0.79	0.79-0.96	-	-	-
+tmpmail	breenix	ce0fe6320e88	0	same	dff96f153989	same	73.7	315.4	-	-	-	-	-
 tmpmail	debian	-	0	the reference	-	-	315.4	315.4	-	-	-	-	-
-tmpmail	ours	e077913900a6	0	same	-	-	232.9	315.4	0.74	0.61-0.93	-	-	-
-tomcat	breenix	ce0fe6320e88	0	same	-	-	2060.4	1199.6	-	-	-	-	-
+tmpmail	ours	e077913900a6	0	same	80a9b1fc8199	same	232.9	315.4	0.74	0.61-0.93	-	-	-
+tomcat	breenix	ce0fe6320e88	0	same	dff96f153989	same	2060.4	1199.6	-	-	-	-	-
 tomcat	debian	-	0	the reference	-	-	1199.6	1199.6	-	-	-	-	-
-tomcat	ours	cb5c377aa887	0	same	-	-	1275.8	1199.6	1.06	0.59-1.90	-	-	-
-zfsnap	breenix	ce0fe6320e88	0	same	-	-	209.0	319.0	-	-	-	-	-
+tomcat	ours	cb5c377aa887	0	same	80a9b1fc8199	same	1275.8	1199.6	1.06	0.59-1.90	-	-	-
+zfsnap	breenix	ce0fe6320e88	0	same	dff96f153989	same	209.0	319.0	-	-	-	-	-
 zfsnap	debian	-	0	the reference	-	-	319.0	319.0	-	-	-	-	-
-zfsnap	ours	cb5c377aa887	0	same	-	-	220.0	319.0	0.69	0.63-0.82	-	-	-
-zookeeper	breenix	ce0fe6320e88	0	same	-	-	2090.7	2285.3	-	-	-	-	-
+zfsnap	ours	cb5c377aa887	0	same	80a9b1fc8199	same	220.0	319.0	0.69	0.63-0.82	-	-	-
+zookeeper	breenix	ce0fe6320e88	0	same	dff96f153989	same	2090.7	2285.3	-	-	-	-	-
 zookeeper	debian	-	0	the reference	-	-	2285.3	2285.3	-	-	-	-	-
-zookeeper	ours	cb5c377aa887	0	same	-	-	2165.0	2285.3	0.95	0.94-0.95	-	-	-
+zookeeper	ours	cb5c377aa887	0	same	80a9b1fc8199	same	2165.0	2285.3	0.95	0.94-0.95	-	-	-
