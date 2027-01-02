@@ -237,6 +237,8 @@ pub struct Editor {
     /// The command there went while its line showed, and the place is that
     /// of the one after it.
     pub(crate) is_loose: bool,
+    /// Whether the line that shows is one of the history.
+    pub(crate) is_old: bool,
     /// The new line and the changes of the lines that are not the current
     /// one.
     pub(crate) draft: Vec<u8>,
@@ -454,12 +456,17 @@ impl Editor {
         }
         self.place = history.len();
         self.is_loose = false;
+        self.is_old = false;
         self.seen = history.stamp();
         self.draft.clear();
         self.undone.clear();
         self.yanked = 0..0;
         self.held.clear();
-        self.load(text.to_vec(), Vec::new());
+        let given = (!text.is_empty()).then_some(Change::Insert {
+            at: 0,
+            len: text.len(),
+        });
+        self.load(text.to_vec(), given.into_iter().collect());
         self.mark = 0;
         self.region = Region::default();
         self.overwrites = false;
@@ -527,6 +534,7 @@ impl Editor {
         self.line = text;
         self.changes = changes;
         self.point = self.line.len();
+        self.mark = 0;
         self.region = Region::default();
     }
 
@@ -643,6 +651,13 @@ impl Editor {
         self.held.clear();
     }
 
+    /// The line is given up. Whether the star for its changes has to go.
+    pub fn forget_changes(&mut self) -> bool {
+        let moved = self.matching.take().is_some();
+        let marked = self.settings.is(Switch::MarkModifiedLines);
+        std::mem::take(&mut self.is_old) && marked || moved
+    }
+
     /// Put a byte in the line that has no command here.
     pub fn put_byte(&mut self, byte: u8) {
         self.region = Region::default();
@@ -671,6 +686,9 @@ impl Editor {
         }
         if self.keys.is_empty() {
             return None;
+        }
+        if self.mode == Mode::Command && self.keys == [ESCAPE] && self.count.is_some() {
+            return Some(self.settings.timeout);
         }
         let map = self.map(self.mode);
         map.get(&self.keys).map(|_| self.settings.timeout)
@@ -859,7 +877,11 @@ impl Editor {
                     Fine
                 }
                 Some(text) => {
-                    let done = self.insert_times(&text);
+                    let start = self.point;
+                    let done = self.insert_typed(&text);
+                    if self.mode == Mode::Insert {
+                        self.vi.note_typed(start, &text);
+                    }
                     self.finish(Function::QuotedInsert);
                     done
                 }
@@ -918,6 +940,10 @@ impl Editor {
             Some(binding) => self.act(binding, &keys, history, host),
             None => {
                 self.keys = keys;
+                if self.mode == Mode::Command {
+                    // An Escape alone is no command, and ends a count.
+                    self.clear_count();
+                }
                 Fine
             }
         }
@@ -974,7 +1000,9 @@ impl Editor {
         history: &mut History,
         host: &mut dyn Host,
     ) -> Done {
-        self.region = Region::default();
+        if !matches!(function, Function::DigitArgument | Function::ViArgDigit) {
+            self.region = Region::default();
+        }
         self.kills_now = false;
         self.now = Some(function);
         self.key = keys.last().copied().unwrap_or(0);
@@ -1012,6 +1040,12 @@ impl Editor {
         done
     }
 
+    /// Whether the last key exchanged the cursor and the mark, which shows the text between them
+    /// in any case.
+    pub(crate) fn has_exchanged(&self) -> bool {
+        self.last == Some(Function::ExchangePointAndMark)
+    }
+
     /// Take the matches that the caller found.
     pub fn give(&mut self, found: Option<Matches>) {
         self.given = Some(found.unwrap_or_default());
@@ -1044,7 +1078,7 @@ impl Editor {
         ) {
             self.vi.replaced = 0;
         }
-        if self.mode == Mode::Command {
+        if !std::mem::take(&mut self.vi.stays) && self.mode == Mode::Command {
             self.settle();
         }
     }
@@ -1213,6 +1247,10 @@ impl Editor {
 
     /// Change a part of the line as one change.
     pub(crate) fn replace(&mut self, range: Range<usize>, text: &[u8]) {
+        if range.is_empty() && text.is_empty() {
+            self.point = range.start;
+            return;
+        }
         self.remember(Change::Begin);
         self.delete(range.clone());
         self.point = range.start;
@@ -1248,19 +1286,26 @@ impl Editor {
 
     /// Put typed text in the line. Characters in a row are one change.
     pub(crate) fn type_text(&mut self, text: &[u8]) -> Done {
-        let together = match self.changes.last() {
-            Some(Change::Insert { at, len }) => at + len == self.point && *len < TOGETHER,
-            _ => false,
-        };
         if self.overwrites && self.mode != Mode::Command {
             return self.overwrite(text);
         }
         let place = self.point;
-        let done = self.insert_times(text);
+        let done = self.insert_typed(text);
         if self.mode == Mode::Insert {
             self.vi.note_typed(place, &self.line[place..self.point]);
         }
-        if together && text.len() <= 4 {
+        self.finish(Function::SelfInsert);
+        done
+    }
+
+    fn insert_typed(&mut self, text: &[u8]) -> Done {
+        let together = match self.changes.last() {
+            Some(Change::Insert { at, len }) => at + len == self.point && *len < TOGETHER,
+            _ => false,
+        };
+        let place = self.point;
+        let done = self.insert_times(text);
+        if together && self.point - place == 1 {
             if let [.., Change::Insert { len, .. }, Change::Insert { len: new, .. }] =
                 self.changes.as_mut_slice()
             {
@@ -1268,7 +1313,6 @@ impl Editor {
                 self.changes.pop();
             }
         }
-        self.finish(Function::SelfInsert);
         done
     }
 
@@ -1329,6 +1373,9 @@ impl Editor {
         }
         let start = self.point;
         self.insert_text(&text);
+        if self.mode == Mode::Insert {
+            self.vi.note_typed(start, &text);
+        }
         self.mark = start;
         self.finish(Function::BracketedPasteBegin);
         if self.settings.is(Switch::EnableActiveRegion) {
@@ -1350,7 +1397,7 @@ impl Editor {
             Pending::Plain(search) => {
                 let line = search.text();
                 let end = line.len();
-                (self.full_prompt(), line, end, 0..0)
+                (self.prompt.clone(), line, end, 0..0)
             }
             _ if self.count.is_some() => {
                 let count = format!("(arg: {}) ", self.times());
@@ -1363,19 +1410,24 @@ impl Editor {
         }
     }
 
-    /// The prompt with the string that shows the mode before its last line.
+    /// The prompt with the string that shows the mode before its last line, and with a star for
+    /// a command of the history that has changed.
     pub fn full_prompt(&self) -> Vec<u8> {
-        if !self.settings.is(Switch::ShowModeInPrompt) {
-            return self.prompt.clone();
-        }
+        let marks = self.settings.is(Switch::MarkModifiedLines);
+        let changed: &[u8] = if marks && self.is_old && !self.changes.is_empty() {
+            b"*"
+        } else {
+            b""
+        };
         let mode = match self.mode {
+            _ if !self.settings.is(Switch::ShowModeInPrompt) => &Vec::new(),
             Mode::Emacs => &self.settings.emacs_text,
             Mode::Insert => &self.settings.insert_text,
             Mode::Command => &self.settings.command_text,
         };
         let last = self.prompt.iter().rposition(|&b| b == b'\n');
         let start = last.map_or(0, |i| i + 1);
-        [&self.prompt[..start], mode, &self.prompt[start..]].concat()
+        [&self.prompt[..start], changed, mode, &self.prompt[start..]].concat()
     }
 
     /// The variables that a command of the shell has for the line. The places count characters.

@@ -375,15 +375,9 @@ impl Screen {
             // The colors of a prompt go from one character to the next.
             self.prompt = prompt.to_vec();
             if let Some(first) = self.shown.first_mut() {
-                let blank = Cell {
-                    text: Text::new(b""),
-                    width: 1,
-                    marked: false,
-                };
-                first
-                    .cells
-                    .iter_mut()
-                    .for_each(|cell| *cell = blank.clone());
+                for cell in &mut first.cells {
+                    cell.text = Text::new(b"");
+                }
             }
         }
         self.show(rows, out);

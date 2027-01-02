@@ -314,6 +314,8 @@ pub struct Parser<'a> {
     quotes: Vec<Range<usize>>,
     /// Why the last expansion failed.
     cause: Option<Cause>,
+    /// Up to where blanks are a part of the word that is being read.
+    solid: usize,
     /// What `Varying` says about the string that is being read.
     hides: bool,
     replaces: bool,
@@ -390,6 +392,7 @@ impl<'a> Parser<'a> {
             closed: false,
             quotes: Vec::new(),
             cause: None,
+            solid: 0,
             hides: false,
             replaces: false,
             typed: None,
@@ -1519,7 +1522,9 @@ impl<'a> Parser<'a> {
                 }
             }
             let start = self.input.pos;
-            let mut parts = self.word(Mode::Word)?;
+            let parts = self.word(Mode::Word);
+            self.solid = 0;
+            let mut parts = parts?;
             if parts.is_empty() {
                 break;
             }
@@ -1626,10 +1631,14 @@ impl<'a> Parser<'a> {
             Some(None)
         };
         let end = self.input.pos;
+        let subscript_ends = matches!(subscript, Some(Some(_)));
         let append = self.at(0) == Some(b'+') && self.at(1) == Some(b'=');
         let found = subscript.filter(|_| append || self.at(0) == Some(b'='));
         let Some(subscript) = found else {
+            let brackets = subscript_ends && self.input.pos > start + len;
             mark.into_iter().for_each(|mark| self.input.rewind(mark));
+            // `a[b c]d` is one word all the same.
+            self.solid = if brackets { end } else { 0 };
             return Ok(None);
         };
         self.skip(1 + usize::from(append));
@@ -2315,7 +2324,9 @@ impl<'a> Parser<'a> {
                     self.input.pass(1);
                     return Ok(());
                 }
-                (b' ' | b'\t' | b'\n' | b';' | b')' | b'|', Mode::Word) if depth == 0 && !exact => {
+                (b' ' | b'\t' | b'\n' | b';' | b')' | b'|', Mode::Word)
+                    if depth == 0 && !exact && self.input.pos >= self.solid =>
+                {
                     return Ok(());
                 }
                 _ => {}
@@ -2394,6 +2405,10 @@ impl<'a> Parser<'a> {
                 }
                 (b')', Mode::Word) if depth > 0 => {
                     depth -= 1;
+                    self.skip(1);
+                    push(parts, b);
+                }
+                (_, Mode::Word) if ends_word(b) && self.input.pos < self.solid => {
                     self.skip(1);
                     push(parts, b);
                 }

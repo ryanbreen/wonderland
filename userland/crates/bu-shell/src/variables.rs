@@ -384,6 +384,16 @@ impl Shell {
         self.variables.keys().filter(|name| !name.contains(&0))
     }
 
+    /// Whether a completion offers a variable. One without a value is only a name, and
+    /// `FUNCNAME` has none outside a function.
+    pub fn shows_name(&self, name: &[u8]) -> bool {
+        self.variables.get(name).is_some_and(|own| match own.own {
+            Some(Own::Functions) => !self.calls.is_empty(),
+            Some(_) => true,
+            None => !matches!(own.value, Value::Unset),
+        })
+    }
+
     fn warn_about(&self, name: &[u8], reason: &str) {
         self.error(&[b"warning: ", name, b": ", reason.as_bytes()].concat());
     }

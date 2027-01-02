@@ -11,7 +11,7 @@ use bu_case::Step;
 use bu_harness::screen;
 use bu_sys::{
     mounting, namespace,
-    terminal::{set_window_size, Winsize, TCSANOW},
+    terminal::{iflag, set_window_size, Winsize, TCSANOW},
 };
 use libvt::TermEmu;
 use std::{
@@ -54,13 +54,16 @@ struct Session {
     input: Option<String>,
     /// How many milliseconds two screens may differ before that counts.
     patience: u64,
+    /// Whether the screens after each step are written also when they are equal.
+    shows: bool,
     steps: Vec<Action>,
 }
 
 enum Action {
     /// Keys, and for how long to wait when they end in an Escape, which only a clock tells apart.
     Keys(Vec<u8>, u64),
-    Size(u16, u16),
+    /// A new size, and keys that the program gets once it knows that.
+    Size(u16, u16, Vec<u8>),
     /// The next keys go to this terminal.
     Terminal(usize),
 }
@@ -126,7 +129,8 @@ impl Terminal {
         let (master, slave) = bu_sys::process::terminal_pair()?;
         let mut t = bu_sys::terminal_attributes(slave.as_fd())?;
         // As the login program of a terminal window leaves it: UTF-8, and Backspace is 0x7f.
-        t.c_iflag |= 0x4000;
+        // Ctrl-S is a key like the others, and does not stop the screen.
+        t.c_iflag = (t.c_iflag | 0x4000) & !iflag::IXON;
         bu_sys::set_terminal_attributes(slave.as_fd(), TCSANOW, &t)?;
         bu_sys::nonblocking(master.as_fd())?;
         let now = Instant::now();
@@ -370,6 +374,15 @@ fn run(session: &Session, answers: &mut impl FnMut() -> String) -> io::Result<()
                 writeln!(out.lock(), "slow {step} {a} {b}")?;
             }
         }
+        if session.shows {
+            let mut out = out.lock();
+            writeln!(out, "shown {step}")?;
+            for side in &sides {
+                let s = side.terminals[at].show();
+                writeln!(out, "{}", s.lines().count())?;
+                out.write_all(s.as_bytes())?;
+            }
+        }
         if stop || step == session.steps.len() {
             break shown;
         }
@@ -388,7 +401,7 @@ fn run(session: &Session, answers: &mut impl FnMut() -> String) -> io::Result<()
                     }
                     least = Duration::from_millis(*rest);
                 }
-                Action::Size(rows, cols) => {
+                Action::Size(rows, cols, _) => {
                     let t = &mut side.terminals[at];
                     t.sent = Instant::now();
                     t.last = t.sent;
@@ -399,6 +412,14 @@ fn run(session: &Session, answers: &mut impl FnMut() -> String) -> io::Result<()
                     if let (1, Some(mut pipe)) = (*n, side.child.stdin.take()) {
                         pipe.write_all(b"\n")?;
                     }
+                }
+            }
+        }
+        if let Action::Size(_, _, keys) = action {
+            if !keys.is_empty() {
+                settle(&mut sides, least);
+                for side in &mut sides {
+                    side.terminals[at].master.write_all(keys)?;
                 }
             }
         }
@@ -434,12 +455,17 @@ fn main() -> io::Result<()> {
             }
             "input" => session.input = Some(rest.into()),
             "patience" => session.patience = numbers[0],
+            "show" => session.shows = true,
             "start" => session.size = (numbers[0] as u16, numbers[1] as u16),
             "keys" => {
                 let (rest, keys) = rest.split_once(' ').unwrap_or((rest, ""));
                 session.steps.push(Action::Keys(bytes(keys), rest.parse().unwrap_or(0)));
             }
-            "size" => session.steps.push(Action::Size(numbers[0] as u16, numbers[1] as u16)),
+            "size" => {
+                let keys = rest.split(' ').nth(2).unwrap_or_default();
+                let (rows, cols) = (numbers[0] as u16, numbers[1] as u16);
+                session.steps.push(Action::Size(rows, cols, bytes(keys)));
+            }
             "terminal" => session.steps.push(Action::Terminal(numbers[0] as usize)),
             _ => {
                 run(&session, &mut || lines.next().and_then(Result::ok).unwrap_or_default())?;

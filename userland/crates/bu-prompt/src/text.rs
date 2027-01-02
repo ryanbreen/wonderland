@@ -94,12 +94,11 @@ impl Editor {
                     return Alert;
                 }
                 std::mem::swap(&mut self.point, &mut self.mark);
-                if self
-                    .settings
-                    .is(crate::settings::Switch::EnableActiveRegion)
-                {
-                    self.region = Region(self.point.min(self.mark)..self.point.max(self.mark));
-                }
+                let other = match self.mark {
+                    mark if mark == self.point => end,
+                    mark => mark,
+                };
+                self.region = Region(self.point.min(other)..self.point.max(other));
                 Fine
             }
 
@@ -703,11 +702,13 @@ impl Editor {
         let forward = place > self.point;
         let range = self.point.min(place)..self.point.max(place);
         if range.is_empty() {
+            self.mark = self.point;
             return Fine;
         }
         let start = range.start;
         let text = self.delete(range);
         self.point = start;
+        self.mark = start;
         self.save_kill(text, forward);
         Fine
     }
@@ -757,8 +758,12 @@ impl Editor {
             self.insert_text(b" ");
         }
         let start = self.point;
+        // What is typed after it is a change of its own.
+        self.remember(Change::Begin);
         self.insert_text(word);
+        self.remember(Change::End);
         self.yanked = start..self.point;
+        self.mark = start;
     }
 
     /// Put the last argument of the last command, or in a row, that of the
@@ -775,7 +780,10 @@ impl Editor {
                     self.argument = Some(argument);
                     return Fine;
                 }
-                self.delete(argument.range.clone());
+                // It takes the place of the last one as if that had not been there.
+                if !argument.range.is_empty() {
+                    self.undo_one();
+                }
                 self.point = argument.range.start;
                 argument
             }
@@ -813,8 +821,14 @@ impl Editor {
             .cloned();
         let start = self.point;
         let found = word.is_some();
-        self.insert_text(&word.unwrap_or_default());
+        if let Some(word) = word.filter(|word| !word.is_empty()) {
+            // What is typed after it is a change of its own.
+            self.remember(Change::Begin);
+            self.insert_text(&word);
+            self.remember(Change::End);
+        }
         argument.range = start..self.point;
+        self.mark = start;
         self.argument = Some(argument);
         if found {
             Fine
@@ -853,11 +867,24 @@ impl Editor {
         match host.expand(&self.line, how, history) {
             Ok(None) => Fine,
             Ok(Some(text)) => {
-                let end = self.line.len();
+                let (place, end) = (self.point, self.line.len());
                 if text != self.line {
                     self.replace(0..end, &text);
                 }
+                // The cursor stays at the end, or goes to the end of the word where it was.
                 self.point = self.line.len();
+                if place < end.min(self.line.len()) {
+                    self.point = place;
+                    while !self.bytewise && self.line[self.point] & 0xc0 == 0x80 {
+                        self.point -= 1;
+                    }
+                    while self
+                        .char_at(self.point)
+                        .is_some_and(|c| Words::Plain.has(c))
+                    {
+                        self.point += self.after(self.point);
+                    }
+                }
                 Fine
             }
             Err(message) => {
@@ -885,10 +912,16 @@ impl Editor {
             .map_or(0, |i| i + 1);
         let mut pattern = self.line[start..end].to_vec();
         let magic = pattern.iter().any(|b| b"*?[".contains(b));
-        if self.count.is_some() || !magic && function == GlobListExpansions {
+        if self.count.is_some() {
             pattern.push(b'*');
+        } else if !magic && !pattern.is_empty() {
+            return Alert;
         }
-        let found = host.glob(&pattern);
+        // Nothing stands for itself.
+        let found = match &pattern[..] {
+            [] => vec![Vec::new()],
+            _ => host.glob(&pattern),
+        };
         if found.is_empty() {
             return Alert;
         }
@@ -897,7 +930,7 @@ impl Editor {
         }
         let mut text = Vec::new();
         for name in &found {
-            text.extend(host.quote(name, None, true));
+            text.extend((!name.is_empty()).then(|| host.quote(name, None, true)).into_iter().flatten());
             text.push(b' ');
         }
         self.replace(start..end, &text);

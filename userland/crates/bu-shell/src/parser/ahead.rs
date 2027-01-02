@@ -69,7 +69,7 @@ impl Parser<'_> {
     /// A word with no other one around it.
     fn outer_word(&mut self, mode: Mode) -> Parsed<Vec<Part>> {
         // Many words have no quotes and no expansions.
-        if mode == Mode::Word {
+        if mode == Mode::Word && self.solid == 0 {
             let len = self.input.run(0, |b| !is(b, ENDS | QUOTES | SINGLE));
             // The others that end a word can start a group or `<(...)`.
             let ends = |b| matches!(b, b' ' | b'\t' | b'\n' | b';' | b')' | b'|');

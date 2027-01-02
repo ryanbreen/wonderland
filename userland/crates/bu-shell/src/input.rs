@@ -378,7 +378,10 @@ impl Input {
                 (len > 0).then(|| rest[..len].to_vec())
             }
             Source::Stdin => {
-                let lines = host.read_line(self.buf.is_empty(), starts)?;
+                // A line with only a backslash goes on all the same.
+                let goes_on = !starts && self.entry.iter().all(|b| b" \t\\\n".contains(b));
+                let goes_on = goes_on && self.entry.ends_with(b"\\\n");
+                let lines = host.read_line(self.buf.is_empty() && !goes_on, starts)?;
                 self.whole = starts && lines.as_ref().is_some_and(|lines| host.is_saved(lines));
                 lines
             }

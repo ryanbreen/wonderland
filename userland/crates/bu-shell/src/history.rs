@@ -209,7 +209,7 @@ impl Shell {
             if let Some(time) = entry.time.filter(|_| times) {
                 text.extend(format!("#{time}\n").as_bytes());
             }
-            text.extend(entry.original.as_ref().unwrap_or(&entry.text));
+            text.extend(&entry.text);
             text.push(b'\n');
         }
         text
@@ -292,7 +292,7 @@ impl Shell {
         let both = has(b"ignoreboth");
         let list = &self.past.list;
         let last = list.text(list.len().wrapping_sub(1));
-        let blank = matches!(text.first(), Some(b' ' | b'\t'));
+        let blank = text.first() == Some(&b' ');
         if (both || has(b"ignorespace")) && blank
             || (both || has(b"ignoredups")) && last == Some(text)
         {
@@ -420,9 +420,15 @@ impl Shell {
             Between::Semicolon => b"; ",
             Between::Newline => b"\n",
         };
+        // Each line of a here-document ends with its newline, also the last one.
+        let between = if open.document && entry.text.ends_with(b"\n") && between == b"\n" {
+            b""
+        } else {
+            between
+        };
         entry.text.extend(between);
         entry.text.extend(text);
-        if open.document && self.past.reading.open().ended {
+        if open.document {
             entry.text.push(b'\n');
         }
     }

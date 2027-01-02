@@ -56,6 +56,7 @@ class Runner:
     def __init__(self, number):
         self.folder = ROOT / str(number)
         self.driver = None
+        self.shown = []
 
     def write(self, *lines):
         self.driver.stdin.write("".join(line + "\n" for line in lines).encode())
@@ -93,20 +94,25 @@ class Runner:
         lines += [f"env {words(item)}" for item in session["env"].items()]
         if session.get("second"):
             lines.append(f"second {words(session['second'])}")
+        if session.get("show"):
+            lines.append("show")
         if session.get("input") is not None:
             lines.append(f"input /t/{session['input']}")
+        program = programs.PROGRAMS[session["program"]]
         for goal, keys, rest in session["steps"]:
             if goal == "resize":
-                lines.append("size %d %d" % tuple(keys))
+                lines.append("size %d %d %s" % (*keys, words([session.get("redraw", program.redraw)])))
             elif goal == "terminal":
                 lines.append(f"terminal {keys}")
             else:
                 lines.append(f"keys {rest} {words([keys])}")
         self.write(*lines, "go")
-        program, slow, found = programs.PROGRAMS[session["program"]], [], None
+        slow, found = [], None
         while True:
             word, *rest = self.line().split(" ", 3)
-            if word == "slow":
+            if word == "shown":
+                self.shown.append(["".join(self.line() for _ in range(int(self.line()))) for _ in "ab"])
+            elif word == "slow":
                 slow.append([int(rest[0]), int(rest[1]) / 10, int(rest[2]) / 10])
             elif word == "differs":
                 screens = []
@@ -115,6 +121,9 @@ class Runner:
                 number, last, tail = int(rest[0]), rest[1] == "1", rest[2].split(" ", 1)
                 ended = json.loads(tail[1].replace("None", "null").replace("Some(", "").replace(")", ""))
                 one, two = (program.plain(parts(screen)) for screen in screens)
+                if session.get("show") and last:
+                    self.write("go")
+                    continue
                 if one == two and ended == [None, None] and (tail[0] == "true" or last):
                     self.write("go")
                     if tail[0] == "true":
@@ -206,7 +215,10 @@ def work(job):
                       "TZ": "UTC", **session.get("env", {})}
     session["files"] = {"h": None, **session["files"]}
     runner = work.runner
+    start = time.time()
     found, slow = runner.run(session)
+    if os.environ.get("TIMES"):
+        print(index, "%.2f" % (time.time() - start), len(session["steps"]), found and (found["kind"], found["step"]), file=sys.stderr, flush=True)
     slow = [[session["steps"][number - 1][0], *times] for number, *times in slow if number <= len(session["steps"])]
     if found is None:
         return name, index, None, None, slow, len(session["steps"])

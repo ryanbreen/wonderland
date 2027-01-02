@@ -101,6 +101,13 @@ impl Place {
             }
             own.tail = own.tail.max(own.start);
         }
+        if let Some((_, at)) = own.quote.filter(|(_, at)| *at > own.start) {
+            // The text in quotes is a name of its own, except in a path.
+            if !line[own.start..at].contains(&b'/') {
+                own.start = at;
+                own.tail = own.tail.max(at);
+            }
+        }
         own.command = first && own.start == word;
         own
     }

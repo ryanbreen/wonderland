@@ -645,6 +645,9 @@ impl Shell {
                     let trapped = self.traps.traps_interrupt();
                     let interrupt = self.traps.interrupting() == Some(SIGINT);
                     let mut shown = 0;
+                    if interrupt && drawing.editor.forget_changes() {
+                        drawing.draw();
+                    }
                     if interrupt && drawing.editor.settings.is(Switch::EchoControlCharacters) {
                         // The key is that of the terminal's settings.
                         let key = raw.modes.c_cc[cc::VINTR];

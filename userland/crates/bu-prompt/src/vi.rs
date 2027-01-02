@@ -66,6 +66,8 @@ pub struct Vi {
     pub replaced: usize,
     /// Whether `.` runs a change now.
     repeating: bool,
+    /// Whether the cursor stays after the last character this time.
+    pub stays: bool,
 }
 
 impl Vi {
@@ -100,6 +102,11 @@ impl Vi {
             };
         }
     }
+}
+
+/// Whether a character belongs to a word for `vi-unix-word-rubout`. A control character does.
+fn joins(c: char) -> bool {
+    Words::Plain.has(c) || c.is_control() && !matches!(c, '\t' | '\n')
 }
 
 /// How a character takes part in words.
@@ -184,13 +191,11 @@ impl Editor {
                 self.point -= self.before(self.point);
             }
             // After blanks, it looks from the last character on.
-            other = !self.char_before().is_some_and(|c| Words::Plain.has(c));
+            other = !self.char_before().is_some_and(joins);
             self.point -= self.before(self.point);
         }
-        other |= !self.char_before().is_some_and(|c| Words::Plain.has(c));
-        while self
-            .char_before()
-            .is_some_and(|c| Words::Plain.has(c) != other)
+        other |= !self.char_before().is_some_and(joins);
+        while self.char_before().is_some_and(|c| joins(c) != other)
         {
             self.point -= self.before(self.point);
         }
@@ -373,6 +378,10 @@ impl Editor {
             operator.times = self.times();
         }
         self.vi.operator = Some(operator);
+        if !self.vi.repeating {
+            // Without a motion that fits, `.` does nothing.
+            self.vi.repeat = self.vi.typed.clone();
+        }
         Fine
     }
 
@@ -393,6 +402,10 @@ impl Editor {
     /// The character that a command waited for.
     pub(crate) fn vi_character(&mut self, wait: Wait, text: &[u8]) -> Done {
         let operator = self.vi.operator.take();
+        if text == [ESCAPE] && !self.vi.repeating {
+            // It can begin the sequence of another key.
+            self.push_back(text);
+        }
         let mark = text.first().map(|b| usize::from(b.wrapping_sub(b'a')));
         let mark = mark.filter(|&mark| mark < 26);
         let cancelled = text == [ESCAPE];
@@ -405,6 +418,9 @@ impl Editor {
             }
             Wait::Replace => {
                 self.vi.typed.text = text.to_vec();
+                if self.line.is_empty() {
+                    self.end_change();
+                }
                 (ViChangeChar, self.replace_characters(text))
             }
             Wait::SetMark => {
@@ -522,7 +538,10 @@ impl Editor {
     fn redo(&mut self, history: &mut History, host: &mut dyn Host) -> Done {
         let mut repeat = self.vi.repeat.clone();
         let Some(function) = repeat.function else {
-            return Alert;
+            // Before any change, this is like typing nothing.
+            self.remember(Change::Begin);
+            self.begin_insert();
+            return Fine;
         };
         let given = self.count;
         let count = given.or(repeat.count);
@@ -777,12 +796,14 @@ impl Editor {
             ViPut => {
                 self.begin_change(function, key);
                 self.end_change();
-                let Some(text) = self.kills.get(self.kill).cloned() else {
-                    return Alert;
-                };
                 if !big {
                     self.point += self.after(self.point);
                 }
+                let Some(text) = self.kills.get(self.kill).cloned() else {
+                    // The cursor has made room for it.
+                    self.vi.stays = true;
+                    return Alert;
+                };
                 self.put(&text.repeat(self.times().clamp(1, 1 << 10) as usize));
                 if self.point > 0 {
                     self.point -= self.before(self.point);
@@ -822,12 +843,7 @@ impl Editor {
                 Fine
             }
             ViTildeExpand => {
-                let start = self.point;
-                self.point += self.after(self.point);
                 self.run(TildeExpand, &[key], history, host);
-                if self.point == start + 1 {
-                    self.point = start + self.after(start);
-                }
                 self.remember(Change::Begin);
                 self.begin_insert();
                 Fine
@@ -856,6 +872,17 @@ impl Editor {
                 let rest = &self.line[self.point..];
                 let blank = rest.iter().position(|b| b" \t\n".contains(b));
                 self.point += blank.unwrap_or(rest.len());
+                if self.line[..self.point].trim_ascii().is_empty() {
+                    // There is no word yet, and that is the only match.
+                    return match key {
+                        b'=' => Ask(Step::Show(b"\n".to_vec())),
+                        _ => {
+                            self.insert_text(if key == b'*' { b" " } else { b"/" });
+                            self.end_vi_completion(Complete);
+                            Fine
+                        }
+                    };
+                }
                 let how = match key {
                     b'*' => InsertCompletions,
                     b'=' => PossibleCompletions,

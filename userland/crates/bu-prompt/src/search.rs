@@ -110,6 +110,7 @@ impl Editor {
             self.undone.insert(self.place, changes);
         }
         self.place = place;
+        self.is_old = place < history.len();
         let text = self.text_of(place, history);
         let changes = self.undone.remove(&place).unwrap_or_default();
         self.load(text, changes);
@@ -196,6 +197,8 @@ impl Editor {
             b'\r' | b'\n' => {
                 if !search.typed.is_empty() {
                     self.plain = std::mem::take(&mut search.typed);
+                    // A new text is looked for from this command on.
+                    self.last = None;
                 } else if self.plain.is_empty() {
                     self.finish(Function::ViSearch);
                     return Alert;
@@ -223,6 +226,11 @@ impl Editor {
                 }
             }
             0x15 => search.typed.clear(),
+            0x17 => {
+                let blank = |b: &u8| matches!(b, b' ' | b'\t' | b'\n');
+                while search.typed.pop_if(|b| blank(b)).is_some() {}
+                while search.typed.pop_if(|b| !blank(b)).is_some() {}
+            }
             _ => search.typed.push(byte),
         }
         self.pending = Pending::Plain(search);
@@ -286,7 +294,13 @@ impl Editor {
         self.replace(0..end, &text);
         self.point = 0;
         self.mark = self.line.len();
-        let at = contains(&self.line, &wanted).filter(|&at| at > 0);
+        let parts = || self.line.windows(wanted.len());
+        let at = if back {
+            parts().rposition(|part| part == wanted)
+        } else {
+            parts().position(|part| part == wanted)
+        };
+        let at = at.filter(|&at| at > 0);
         if let Some(at) = at {
             self.point = at;
             self.mark = self.point + wanted.len();
@@ -481,6 +495,10 @@ impl Editor {
             Mode::Command => Mode::Insert,
             mode => mode,
         });
+        if self.mode == Mode::Command && matches!(search.keys[..], [8 | DELETE]) {
+            // There, this key only moves the cursor.
+            return self.end_incremental(*search, history, host);
+        }
         let is_ended = match &self.settings.terminators {
             Some(keys) => keys.contains(&byte),
             None => matches!(byte, ESCAPE | b'\n'),
@@ -498,6 +516,11 @@ impl Editor {
             Some(Binding::Run(function)) => Some(*function),
             _ => None,
         };
+        // This key ends a search also where it has no command.
+        let function = match search.keys[..] {
+            [7] if function == Some(Function::SelfInsert) => Some(Function::Abort),
+            _ => function,
+        };
         use Function::{
             Abort, BackwardDeleteChar, ForwardSearchHistory, QuotedInsert, ReverseSearchHistory,
             SelfInsert, UnixWordRubout, ViUnixWordRubout, Yank,
@@ -510,7 +533,7 @@ impl Editor {
                 let turned = std::mem::replace(&mut search.back, back) != back;
                 if search.text.is_empty() {
                     search.text = self.searched.clone();
-                    if search.text.is_empty() {
+                    if search.text.is_empty() && !turned {
                         self.pending = Pending::Incremental(search);
                         return Fine;
                     }
@@ -554,6 +577,7 @@ impl Editor {
                 let more = self.line[from..self.point].to_vec();
                 self.point = saved;
                 if more.is_empty() {
+                    search.failed |= search.text.is_empty();
                     self.pending = Pending::Incremental(search);
                     return Alert;
                 }
@@ -571,13 +595,14 @@ impl Editor {
                 search.text.extend(more);
                 self.go_on(search, false, history)
             }
-            Some(QuotedInsert) => {
+            Some(QuotedInsert) if byte == 0x16 => {
                 search.keys.clear();
                 search.quoted = true;
                 self.pending = Pending::Incremental(search);
                 Fine
             }
-            Some(SelfInsert) => {
+            // Vi's insert mode has control characters that insert themselves, and they do so here.
+            Some(SelfInsert) if byte >= b' ' => {
                 search.text.append(&mut search.keys);
                 let partial = std::str::from_utf8(&search.text);
                 if !self.bytewise && partial.is_err_and(|error| error.error_len().is_none()) {
@@ -613,7 +638,9 @@ impl Editor {
             // The cursor stands where the search ran out.
             self.point = if search.back { 0 } else { self.line.len() };
         }
-        self.mark = search.point.min(self.line.len());
+        if search.place == self.place {
+            self.mark = search.point.min(self.line.len());
+        }
         self.region = Region::default();
         self.finish(Function::ReverseSearchHistory);
         // Escape ends the search, and nothing more.

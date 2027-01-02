@@ -281,7 +281,7 @@ impl Drawing<'_> {
             let shows = settings.colors[0]
                 .as_ref()
                 .map_or(true, |own| !own.is_empty());
-            let region = if shows && settings.is(Switch::EnableActiveRegion) {
+            let region = if shows && (settings.is(Switch::EnableActiveRegion) || self.editor.has_exchanged()) {
                 region
             } else {
                 0..0

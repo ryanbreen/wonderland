@@ -161,8 +161,10 @@ impl Known<'_> {
             // The key for variables also completes a name alone.
             _ => [b"", b""],
         };
+        // Those without a value are only names.
         let names = shell.names().filter(|own| own.starts_with(name));
         let mut names: Vec<_> = names.cloned().collect();
+        names.retain(|own| shell.shows_name(own));
         let whole = |own: &Bytes| [signs[0], own, signs[1]].concat();
         names.sort_unstable();
         let first = names.first().filter(|_| names.len() == 1);
@@ -228,9 +230,19 @@ impl Known<'_> {
 
     fn commands(&self, shell: &mut Shell) -> Option<Matches> {
         if self.is_simple() {
-            let names = shell.command_names(&self.typed, self.settings);
+            let mut names = shell.command_names(&self.typed, self.settings);
+            if names.is_empty() {
+                // Only a directory can begin the path of a command.
+                let mut found = self.files(shell)?;
+                found.names.retain(|name| is_directory(name) && *name != self.typed);
+                self.finish(&mut found);
+                return Some(found);
+            }
+            if !names.contains(&self.typed) && is_directory(&self.typed) {
+                names.push(self.typed.clone());
+                names.sort_unstable();
+            }
             return Some(Matches {
-                ready: true,
                 commands: true,
                 ..self.matches(names, b" ")
             });
@@ -495,6 +507,8 @@ impl Words<'_> {
             let above = if shell.typing.goes_on { above } else { b"" };
             Parser::starts_command(&[above, &line[..place.start]].concat(), shell)
         };
+        // A quote alone begins the name of a file.
+        place.command &= place.quote.is_none_or(|(_, at)| at + 1 < point);
         let word = Known(Word::new(line, place, settings));
         let some = |found: Option<Matches>| found.filter(|found| !found.names.is_empty());
         match kind {

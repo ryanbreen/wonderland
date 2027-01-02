@@ -14,7 +14,7 @@ use crate::{
     shell::{Flow, Shell, Unwind},
     toggles::Toggle,
     traps,
-    variables::{Own, Value, Variable},
+    variables::{Value, Variable},
 };
 use bu_prompt::{
     commands::{Said, Speaks},
@@ -192,10 +192,9 @@ impl Completes for Shell {
             Action::SetOpt => sorted(&mut self.known_options().iter().map(|(_, name)| *name)),
             Action::Shopt => words(&mut crate::toggles::all_names()),
             Action::Signal => traps::conditions(),
-            // `FUNCNAME` has no value outside a function.
             Action::Variable => {
-                let calls = !self.calls.is_empty();
-                wants(&|v| calls || v.own != Some(Own::Functions))
+                let names = self.names().filter(|name| self.shows_name(name));
+                with_start(names.cloned(), word)
             }
             Action::Command => {
                 let settings = self.typing.editor.settings.clone();

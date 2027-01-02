@@ -1,6 +1,6 @@
 //! Completion of the word before the cursor.
 use crate::{
-    editor::{Alert, Ask, Done, Editor, Fine, Host, Pending, Step},
+    editor::{Alert, Ask, Change, Done, Editor, Fine, Host, Pending, Step},
     functions::Function::{self, *},
     history::History,
     keys,
@@ -91,11 +91,20 @@ impl Matches {
     }
 
     fn mark(&self, at: usize, host: &mut dyn Host) -> Option<u8> {
+        if let Some(look) = self.looks.get(at).filter(|_| self.files) {
+            return look.mark;
+        }
+        if self.commands {
+            // Every program can run, so only a link says something, or a folder here.
+            let name = &self.names[at];
+            if is_directory(name) {
+                return Some(b'/');
+            }
+            let path = host.program(name)?;
+            return host.kind_of(&path).filter(|kind| *kind == b'@');
+        }
         if !self.files {
             return None;
-        }
-        if let Some(look) = self.looks.get(at) {
-            return look.mark;
         }
         let path = [&self.directory[..], &self.names[at]].concat();
         host.kind_of(&path)
@@ -290,6 +299,9 @@ impl Editor {
         if let Some(at) = matches.names.iter().position(|own| own == name) {
             suffix = matches.slash(at, &self.settings, host).unwrap_or(suffix);
         }
+        if matches.commands && is_directory(name) {
+            suffix = b"/".to_vec();
+        }
         if suffix == b"/" {
             // The quote ends before the slash where the name needs it.
             let quote = matches.quote.filter(|_| host.needs_quotes(&path));
@@ -320,7 +332,8 @@ impl Editor {
         }
         self.menu = None;
         // A key that changed the word is the first one for the new word.
-        let again = self.last == self.now && self.now.is_some() && !self.completed;
+        let words = self.now == Some(DynamicCompleteHistory);
+        let again = self.last == self.now && self.now.is_some() && (words || !self.completed);
         let given = self.given.take();
         if given.is_none() && kind == Kind::Any && host.makes(&self.line, self.point) {
             self.pending = Pending::Matches(how);
@@ -331,6 +344,13 @@ impl Editor {
         }
         self.completed = false;
         let found = given.or_else(|| host.matches(&self.line, self.point, kind, &self.settings));
+        let found = found.map(|mut found| {
+            // For vi, nothing is the pattern that finds all files but hidden ones.
+            if kind == Kind::Paths && found.typed == 0 {
+                found.names.retain(|name| !name.starts_with(b"."));
+            }
+            found
+        });
         let Some(mut matches) = found.filter(|found| !found.names.is_empty()) else {
             return Alert;
         };
@@ -341,6 +361,9 @@ impl Editor {
             InsertCompletions => {
                 let names = std::mem::take(&mut matches.names);
                 let names = names.iter().map(|name| {
+                    if matches.opens && matches.quote.is_some() && !host.needs_quotes(name) {
+                        return [&matches.head[..], name].concat();
+                    }
                     let mut text = self.quoted(name, &matches, host);
                     text.extend(matches.quote);
                     text
@@ -407,9 +430,7 @@ impl Editor {
                 self.replace(start..self.point, &text);
             }
             // The first undo takes only this.
-            if !after.is_empty() {
-                self.replace(self.point..self.point, &after);
-            }
+            self.insert_text(&after);
             return Fine;
         }
         let start_of_all = self.shared(&matches, &old);
@@ -428,9 +449,13 @@ impl Editor {
         }
         if changed {
             self.replace(start..self.point, &text);
+        } else {
+            // The key counts for the next undo also when it put nothing.
+            self.remember(Change::Begin);
+            self.remember(Change::End);
         }
         let at_once = self.settings.is(Switch::ShowAllIfAmbiguous)
-            || self.settings.is(Switch::ShowAllIfUnmodified) && !changed;
+            || self.settings.is(Switch::ShowAllIfUnmodified) && !changed && !words;
         if at_once || again && !changed {
             return self.list(&matches, host);
         }
@@ -525,7 +550,10 @@ impl Editor {
 
     pub(crate) fn list(&mut self, matches: &Matches, host: &mut dyn Host) -> Done {
         let marks = self.settings.is(Switch::VisibleStats);
-        let start = common(&matches.names, false).len();
+        let mut start = common(&matches.names, false).len();
+        if matches.names.len() == 1 {
+            start = 0;
+        }
         let paint = Paint::new(
             &host.colors(),
             self.settings.is(Switch::ColoredCompletionPrefix),
@@ -537,6 +565,10 @@ impl Editor {
             // The name of a user has its slash already.
             let slashed = !matches.files && text.starts_with(b"~") && text.ends_with(b"/");
             let mut mark = None;
+            if matches.commands {
+                mark = matches.mark(at, host);
+                mark = mark.filter(|kind| marks || *kind == b'/');
+            }
             if matches.files {
                 let end = text.len().saturating_sub(1);
                 let slash = text[..end].iter().rposition(|&b| b == b'/');
@@ -544,11 +576,12 @@ impl Editor {
                 text.drain(..slash);
                 shared = shared.saturating_sub(slash);
                 let kind = matches.mark(at, host);
-                let kind = kind.filter(|kind| marks || *kind == b'/');
+                let slashes = self.settings.is(Switch::MarkDirectories);
+                let kind = kind.filter(|kind| marks || *kind == b'/' && slashes);
                 mark = kind.filter(|_| !name.ends_with(b"/"));
             }
             if let Ok(most @ 1..) = usize::try_from(self.settings.prefix_length) {
-                if shared > most {
+                if shared > most && matches.names.len() > 1 {
                     text.splice(..shared, *b"...");
                     shared = 0;
                 }
