@@ -1,0 +1,3 @@
+set -u
+declare -i a=b
+echo in

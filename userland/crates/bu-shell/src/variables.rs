@@ -825,10 +825,11 @@ impl Shell {
         } else {
             [command, b": "].concat()
         };
-        self.error(&[&prefix[..], message].concat());
         if message.ends_with(arith::UNBOUND) {
+            self.error(message);
             return self.fail_expansion();
         }
+        self.error(&[&prefix[..], message].concat());
         self.discard()
     }
 

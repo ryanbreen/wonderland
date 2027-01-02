@@ -454,9 +454,11 @@ impl Vm {
         let rank = |v: &Value| match v {
             Num(_) | Big(_) | Bool(_) => 1,
             _ if v.is_input() && v.numeric().is_some() => 1,
-            _ if v.bytes().is_some() => 2,
+            _ if v.bytes().is_some() => 3,
+            // A field that a record does not have comes after the numbers.
+            Blank | Absent => 2,
             _ if v.is_unset() => 0,
-            _ => 3,
+            _ => 4,
         };
         let numbers = |v: &Value, w: &Value| {
             let context = exact?;
@@ -467,12 +469,13 @@ impl Vm {
             let (rank, n) = match key {
                 "@ind_num" => (0, prefix(&i.text())),
                 // Those of -M do not fit in a double.
-                "@val_num" if exact.is_none() => (0, v.num()),
+                "@val_num" if rank(v) == 0 => (0, f64::NEG_INFINITY),
+                "@val_num" if exact.is_none() => (1, v.num()),
                 "@val_type" => match rank(v) {
                     1 => (1, v.num()),
                     rank => (rank, 0.),
                 },
-                _ => (0, 0.),
+                _ => (1, 0.),
             };
             (rank, n, at)
         };
@@ -486,7 +489,7 @@ impl Vm {
                     .unwrap_or_else(|| number_order(x, y))
                     .then_with(|| compare(&v.plain(), &w.plain())),
                 "@val_str" => compare(&v.plain(), &w.plain()),
-                "@val_type" if r == 2 => compare(&v.plain(), &w.plain()),
+                "@val_type" if r == 3 => compare(&v.plain(), &w.plain()),
                 "@val_type" => number_order(x, y).then_with(|| v.cmp_value(w, exact)),
                 _ => Ordering::Equal,
             });

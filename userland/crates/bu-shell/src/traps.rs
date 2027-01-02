@@ -1154,13 +1154,14 @@ impl Shell {
 
     /// The same for a command that fails after `set -e`. The functions that run
     /// have lost their variables by then, and the action still has their names
-    /// and parameters. A subshell keeps all of it. A function or a built-in
-    /// with redirections ends before the action, with all that runs in it.
-    pub fn run_failure_action(&mut self) {
+    /// and parameters. A subshell keeps all of it. After a `simple` command, the
+    /// innermost function or built-in with redirections ends before the action,
+    /// with all that runs in it. Other commands leave even that open.
+    pub fn run_failure_action(&mut self, simple: bool) {
         if !self.ends_in_place() {
             return;
         }
-        self.failing = self.redirected > 0;
+        self.failing = simple && self.redirected > 0;
         if self.failing || self.traps.exiting || !self.traps.actions.contains_key(&EXIT) {
             return;
         }

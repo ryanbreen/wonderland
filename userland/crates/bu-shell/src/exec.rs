@@ -487,19 +487,19 @@ impl Shell {
     /// Run the traps that a finished command kept waiting, and then apply
     /// `set -e` to it.
     pub fn check(&mut self) -> Flow {
-        self.check_for(self.traps.pseudo)
+        self.check_for(self.traps.pseudo, false)
     }
 
     /// The same, with the trap for ERR only if it was there already when the
     /// command began, which can be a function that sets it.
-    fn check_for(&mut self, watched: bool) -> Flow {
+    fn check_for(&mut self, watched: bool, simple: bool) -> Flow {
         self.check_signals()?;
         if self.status != 0 && !self.guarded {
             if watched {
                 self.run_pseudo(ERR)?;
             }
             if self.option(Opt::ErrExit) {
-                self.run_failure_action();
+                self.run_failure_action(simple);
                 return Err(Unwind::Exit);
             }
         }
@@ -1264,7 +1264,7 @@ impl Shell {
                 // The shell that started the process sees the failure.
                 return self.check_signals();
             }
-            return self.check_for(watched);
+            return self.check_for(watched, true);
         }
         if command.redirects.is_empty() {
             let result = self.compound(command, tail, starts);
@@ -2455,7 +2455,7 @@ impl Shell {
         }
         if redirected && self.failing && result.is_err() {
             self.restore(scope);
-            self.run_failure_action();
+            self.run_failure_action(false);
         }
         result
     }

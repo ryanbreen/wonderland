@@ -347,3 +347,5 @@ exit-with-two-numbers	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed
 times-with-option	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
 errexit-script-missing	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
 posix-trace-control	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
+errexit-action-in-redirected-function	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
+nounset-integer	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
