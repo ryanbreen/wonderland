@@ -1,0 +1,3 @@
+#!/bin/sh
+# The script knows Linux, and the machine may be another one.
+case "$*" in -m | -p) echo aarch64 ;; -o) echo GNU/Linux ;; -r) echo 6.12.0 ;; "" | -s) echo Linux ;; *) echo Linux aarch64 ;; esac

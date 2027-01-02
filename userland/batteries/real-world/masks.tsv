@@ -38,8 +38,9 @@ vsix	/work/out.vsix	jq/real-world/cline-add-endpoints	(?s)\A.+\Z	{archive}	The o
 large-date	stdout,stderr,files	batteries/large-scripts/bpkg,batteries/large-scripts/hbase	\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [A-Z][a-z]{2} [ 0-9]\d \d\d:\d\d:\d\d UTC 20\d\d\b	{now}	When the script ran.
 large-seconds	files	batteries/large-scripts/fasd	\|1[78]\d{8}$	|{now}	Seconds since 1970, when a file was used.
 large-clitest	files	batteries/large-scripts/clitest	\bclitest\.(?!X{6})[A-Za-z0-9]{6}\b	clitest.{temporary}	mktemp draws the name at random. Its template is compared.
-large-ps	stdout	batteries/large-scripts/tomcat	^user +\d+( +\d+ +\d+) \d\d:\d\d	user {pid}\1 {now}	A line of ps about the server.
 large-tomdoc	files	batteries/large-scripts/tomdoc-sh	(test-results/[\w-]+)\.\d+	\1.{pid}	The test script names its counts by its process.
 large-now	stdout,stderr,files	batteries/large-scripts/bash-concurrent,batteries/large-scripts/bash-utility,batteries/large-scripts/hbase,batteries/large-scripts/server-log-report	\b20\d\d-\d\d-\d\d[@T ]\d\d:\d\d:\d\d	{now}	When the script ran.
 large-epoch	stdout	batteries/large-scripts/bash-utility	-?\d{7,}(-?\d{7,})*(?===|$)	{now}	Seconds since 1970, which the functions count from the present.
 large-pids	stdout,stderr	batteries/large-scripts/hbase,batteries/large-scripts/tomcat,batteries/large-scripts/zookeeper	(?<=kill: \()\d+(?=\))|(?<=PID[ =:])\d+|(?<=PID: )\d+|(?<=process )\d+	{pid}	The kernel numbers the processes that the script starts.
+large-host	stdout,stderr	batteries/large-scripts/hbase	(?<=hbase-user-master-)(test|breenix)\b	{host}	The name of the machine is in those of the server's files.
+large-ps	stdout	batteries/large-scripts/tomcat	^(user|tester) +\d+ +(\d+ +\d+) \d\d:\d\d	{user} {pid} \2 {now}	A line of ps about the server.

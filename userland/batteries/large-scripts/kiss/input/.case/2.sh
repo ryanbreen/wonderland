@@ -1,2 +1,2 @@
-export PATH=/work/.case/bin:$PATH KISS_PATH='/work/repo' KISS_ROOT='/work/root' KISS_SU='env' KISS_PROMPT='0' KISS_COLOR='0' LOGNAME='user'
+export PATH=/work/.case/bin:$PATH KISS_PATH='/work/repo' KISS_ROOT='/work/root' KISS_SU='env' KISS_PROMPT='0' KISS_COLOR='0' LOGNAME=$(id -un)
 echo x > root/etc/a.conf; echo '1.1 1' > repo/a/version; ./kiss b a; ./kiss i a; find root/etc; ./kiss r a; ./kiss r b; ./kiss r a; ./kiss l; ./kiss b c; echo "= $?"; ./kiss alternatives; ./kiss owns /usr/bin/a; ./kiss upgrade; ./kiss download a; ./kiss nosuch; ./kiss clean; ls contrib
