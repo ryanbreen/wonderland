@@ -43,6 +43,12 @@ pub fn describe(settings: &Settings, name: &OsStr) -> (Vec<u8>, bool) {
         Err(e) if settings.strict => return (failure("ERROR: cannot stat", &e), true),
         Err(e) => return (failure("cannot open", &e), false),
     };
+    if metadata.is_dir() && no_code(settings).is_some() && !(settings.mime_type || settings.charset)
+    {
+        // Such a code is in the contents, and a folder has none to read.
+        let error = io::Error::from_raw_os_error(bu_sys::errno::EISDIR);
+        return (failure("ERROR: cannot read", &error), true);
+    }
     if let Some(text) = special(settings, name, &metadata) {
         return (text, false);
     }

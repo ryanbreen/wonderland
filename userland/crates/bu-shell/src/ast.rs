@@ -245,6 +245,8 @@ impl List {
 pub struct Item {
     pub and_or: AndOr,
     pub background: bool,
+    /// Whether a new line, and no semicolon, ends it.
+    pub lined: bool,
     /// The first line of the source, which names a background job.
     pub text: Rc<[u8]>,
 }

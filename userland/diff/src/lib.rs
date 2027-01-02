@@ -351,7 +351,14 @@ fn run(
     }
     if from.is_none() && to.is_none() {
         if names.len() < 2 {
-            let last = args.last().map_or(b"diff".as_slice(), |s| s.as_bytes());
+            // The operands come last, wherever they were.
+            let last = job
+                .p
+                .operands
+                .last()
+                .copied()
+                .or(args.last().map(|s| s.as_os_str()));
+            let last = last.map_or(b"diff".as_slice(), |s| s.as_bytes());
             return Err(usage(&[b"missing operand after '", last, b"'"]));
         }
         if let Some(name) = names.get(2) {

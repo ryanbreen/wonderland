@@ -306,3 +306,41 @@ pub(super) fn missing(tar: bool, old: bool, letter: u8) -> io::Error {
     }
     usage(tar, format!("option requires an argument -- '{letter}'"))
 }
+
+/// The words of a line of options in a list of names, with quotes and escapes as in a string of
+/// C, or `None` where a quote does not end.
+pub fn words(line: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let (mut words, mut word, mut quote) = (Vec::new(), None::<Vec<u8>>, None);
+    let mut rest = line;
+    while let [b, after @ ..] = rest {
+        rest = after;
+        match b {
+            _ if quote == Some(*b) => quote = None,
+            b'"' | b'\'' if quote.is_none() => {
+                quote = Some(*b);
+                word.get_or_insert_default();
+            }
+            b' ' | b'\t' if quote.is_none() => words.extend(word.take()),
+            b'\\' if quote != Some(b'\'') => {
+                let word = word.get_or_insert_default();
+                let [escaped, after @ ..] = rest else {
+                    break;
+                };
+                rest = after;
+                word.push(match escaped {
+                    b'a' => 7,
+                    b'b' => 8,
+                    b'f' => 12,
+                    b'n' => b'\n',
+                    b'r' => b'\r',
+                    b't' => b'\t',
+                    b'v' => 11,
+                    &other => other,
+                });
+            }
+            _ => word.get_or_insert_default().push(*b),
+        }
+    }
+    words.extend(word);
+    quote.is_none().then_some(words)
+}

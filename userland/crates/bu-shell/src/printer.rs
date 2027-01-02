@@ -56,6 +56,24 @@ struct Printer {
     inside: bool,
     /// Whether these are the commands of a script, for `--pretty-print`.
     script: bool,
+    /// Whether these are the commands of `$(...)`, which keep their lines.
+    lined: bool,
+}
+
+/// The commands of `$(...)`, without the parentheses.
+pub fn substituted(list: &List) -> Bytes {
+    let mut printer = Printer {
+        lined: true,
+        ..Printer::default()
+    };
+    printer.list(list);
+    // Two parentheses would begin an expression.
+    let blank: &[u8] = if printer.out.starts_with(b"(") {
+        b" "
+    } else {
+        b""
+    };
+    [blank, &printer.out].concat()
 }
 
 /// The text of a word that is kept as its source.
@@ -113,12 +131,18 @@ impl Printer {
                     self.put(" ");
                 }
                 self.put(if i < last { " " } else { "" });
+            } else if i < last && self.lined && item.lined {
+                self.end("");
+                self.out.push(b'\n');
+                if self.inside {
+                    self.newline();
+                }
             } else if i < last {
                 self.skips |= i == 0 && !self.bodies.is_empty();
                 self.end(";");
                 if self.inside {
                     self.newline();
-                } else if self.script || !self.out.ends_with(b"\n") {
+                } else if self.script || self.lined || !self.out.ends_with(b"\n") {
                     self.put(" ");
                 }
             } else {
@@ -213,18 +237,7 @@ impl Printer {
                 self.put(" )");
             }
             Kind::For(each) => {
-                self.put(if each.menu { "select " } else { "for " });
-                self.out.extend(&each.name);
-                self.put(" in ");
-                match &each.words {
-                    Some(words) => {
-                        for (i, word) in words.iter().enumerate() {
-                            self.put(if i > 0 { " " } else { "" });
-                            self.word(word);
-                        }
-                    }
-                    None => self.put("\"$@\""),
-                }
+                self.each(each);
                 self.put(";");
                 self.do_group(&each.body);
             }
@@ -289,6 +302,22 @@ impl Printer {
         for redirect in &command.redirects {
             self.separate(start);
             self.redirect(redirect);
+        }
+    }
+
+    /// The start of a loop over words.
+    fn each(&mut self, each: &For) {
+        self.put(if each.menu { "select " } else { "for " });
+        self.out.extend(&each.name);
+        self.put(" in ");
+        match &each.words {
+            Some(words) => {
+                for (i, word) in words.iter().enumerate() {
+                    self.put(if i > 0 { " " } else { "" });
+                    self.word(word);
+                }
+            }
+            None => self.put("\"$@\""),
         }
     }
 
@@ -660,6 +689,26 @@ impl Shell {
         }
         let text = b": error importing function definition for `";
         self.error_text(&[own, &text[..], name, b"'\n"].concat());
+    }
+
+    /// The start of a loop or a `case`, which has this end, as the trace shows
+    /// it.
+    pub fn header_text(&self, header: &[u8], end: &[u8]) -> Bytes {
+        let header = header.trim_ascii_end();
+        let text = [header, b"\n", end, b"\n"].concat();
+        let list = parse(text, self.dialect()).unwrap_or_default();
+        let command = list.0.first().and_then(|i| i.and_or.first.commands.first());
+        let mut printer = Printer::default();
+        match command.map(|command| &command.kind) {
+            Some(Kind::For(each)) => printer.each(each),
+            Some(Kind::Case { word, .. }) => {
+                printer.put("case ");
+                printer.word(word);
+                printer.put(" in");
+            }
+            _ => return header.to_vec(),
+        }
+        printer.out
     }
 
     /// The text of each process of a job of bash, which has `count` of them.

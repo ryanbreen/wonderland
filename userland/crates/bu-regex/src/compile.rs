@@ -854,7 +854,9 @@ impl Parser<'_> {
         };
         let is_plain = self.prog.charset == Charset::Bytes || items.iter().all(is_plain);
         let places = if is_plain { None } else { (self.places)() };
-        if self.prog.icase {
+        // The bytes of the C locale are taken as they are, and a letter is in the range if
+        // either of its cases is.
+        if self.prog.icase && self.prog.charset != Charset::Bytes {
             self.capitals(items, places.is_none());
         }
         for item in items {
@@ -881,15 +883,10 @@ impl Parser<'_> {
     /// Without case, a range goes from the capital of its first end to that of its
     /// last, and a letter is in it if its capital is.
     fn capitals(&self, items: &mut Vec<Item>, by_number: bool) {
-        let bytes = self.prog.charset == Charset::Bytes;
-        let upper = |c: char| match bytes {
-            true => c.to_ascii_uppercase(),
-            false => super::upper(c),
-        };
         let mut rest = Vec::new();
         for item in items.iter_mut() {
             let Item::Range(lo, hi) = item else { continue };
-            (*lo, *hi) = (upper(*lo), upper(*hi));
+            (*lo, *hi) = (super::upper(*lo), super::upper(*hi));
             // The small letters between its ends are in it only by their capitals.
             if by_number && ('B'..='`').contains(lo) && *hi > 'z' {
                 rest.push(Item::Range('{', *hi));

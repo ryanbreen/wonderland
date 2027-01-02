@@ -20,7 +20,11 @@ fn passwords(head: &[u8]) -> Option<Match> {
     match kind.get(..4)? {
         b"\x65\xfb\x4b\xb5" => {
             text.extend(b" 1.x KDB");
-            let numbers = [(48, "groups"), (52, "entries"), (120, "key transformation rounds")];
+            let numbers = [
+                (48, "groups"),
+                (52, "entries"),
+                (120, "key transformation rounds"),
+            ];
             for (at, what) in numbers {
                 let Some(count) = le32(head, at) else { break };
                 say!(text, ", {count} {what}");

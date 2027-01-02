@@ -1412,7 +1412,7 @@ impl Shell {
             Kind::Case { word, arms } => {
                 let source = command.text.as_ref();
                 if let (true, Some(source)) = (self.option(Opt::XTrace), source) {
-                    self.trace(source.trim_ascii_end())?;
+                    self.trace(&self.header_text(source, b"esac"))?;
                 }
                 if !self.before(command)? {
                     return Ok(());
@@ -1548,6 +1548,9 @@ impl Shell {
     ) -> Flow {
         let line = self.line;
         let mut values = Vec::new();
+        if let (true, Some(text)) = (menu && self.option(Opt::XTrace), &command.text) {
+            self.trace(&self.header_text(text, b"do :; done"))?;
+        }
         match words {
             Some(words) => {
                 for word in words {
@@ -1589,7 +1592,11 @@ impl Shell {
                 }
                 // The body can begin and end the trace.
                 if let (Some(header), true) = (&header, shell.option(Opt::XTrace)) {
-                    shell.trace(header)?;
+                    if shell.bash {
+                        shell.trace(&shell.header_text(header, b"do :; done"))?;
+                    } else {
+                        shell.trace(header)?;
+                    }
                 }
                 if !shell.before(command)? {
                     shell.status = shell.trap_answer;
@@ -1734,9 +1741,6 @@ impl Shell {
         self.status = 0;
         if words.is_empty() {
             return Ok(());
-        }
-        if let (true, Some(text)) = (self.option(Opt::XTrace), &command.text) {
-            self.trace(text)?;
         }
         if !self.before(command)? {
             return Ok(());

@@ -432,6 +432,10 @@ impl Shell {
     /// no value there until a script has asked for one.
     pub fn with_listed<T>(&self, name: &[u8], use_it: impl FnOnce(&Variable) -> T) -> Option<T> {
         let variable = self.variables.get(name)?;
+        // There is none before the first pipeline has ended.
+        if variable.own == Some(Own::Statuses) && self.statuses.is_empty() {
+            return None;
+        }
         let empty = match variable.own {
             _ if variable.reference => None,
             Some(own) if own.waits() && self.read.get() >> own as u32 & 1 == 0 => {

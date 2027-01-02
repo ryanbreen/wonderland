@@ -55,7 +55,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         })
     };
     let mut words = data
-        .split(u8::is_ascii_whitespace)
+        .split(|b| matches!(b, b' ' | b'\t' | b'\n'))
         .filter(|s| !s.is_empty());
     while let Some(a) = words.next() {
         let Some(b) = words.next() else {

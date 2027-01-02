@@ -208,7 +208,11 @@ class Box:
         self.home, self.seed, self.pristine, self.ours = f"{ROOT}/b{number}", None, {}, ours
         shutil.rmtree(self.home, ignore_errors=True)
         os.makedirs(self.home + "/p")
-        os.chmod(self.home + "/p", 0o755)
+        os.mkdir(self.home + "/p/ours")
+        for d in ("/p", "/p/ours"):
+            os.chmod(self.home + d, 0o755)
+        for n in COLUMNS:
+            shutil.copy(f"{ours}/{n}", self.home + "/p/ours")
         self.pipes = {}
         for name, its in (("t", None), ("o", ours)):
             for d in (name, name + ".s", name + ".tmp"):
@@ -317,7 +321,7 @@ class Box:
             left = left - 1 if time.time() < until else 0
             new = {**best, "nodes": nodes}
             k, a, b = self.differs(new)
-            if k and k[0] == kinds[0] and errors(a) <= known and not purpose(new, k, a, b):
+            if k and k[0] == kinds[0] and errors(a) <= known and not purpose(self, new, k, a, b):
                 best = new
                 return True
             return False
@@ -428,8 +432,8 @@ def first(a, b):
 
 # What our commands do otherwise on purpose, as their pages say: the command, what such a difference shows, and why.
 PURPOSE = (
-    ("fold|expand|unexpand|pr|rev|colrm", r"\\x[c-f][0-9a-f]|fgetwc", "columns and characters of UTF-8 in every locale"),
     ("col", r"\\xcc", "a mark stays with its letter"),
+    ("unzip|zipinfo|zip", "#U", "the true names in every locale"),
     ("numfmt", r"\d\.\d", "the decimal number that is written is rounded"),
     ("sed", r"\\xff", "a part of a character has no capital"),
     ("file", "OpenPGP|Public Key", "a name for random bytes"),
@@ -439,15 +443,36 @@ PURPOSE = (
 )
 
 
-def purpose(prog, kinds, a, b):
+# The commands that count the columns and characters of UTF-8 in every locale. Debian's other commands with these of ours do what ours do.
+COLUMNS = ("fold", "expand", "unexpand", "pr", "rev", "colrm")
+
+
+def purpose(box, prog, kinds, a, b):
     """Why a difference is on purpose, if it is."""
     r = record(prog, kinds, a, b)
     shown = "\n".join(r["diff"])
     if prog["kind"] == "sed" and kinds == "T" and a["status"] in (1, 2, 4):
         return "a script with an error makes no file"
+    sizes = lambda x: {n: v[:2] if isinstance(v, tuple) else v for n, v in x["tree"].items()}
     lines = lambda x: [re.sub(rb"(line |err )\d+", rb"\1N", x[n]) for n in ("out", "err")]
     if prog["argv"][0].endswith("bash") and "T" not in kinds and a["status"] == b["status"] and lines(a) == lines(b):
         return "the numbers of the lines after a pipeline in a group"
+    if prog["kind"] == "awk" and "X" not in kinds and "E" not in kinds and sorted(a["out"]) == sorted(b["out"]):
+        text = source(prog)
+        if re.search(r'\|\s*"', text) and sizes(a) == sizes(b):
+            return "whole lines go out before those of a command"
+        if re.search(r"\bin\s+\w+\)", text) and sizes(a) == sizes(b):
+            return "the order of a loop over an array"
+    text = source(prog)
+    if prog["argv"][0].endswith("bash") and re.search(r"(declare|local|typeset) -\w*A", text) and not set(kinds) & set("HPXE") and sorted(a["out"]) == sorted(b["out"]):
+        if sizes(a) == sizes(b):
+            return "the order of an associative array"
+    alike = lambda c: all(c.get(n) == b.get(n) for n in {*c, *b} - {"used", "step"})
+    if re.search(rf"(?<![\w./-])({'|'.join(COLUMNS)})(?![\w./])", text) and "P" not in kinds:
+        if alike(box.both({**prog, "env": {**prog["env"], "PATH": "/p/ours:" + prog["env"]["PATH"]}}, "t")[0]):
+            return "columns and characters of UTF-8 in every locale"
+    if prog["env"]["LC_ALL"] != "C" and re.search(r"\b(read|mapfile|readarray)\b", text) and alike(box.both({**prog, "env": {**prog["env"], "LC_ALL": "C"}}, "t")[0]):
+        return "a new line ends a line also after bytes that are no character"
     return next((why for name, what, why in PURPOSE if re.search(rf"(?<![\w./-])({name})(?![\w./])", r["culprit"]) and re.search(what, shown)), None)
 
 
@@ -493,7 +518,7 @@ def work(job):
             if any(not box.steady(prog) for _ in range(4 if kinds == "E" else 2)) or not (again := box.differs(prog))[0] or again[0][0] != kinds[0]:
                 stats["unsteady " + kind] += 1
                 continue
-            if why := purpose(prog, kinds, a, b):
+            if why := purpose(box, prog, kinds, a, b):
                 stats[f"on purpose ({why})"] += 1
                 continue
             stats["differ " + kind] += 1

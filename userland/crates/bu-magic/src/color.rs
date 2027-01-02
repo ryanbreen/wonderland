@@ -69,7 +69,12 @@ pub fn identify(head: &[u8]) -> Option<Match> {
 fn tags(head: &[u8], out: &mut Vec<u8>) -> Option<()> {
     let count = be32(head, 128)?.min(100) as usize;
     let table = &head[132..];
-    let find = |name: &[u8]| table.chunks_exact(12).take(count).find(|tag| tag.starts_with(name));
+    let find = |name: &[u8]| {
+        table
+            .chunks_exact(12)
+            .take(count)
+            .find(|tag| tag.starts_with(name))
+    };
     if find(b"cprt").is_none() {
         out.extend(b", no copyright tag");
     }
@@ -82,7 +87,9 @@ fn tags(head: &[u8], out: &mut Vec<u8>) -> Option<()> {
         b"mluc" => {
             let (size, start) = (be32(name, 20)? as usize, be32(name, 24)? as usize);
             let units = name.get(start..)?.chunks_exact(2).take(size.min(256) / 2);
-            let units = units.map(|b| u16::from_be_bytes([b[0], b[1]])).take_while(|&u| u != 0);
+            let units = units
+                .map(|b| u16::from_be_bytes([b[0], b[1]]))
+                .take_while(|&u| u != 0);
             out.extend(b" '");
             for letter in char::decode_utf16(units).map(|c| c.unwrap_or('\u{fffd}')) {
                 // The reference writes the first 256 letters as bytes.

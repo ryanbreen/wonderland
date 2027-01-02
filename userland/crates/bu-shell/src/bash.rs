@@ -100,7 +100,10 @@ impl Shell {
             own.unwrap_or_else(|| self.program.name.into())
         };
         // The program that started this one can have left the word.
-        self.last_word = self.value(b"_").unwrap_or_else(|| own.clone());
+        self.last_word = self.value(b"_").unwrap_or_else(|| {
+            let called = std::env::args_os().next().unwrap_or_default();
+            std::os::unix::ffi::OsStringExt::into_vec(called)
+        });
         // A folder that is gone is not one to go back to.
         let before = self.value(b"OLDPWD");
         if !before.is_some_and(|old| Path::new(OsStr::from_bytes(&old)).is_dir()) {

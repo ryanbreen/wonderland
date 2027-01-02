@@ -860,12 +860,13 @@ impl<'a> Parser<'a> {
             "-" | "+" | "!" | "++" | "--" => {
                 let op = self.pop();
                 let modify = op.len() == 2;
-                if modify && self.tok != "$" && !name(self.tok) {
+                let call = self.builtin(self.tok) || self.rest[self.tok.len()..].starts_with('(');
+                if modify && self.tok != "$" && (!name(self.tok) || call) {
                     return Err("syntax error".into());
                 }
                 let x = self.expression(if modify { 14 } else { 12 }, printing)?;
                 if modify && !lvalue(&x) {
-                    return Err("invalid increment target".into());
+                    return Err("syntax error".into());
                 }
                 Ok(Expr::Unary(op.into(), Box::new(x)))
             }

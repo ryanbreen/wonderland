@@ -48,6 +48,8 @@ struct Span {
     ranges: Ranges,
     /// Nothing where the numbers of the characters decide.
     collation: Option<Rc<Collation>>,
+    /// Whether the characters of the text come with their case.
+    folds: bool,
 }
 
 impl Span {
@@ -57,10 +59,12 @@ impl Span {
             high,
             ranges,
             collation: None,
+            folds: false,
         }
     }
 
     fn has(&self, unit: Unit) -> bool {
+        let unit = if self.folds { fold(unit) } else { unit };
         match (self.low, self.high, unit) {
             (Unit::Scalar(low), Unit::Scalar(high), Unit::Scalar(c)) => {
                 // The ends can be in order by their numbers alone.
@@ -255,6 +259,43 @@ fn reversed(tokens: &[Token]) -> Vec<Token> {
     tokens.iter().rev().map(turn).collect()
 }
 
+/// Whether a part needs the case of a letter also where that does not matter,
+/// for `[:upper:]` and `[:lower:]`.
+fn needs_case(token: &Token) -> bool {
+    match token {
+        Token::Set { items, .. } => items
+            .iter()
+            .any(|item| matches!(item, Element::Class(Class::Upper | Class::Lower))),
+        Token::Group { options, .. } => options.iter().flatten().any(needs_case),
+        _ => false,
+    }
+}
+
+/// Let parts take the characters of a text with their case.
+fn take_case(tokens: &mut [Token]) {
+    for token in tokens {
+        match token {
+            Token::One(unit) => {
+                let mut span = Span::new(*unit, *unit, Ranges::Numbered);
+                span.folds = true;
+                *token = Token::Set {
+                    negated: false,
+                    items: vec![Element::Span(span)],
+                };
+            }
+            Token::Set { items, .. } => {
+                for item in items {
+                    if let Element::Span(span) = item {
+                        span.folds = true;
+                    }
+                }
+            }
+            Token::Group { options, .. } => options.iter_mut().for_each(|t| take_case(t)),
+            Token::Any | Token::Many => {}
+        }
+    }
+}
+
 /// A character without its case.
 fn fold(unit: Unit) -> Unit {
     let Unit::Scalar(c) = unit else { return unit };
@@ -273,6 +314,8 @@ pub struct Pattern {
     charset: Charset,
     /// Whether the case of letters does not matter.
     folds: bool,
+    /// Whether the characters of a text keep their case even so.
+    cased: bool,
     /// The pattern as it was written, unless `own` has it.
     source: Vec<Char>,
     /// The same pattern for the bytes of a text.
@@ -438,6 +481,7 @@ impl Pattern {
                 tokens: Vec::new(),
                 charset: rules.charset,
                 folds: false,
+                cased: false,
                 source: Vec::new(),
                 bytes: OnceCell::new(),
                 programs: Default::default(),
@@ -473,11 +517,17 @@ impl Pattern {
         }
         let groups = rules.groups && chars.iter().any(|c| *c == (Unit::Scalar('('), false));
         let closings = if groups { closings(&chars) } else { Vec::new() };
+        let mut tokens = tokens(&chars, 0..chars.len(), &closings, 0);
+        let cased = folds && tokens.iter().any(needs_case);
+        if cased {
+            take_case(&mut tokens);
+        }
         Self {
             own: None,
-            tokens: tokens(&chars, 0..chars.len(), &closings, 0),
+            tokens,
             charset: rules.charset,
             folds,
+            cased,
             source,
             bytes: OnceCell::new(),
             programs: Default::default(),
@@ -595,7 +645,7 @@ impl Pattern {
 
     /// The characters of a text, each with the width that it has there.
     fn units<'a>(&self, text: &'a [u8]) -> impl DoubleEndedIterator<Item = (Unit, usize)> + 'a {
-        let folds = self.folds;
+        let folds = self.folds && !self.cased;
         let units = self.charset.units(text);
         units.map(move |unit| (if folds { fold(unit) } else { unit }, unit.width()))
     }

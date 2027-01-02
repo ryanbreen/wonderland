@@ -40,7 +40,9 @@ pub fn image(input: &Input) -> Option<Match> {
     let signed = input.slice(start, 4).is_some_and(|s| s == b"PE\0\0");
     let coff = start.checked_add(4).and_then(|at| input.slice(at, 20));
     let Some(coff) = coff.filter(|_| signed) else {
-        let old = input.slice(start, 64).and_then(|header| segmented(input, &header));
+        let old = input
+            .slice(start, 64)
+            .and_then(|header| segmented(input, &header));
         let linear = || {
             let header = input.slice(start, 20)?;
             let (words, extensions) = linear(&header)?;
@@ -72,7 +74,11 @@ pub fn image(input: &Input) -> Option<Match> {
     };
     let windows = |system: &str, use_: &str| {
         let version = |at| le16(&optional, at).unwrap_or(0);
-        let use_ = if library && use_ != "native" { "DLL" } else { use_ };
+        let use_ = if library && use_ != "native" {
+            "DLL"
+        } else {
+            use_
+        };
         match wine.filter(|_| system.starts_with("MS")) {
             Some(wine) => format!("{wine} ({use_})"),
             None => format!("{system} {}.{:02} ({use_})", version(48), version(50)),

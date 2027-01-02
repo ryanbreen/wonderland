@@ -1036,7 +1036,7 @@ fn bits(name: &str, values: &[Value]) -> Res<Value> {
         return Err(format!(
             "{name}: argument {} negative value {} is not allowed",
             i + 1,
-            values[i].num()
+            super::lint::general(values[i].num())
         )
         .into());
     }

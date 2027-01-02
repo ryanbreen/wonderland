@@ -427,40 +427,73 @@ impl Options {
             }
             if exclude {
                 self.selection.add_pattern(line.to_vec())
-            } else if self.tar && !self.verbatim && line.starts_with(b"--") {
-                let option = &line[2..];
-                if let Some(name) = option.strip_prefix(b"add-file=") {
-                    self.operand(name.to_vec(), false)?;
-                } else if let Some(list) = option.strip_prefix(b"files-from=") {
-                    self.list(list, file)?;
-                } else if !self.list_flag(option) {
-                    match self.selection.list_option(option) {
-                        Err(err) if err.to_string() == selection::NOT_IN_LIST => {
-                            self.refuse_line(file, index)?
-                        }
-                        result => result?,
-                    }
-                }
-            } else if self.tar && !self.verbatim && line.starts_with(b"-") {
-                // Only positional options belong in a list. For example,
-                // -v here is an error even though it is valid on argv.
-                if let Some(dir) = line
-                    .strip_prefix(b"-C")
-                    .map(<[u8]>::trim_ascii_start)
-                    .filter(|dir| !dir.is_empty())
-                {
-                    self.enter(dir);
-                } else if let Some(list) = line
-                    .strip_prefix(b"-T")
-                    .map(<[u8]>::trim_ascii_start)
-                    .filter(|list| !list.is_empty())
-                {
-                    self.list(list, file)?;
-                } else {
-                    self.refuse_line(file, index)?
-                }
+            } else if self.tar && !self.verbatim && line.trim_ascii_start().starts_with(b"-") {
+                self.list_line(line, file, index)?
             } else {
                 self.operand(line.to_vec(), self.verbatim)?
+            }
+        }
+        Ok(())
+    }
+    /// The options on a line of a list. Only those that act on the names after them belong there:
+    /// `-v` is an error, although the command line can have it.
+    fn list_line(&mut self, line: &[u8], file: &[u8], index: usize) -> Result<()> {
+        let fatal = |text: &[u8]| {
+            let text = String::from_utf8_lossy(text);
+            io::Error::other(format!("{text}\ntar: Error is not recoverable: exiting now"))
+        };
+        let Some(words) = long::words(line) else {
+            let text = [b"cannot split string '", line, b"': missing closing quote"].concat();
+            return Err(fatal(&text));
+        };
+        let mut words = words.into_iter();
+        while let Some(word) = words.next() {
+            let (name, value) = match &word[..] {
+                b"--" if words.len() == 0 => break,
+                [b'-', b'-', option @ ..] if !option.is_empty() => {
+                    let end = option.iter().position(|&b| b == b'=');
+                    let value = end.map(|end| option[end + 1..].to_vec());
+                    (&option[..end.unwrap_or(option.len())], value)
+                }
+                [b'-', b'C', rest @ ..] => {
+                    (&b"directory"[..], (!rest.is_empty()).then(|| rest.to_vec()))
+                }
+                [b'-', b'T', rest @ ..] => {
+                    (&b"files-from"[..], (!rest.is_empty()).then(|| rest.to_vec()))
+                }
+                [b'-', b, ..] if *b != b'-' => return self.refuse_line(file, index),
+                _ => return Err(fatal(b"unhandled positional option 0")),
+            };
+            let taken = match name {
+                b"directory" | b"files-from" | b"add-file" => {
+                    let Some(value) = value.or_else(|| words.next()) else {
+                        return self.refuse_line(file, index);
+                    };
+                    match name {
+                        b"directory" => self.enter(&value),
+                        b"files-from" => self.list(&value, file)?,
+                        _ => self.operand(value, false)?,
+                    }
+                    true
+                }
+                _ if value.is_none() && self.list_flag(name) => true,
+                _ => {
+                    let mut option = name.to_vec();
+                    let parted = name.starts_with(b"exclude-") || name == b"exclude";
+                    let parted = parted && !name.starts_with(b"exclude-vcs");
+                    let value = value.or_else(|| parted.then(|| words.next()).flatten());
+                    if let Some(value) = value {
+                        option.push(b'=');
+                        option.extend(value);
+                    }
+                    match self.selection.list_option(&option) {
+                        Err(err) if err.to_string() == selection::NOT_IN_LIST => false,
+                        result => result.map(|()| true)?,
+                    }
+                }
+            };
+            if !taken {
+                return self.refuse_line(file, index);
             }
         }
         Ok(())
