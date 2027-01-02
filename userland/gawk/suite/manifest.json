@@ -819,6 +819,8 @@
     {"id": "power-of-whole-number", "argv": ["BEGIN { printf \"%.17g %.17g %.17g\\n\", 1002^6, 1.1^10, 7^-3; x = 3; x ^= 35; printf \"%.17g\\n\", x; print 2^0.5, (-8)^3, 0^0, 2^-1 }"], "source": "gnu"},
     {"id": "record-from-string", "argv": ["{sub(/%/, \"\"); print typeof($0), ($0 > 5), ($1 > 5)}\nNR == 2 {$0 = \"9\"; print ($0 < 10), ($1 < 10); $0 = toupper($0); print typeof($0); $0 = $1; print typeof($0)}\nNR == 3 {$0 = 3.14159265; printf \"%.8f %s\\n\", $0, typeof($0); $0 = unset; print typeof($0), ($0 == 0)}\nNR == 4 {sub(/x/, \"\"); print typeof($0); gsub(/0/, \"&\"); print typeof($0), $0 ? \"true\" : \"false\"}"], "source": "gnu"},
     {"id": "groups-that-are-numbers", "argv": ["{if (match($0, /v([0-9]+)\\.([0-9]+)(.*)/, m)) print m[1], m[2], (m[1] < m[2]), (m[2] > 9), typeof(m[2]), typeof(m[3]), typeof(m[0])}"], "source": "gnu"},
-    {"id": "asort-absent-field", "argv": ["{ s[NR] = $2 } END { n = asort(s, t); for (i = 1; i <= n; i++) print i, \"[\" t[i] \"]\" }"], "source": "gnu"}
+    {"id": "asort-absent-field", "argv": ["{ s[NR] = $2 } END { n = asort(s, t); for (i = 1; i <= n; i++) print i, \"[\" t[i] \"]\" }"], "source": "gnu"},
+    {"id": "sorted-in-equal-integers", "argv": ["function v(i, a, j, b) { return b - a } function l(o,  k) { PROCINFO[\"sorted_in\"] = o; printf \"%s:\", o; for (k in s) printf \" %s\", k; print \"\" } { delete s; for (i = 1; i <= NF; i++) s[$i] = i % 2; l(\"@val_num_asc\"); l(\"@val_num_desc\"); l(\"@val_str_desc\"); l(\"@ind_num_desc\"); if (NR < 4) l(\"v\") }"], "source": "gnu"},
+    {"id": "asort-unset-variable", "argv": ["{ s[1] = u; s[2] = $9; s[3] = -1; s[4] = 1; s[5] = \"b\"; s[6] = \"\"; n = asort(s, t); for (i = 1; i <= n; i++) print i, \"[\" t[i] \"]\"; n = asorti(s, t, \"@val_type_desc\"); for (i = 1; i <= n; i++) printf \"%s \", t[i]; print \"\" }"], "source": "gnu"}
   ]
 }

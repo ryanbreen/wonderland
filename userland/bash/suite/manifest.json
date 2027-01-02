@@ -355,6 +355,7 @@
     {"id": "errexit-script-missing", "argv": ["-e", "nosuch"], "source": "gnu"},
     {"id": "posix-trace-control", "argv": ["--posix", "-xc", "echo $'a\\rb'"], "source": "gnu"},
     {"id": "errexit-action-in-redirected-function", "argv": ["-c", "\"$BASH\" -c 'set -e; trap \"echo bye\" EXIT; f() { true | false; }; f > o'; echo in $(cat o); \"$BASH\" -c 'set -e; trap \"echo bye\" EXIT; f() { false; }; f > o'; echo out $(cat o)"], "source": "gnu"},
-    {"id": "nounset-integer", "argv": [], "source": "gnu"}
+    {"id": "nounset-integer", "argv": [], "source": "gnu"},
+    {"id": "errexit-action-after-unset", "argv": ["-c", "\"$BASH\" -c 'set -eu; x=1; trap \"echo bye \\$x\" EXIT; f() { local x=2; echo $1; }; f > o'; echo \"$? $(cat o)\"; \"$BASH\" -c 'set -e; trap \"echo bye\" EXIT; readonly R=1; { R=2; } > o'; echo \"$? $(cat o)\""], "source": "gnu"}
 ]
 }

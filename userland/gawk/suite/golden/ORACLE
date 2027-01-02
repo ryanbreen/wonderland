@@ -387,3 +387,5 @@ power-of-whole-number	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed
 record-from-string	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gawk	gawk 1:5.2.1-2+b2
 groups-that-are-numbers	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gawk	gawk 1:5.2.1-2+b2
 asort-absent-field	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gawk	gawk 1:5.2.1-2+b2
+sorted-in-equal-integers	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gawk	gawk 1:5.2.1-2+b2
+asort-unset-variable	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gawk	gawk 1:5.2.1-2+b2

@@ -75,7 +75,7 @@ Use print with OFS between values or printf for an explicit format. split fills 
 
 As in gawk, a program can print to more files than a process may have open, and an output file is closed for a while to make room. [gawk(1)](gawk.md) says which one, what that means for a FIFO, and what differs from the original when too many files are open.
 
-A for loop over an array visits text subscripts in byte order, and then integers from the lowest. The original's order depends on how the array was filled. Set `PROCINFO["sorted_in"]` when the order matters.
+A for loop over an array visits text subscripts in byte order, and then integers from the lowest. The original's order depends on how the array was filled. Set `PROCINFO["sorted_in"]` when the order matters. Among equal values, the integers of an array whose first subscript was an integer then go up, in a descending order too. The original can have negative ones in another order.
 
 The reference is GNU Awk 5.2.1, the version in Debian 13. `-k` is an extension from a later version. As in the reference, \\u in a string is a plain u, and a warning names an escape sequence that means nothing.
 

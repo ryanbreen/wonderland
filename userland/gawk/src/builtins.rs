@@ -428,6 +428,7 @@ impl Vm {
             .iter()
             .map(|(k, v)| (k.key(), v.clone()))
             .collect();
+        let counts = a.borrow().counts();
         let desc = order.ends_with("_desc");
         let key = order
             .strip_suffix("_asc")
@@ -439,7 +440,13 @@ impl Vm {
         );
         // Each of these says which way, and @unsorted has none.
         if (key == order) == named || !named && key != "@unsorted" {
-            entries.sort_by(|(i, _), (j, _)| i.text().cmp(&j.text()));
+            // What the function finds equal stays as a loop without an order has it.
+            entries.sort_by(|(i, _), (j, _)| match (i, j) {
+                (Key::Int(i), Key::Int(j)) => i.cmp(j),
+                (Key::Int(_), _) => Ordering::Greater,
+                (_, Key::Int(_)) => Ordering::Less,
+                _ => i.text().cmp(&j.text()),
+            });
             return self.merge(entries, order);
         }
         let icase = self.icase;
@@ -452,13 +459,14 @@ impl Vm {
             }
         };
         let rank = |v: &Value| match v {
-            Num(_) | Big(_) | Bool(_) => 1,
+            // What an unset variable gives is a zero, and a field that a record does not have
+            // is an empty text.
+            Num(_) | Big(_) | Bool(_) | Blank => 1,
             _ if v.is_input() && v.numeric().is_some() => 1,
-            _ if v.bytes().is_some() => 3,
-            // A field that a record does not have comes after the numbers.
-            Blank | Absent => 2,
+            Absent => 2,
+            _ if v.bytes().is_some() => 2,
             _ if v.is_unset() => 0,
-            _ => 4,
+            _ => 3,
         };
         let numbers = |v: &Value, w: &Value| {
             let context = exact?;
@@ -489,16 +497,19 @@ impl Vm {
                     .unwrap_or_else(|| number_order(x, y))
                     .then_with(|| compare(&v.plain(), &w.plain())),
                 "@val_str" => compare(&v.plain(), &w.plain()),
-                "@val_type" if r == 3 => compare(&v.plain(), &w.plain()),
+                "@val_type" if r == 2 => compare(&v.plain(), &w.plain()),
                 "@val_type" => number_order(x, y).then_with(|| v.cmp_value(w, exact)),
                 _ => Ordering::Equal,
             });
-            let order = order.then_with(|| i.text().cmp(&j.text()));
-            if desc {
-                order.reverse()
-            } else {
-                order
-            }
+            let way = |order: Ordering| if desc { order.reverse() } else { order };
+            way(order).then_with(|| {
+                // Integers with equal values count as empty texts, and go up in both directions.
+                let count = |k| counts(k).filter(|_| key != "@ind_num");
+                let (m, n) = (count(i), count(j));
+                let (i, j) = (i.text(), j.text());
+                let text = |s: &[u8], n: Option<i64>| s.len() * usize::from(n.is_none());
+                way(i[..text(&i, m)].cmp(&j[..text(&j, n)])).then(m.cmp(&n))
+            })
         });
         let take = |(_, _, at)| std::mem::replace(&mut entries[at], (Key::Int(0), Value::Unset));
         Ok(places.into_iter().map(take).collect())

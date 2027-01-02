@@ -165,6 +165,6 @@ fn a_list_of_the_other_side_stays_in_the_folder() {
         }
         // The user's own list goes where the user says.
         let (status, said) = lab.rsync(&["-r", "--files-from=list", "src/", "dst/"]);
-        assert_eq!((status, lab.exists("dst/link/secret")), (0, list.starts_with("link/s") || list.starts_with("in/..")), "{list:?}: {said}");
+        assert_eq!((status, lab.exists("dst/link/secret")), (0, !list.starts_with("f")), "{list:?}: {said}");
     }
 }

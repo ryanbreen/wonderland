@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 387 and with **GNU Awk 5.4.2** in 1 of its [388 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 390 and with **GNU Awk 5.4.2** in 1 of its [391 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -362,7 +362,7 @@ A typed pattern such as @/10/ in a variable is 0 beside a number and beside anot
 
 `lshift()` and `rshift()` by 64 or more give 0. The original shifts by what a division by 64 leaves.
 
-A for loop over an array visits text subscripts in byte order, and then integers from the lowest. The original's order depends on how the array was filled. Set `PROCINFO["sorted_in"]` when the order matters.
+A for loop over an array visits text subscripts in byte order, and then integers from the lowest. The original's order depends on how the array was filled. Set `PROCINFO["sorted_in"]` when the order matters. Among equal values, the integers of an array whose first subscript was an integer then go up, in a descending order too. The original can have negative ones in another order.
 
 The reference is GNU Awk 5.2.1, the version in Debian 13. `-k` is an extension from a later version. As in the reference, \\u in a string is a plain u, and a warning names an escape sequence that means nothing.
 

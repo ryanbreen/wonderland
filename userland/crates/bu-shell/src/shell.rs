@@ -1070,7 +1070,11 @@ impl Shell {
     pub fn abort(&mut self) -> Unwind {
         let watched = self.bash && self.watched();
         match self.discard() {
-            Unwind::Discard if watched => Unwind::Exit,
+            Unwind::Discard if watched => {
+                // The action for EXIT comes before the functions and redirections end.
+                self.run_exit_action();
+                Unwind::Exit
+            }
             unwind => {
                 if watched {
                     self.status = 1;
