@@ -235,6 +235,9 @@ fn dump(
         }
         offset += skipped;
         skip -= skipped;
+        // With a length, nothing behind it is read: what comes next may want it.
+        let held = if length == u64::MAX { 1 << 16 } else { 0 };
+        let mut input = io::BufReader::with_capacity(held, input);
         loop {
             let want = length.min((size - filled) as u64) as usize;
             let n = if want == 0 {

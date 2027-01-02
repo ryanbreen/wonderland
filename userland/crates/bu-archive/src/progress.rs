@@ -27,6 +27,9 @@ pub struct Progress {
     /// An archive of cpio goes to a file or a pipe, where nobody sees how much is written at
     /// a time.
     pub(super) whole: Cell<bool>,
+    /// The archive goes to /dev/null, where GNU tar does not read the files either, and nothing
+    /// else depends on their data.
+    pub(super) lost: Cell<bool>,
     // Where the next record starts, and the number of records read before
     // the first one that `bytes` counts.
     next: Cell<u64>,
@@ -160,6 +163,13 @@ pub struct Records<'a, T> {
 }
 
 impl Options {
+    /// Whether something besides the archive depends on the data of the files: a snapshot, which
+    /// counts them as saved, the removal of what was read, the map of a sparse file, or an access
+    /// time that is set back.
+    pub(super) fn needs_data(&self) -> bool {
+        let own = &self.metadata;
+        self.snapshot.is_some() || own.remove || self.sparse || own.sets_atime()
+    }
     /// Whether nobody can tell how much of the archive is read or written at a time.
     pub(super) fn reads_ahead(&self) -> bool {
         let p = &self.progress;

@@ -2,6 +2,7 @@
 use bu_elf::{
     cli::*,
     debug::{self, Request, Tool},
+    load::Parts,
     names::{self as spelling, Names},
     targets, Elf, Section,
 };
@@ -269,7 +270,12 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
             "error: the stop address should be after the start address",
         ));
     }
-    let result = objects(a, w, ArchiveReport::Members, |e, file, archive, w| {
+    let parts = match a.only(&["syms", "dynamic-syms", "demangle", "wide"]) {
+        true => Parts::Symbols,
+        false => Parts::All,
+    };
+    let report = (parts, ArchiveReport::Members);
+    let result = objects(a, w, report, |e, file, archive, w| {
         let followed = if setup.request.any || links {
             debug::follow(&setup.request, e, file, "objdump", w)?
         } else {

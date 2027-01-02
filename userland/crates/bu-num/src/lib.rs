@@ -16,11 +16,13 @@ pub mod special;
 #[cfg(test)]
 mod tests;
 mod transform;
+mod word;
 
 pub use float::{Context, Float, Round};
 use nat::Nat;
 pub use natural::Natural;
 pub use quad::Quad;
+pub use word::word_factors;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 

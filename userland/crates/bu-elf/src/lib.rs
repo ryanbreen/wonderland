@@ -62,6 +62,7 @@ pub mod edit;
 pub mod functions;
 pub mod kinds;
 pub mod layout;
+pub mod load;
 pub mod names;
 mod screen;
 mod tables;

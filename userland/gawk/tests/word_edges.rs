@@ -64,3 +64,16 @@ fn malformed_names_are_written_verbatim() {
         );
     }
 }
+
+#[test]
+fn a_zero_with_a_sign_keeps_it_beside_a_parameter() {
+    let result = Command::new(env!("CARGO_BIN_EXE_gawk"))
+        .arg(
+            r#"function f(x) { return x * -0 }
+            BEGIN { y = 5; printf "%g %g %g\n", f(5), f(-5), y * -0 }"#,
+        )
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{:?}", result.stderr);
+    assert_eq!(result.stdout, b"-0 0 -0\n");
+}

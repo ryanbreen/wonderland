@@ -40,13 +40,15 @@ fn digits<const N: usize, const M: usize>(raw: &[u8; N]) -> [u8; M] {
             c & 63,
         ];
     }
-    out.map(|n: u8| {
+    for to in &mut out {
+        let n: u8 = *to;
         let after = |last: u8, step: u8| if n > last { step } else { 0 };
         // From letter to letter, to the figures, to the plus sign, and to the slash.
         let more = after(25, 6).wrapping_sub(after(51, 75));
         let more = more.wrapping_sub(after(61, 15)).wrapping_add(after(62, 3));
-        (n + b'A').wrapping_add(more)
-    })
+        *to = n.wrapping_add(b'A').wrapping_add(more);
+    }
+    out
 }
 impl Encoder {
     pub fn new(lines: bool) -> Self {

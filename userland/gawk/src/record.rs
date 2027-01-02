@@ -98,6 +98,38 @@ fn divide(s: &[u8], at: usize, seps: &[u8], how: Divider, mut add: impl FnMut(Sp
     }
 }
 
+/// Put S into OUT with TEXT in place of each match of RE, if every match is one of a few bytes.
+/// Returns how many there were.
+pub(super) fn replace_few(
+    re: &Pattern,
+    s: &[u8],
+    text: &[u8],
+    out: &mut Vec<u8>,
+) -> Option<usize> {
+    let few = re.few().filter(|few| !few.runs)?;
+    let mut spans = 0;
+    if let [byte] = text {
+        let from = out.len();
+        out.extend_from_slice(s);
+        let out = &mut out[from..];
+        divide(s, 0, &few.bytes, Divider::Each, |span| {
+            spans += 1;
+            if let Some(place) = out.get_mut(span.end) {
+                *place = *byte;
+            }
+        });
+    } else {
+        divide(s, 0, &few.bytes, Divider::Each, |span| {
+            if spans > 0 {
+                out.extend_from_slice(text);
+            }
+            spans += 1;
+            out.extend_from_slice(&s[span]);
+        });
+    }
+    Some(spans - 1)
+}
+
 impl Splitter {
     /// Call ADD with each field of S from AT on, in order, if S is long enough and a few bytes
     /// divide it. Otherwise the answer is false, and nothing has happened.
@@ -577,6 +609,30 @@ fn words_are_the_same_in_blocks() {
             assert_eq!(one, all);
         }
     }
+}
+
+#[test]
+fn a_few_bytes_are_replaced_as_any_match_is() {
+    let text: Vec<u8> = (0..200u8).map(|i| b"ab\xc3\xa9o o"[i as usize * 5 % 7]).collect();
+    for pattern in ["o", "[ab]", "[ o]"] {
+        let re = Pattern::new(pattern.as_bytes(), Default::default()).unwrap();
+        for (len, with) in (0..=text.len()).flat_map(|n| [(n, ""), (n, "-"), (n, "four")]) {
+            let (s, mut out, mut want) = (&text[..len], b"x".to_vec(), b"x".to_vec());
+            let mut count = 0;
+            for byte in s {
+                if pattern.as_bytes().contains(byte) {
+                    want.extend_from_slice(with.as_bytes());
+                    count += 1;
+                } else {
+                    want.push(*byte);
+                }
+            }
+            assert_eq!(replace_few(&re, s, with.as_bytes(), &mut out), Some(count));
+            assert_eq!(out, want);
+        }
+    }
+    let runs = Pattern::new(b"o+", Default::default()).unwrap();
+    assert_eq!(replace_few(&runs, &text, b"-", &mut Vec::new()), None);
 }
 
 #[test]

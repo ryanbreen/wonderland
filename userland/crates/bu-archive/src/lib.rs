@@ -402,6 +402,8 @@ struct Pieces<W: Write> {
     piece: Vec<u8>,
     /// The part of the piece that waits to be written.
     held: std::ops::Range<usize>,
+    /// Whether all of it is lost, so that the data of a file need not be read.
+    lost: bool,
 }
 impl<W: Write> Pieces<W> {
     /// The archive has `pos` bytes already.
@@ -411,6 +413,7 @@ impl<W: Write> Pieces<W> {
             inner,
             piece: vec![0; size],
             held: at..at,
+            lost: false,
         }
     }
     fn send(&mut self) -> Result<()> {
@@ -432,7 +435,7 @@ impl<W: Write> Fill for Pieces<W> {
     fn fill(&mut self, file: &mut impl Read, n: u64) -> Result<usize> {
         let room = &mut self.piece[self.held.end..];
         let most = usize::try_from(n).map_or(room.len(), |n| n.min(room.len()));
-        let got = file.read(&mut room[..most])?;
+        let got = if self.lost { most } else { file.read(&mut room[..most])? };
         self.held.end += got;
         Ok(got)
     }

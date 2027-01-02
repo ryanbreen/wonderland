@@ -29,6 +29,7 @@ fn a_block_is_cut_from_a_piece() {
         piece.add(FIRST - left)
     };
     let blocks = Blocks {
+        begun: Cell::new(true),
         free: [const { Cell::new(ptr::null_mut()) }; SIZES],
         rest: Cell::new(rest),
         left: Cell::new(left),

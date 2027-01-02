@@ -2,7 +2,7 @@
 //! line matches whenever it matches the pattern. That kind takes one pass over
 //! many lines, and what it finds is mostly right.
 use super::{
-    class::{high, Fold, High, Set},
+    class::{high, Fold, High, Part, Set},
     Atom, Branches, Empty, Look, Piece, Regex,
 };
 use bu_bytes::Charset;
@@ -48,6 +48,45 @@ fn free(branches: &Branches) -> bool {
         Atom::Group(inner, _) => free(inner),
         _ => false,
     })
+}
+
+/// The lengths of the longest run of characters that stand for themselves, which is in any text
+/// for the pieces, from the last piece on, from the last two, and so on to all of them. A search
+/// for a long one is a quick one.
+fn runs(pieces: &[Piece]) -> impl Iterator<Item = usize> + '_ {
+    let (mut most, mut now) = (0, 0);
+    pieces.iter().rev().map(move |piece| {
+        now = match &piece.atom {
+            Atom::Char(set) if (piece.min, piece.max) == (1, 1) && !set.inverted => {
+                match &set.parts[..] {
+                    [Part::Literal(_)] => now + 1,
+                    _ => 0,
+                }
+            }
+            _ => 0,
+        };
+        most = most.max(now);
+        most
+    })
+}
+
+/// Whether a branch takes any line but for what must not be beside it, which only the pattern
+/// can tell.
+fn is_any(pieces: &[Piece]) -> bool {
+    let asks = pieces.iter().any(|piece| match &piece.atom {
+        Atom::Anchor('^' | '$', _) => false,
+        Atom::Look(look) => look.positive,
+        _ => piece.min > 0,
+    });
+    let any = |piece: &Piece| match &piece.atom {
+        Atom::Char(set) => {
+            !set.inverted
+                && matches!(set.parts[..], [Part::Kind('.' | 'n')])
+                && piece.max == usize::MAX
+        }
+        _ => false,
+    };
+    !asks && pieces.iter().any(any)
 }
 
 impl Writer<'_> {
@@ -147,8 +186,24 @@ impl Writer<'_> {
     /// One branch. ENDS says whether nothing of the match comes before it, and after it.
     fn sequence(&mut self, pieces: &[Piece], ends: (bool, bool)) -> Option<usize> {
         let mut size = 0;
+        // What `runs` says of the pieces after each one, once a piece asks for it.
+        let mut after = Vec::new();
         for (i, piece) in pieces.iter().enumerate() {
-            let ends = (ends.0 && i == 0, ends.1 && i + 1 == pieces.len());
+            let rest = &pieces[i + 1..];
+            if let (Atom::Look(look), true) = (&piece.atom, ends.1 && !rest.is_empty()) {
+                // A line has both this and the rest here. One of them is enough to ask for.
+                let ahead = look.positive && look.behind.is_none() && piece.max == 1;
+                let own = look.branches.iter().map(|branch| runs(branch).last().unwrap_or(0));
+                if after.is_empty() {
+                    after.extend(runs(pieces));
+                }
+                if ahead && piece.min == 1 && own.min() > Some(after[rest.len() - 1]) {
+                    self.exact = false;
+                    size += self.group(&look.branches, (ends.0 && i == 0, true))?;
+                    return (size <= LARGEST).then_some(size);
+                }
+            }
+            let ends = (ends.0 && i == 0, ends.1 && rest.is_empty());
             size += self.piece(piece, ends)?;
             if size > LARGEST {
                 return None;
@@ -256,6 +311,9 @@ impl Regex {
             exact: true,
         };
         writer.group(&self.branches, (true, true))?;
+        if !writer.exact && self.branches.iter().any(|branch| is_any(branch)) {
+            return None;
+        }
         Some(Outline {
             extended: writer.out,
             exact: writer.exact,

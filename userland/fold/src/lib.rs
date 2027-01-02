@@ -111,6 +111,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                             }
                             pos += plain;
                             col += plain;
+                            // One more would be too wide.
+                            if col >= width && matches!(rest.get(pos), Some(b' '..=b'~')) {
+                                if spaces && blank > 0 {
+                                    pos = blank
+                                }
+                                break;
+                            }
                             continue;
                         }
                         let (ch, n) = {
@@ -155,7 +162,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     out.write_all(&rest[..pos])?;
                     rest = &rest[pos..];
                     if !rest.is_empty() {
-                        writeln!(out)?
+                        out.write_all(b"\n")?
                     }
                 }
                 buf.clear()

@@ -369,7 +369,8 @@ fn list(p: &Proc, o: &mut Options, out: &mut dyn Write, found: &mut Found) -> io
             sockets.load_inet6(p, proto);
         }
     }
-    if !o.terse || o.unix || o.files.given() || o.ends.is_some() {
+    let others = !o.terse && !o.internet_only();
+    if others || o.unix || o.files.given() || o.ends.is_some() {
         let _ = sockets.load_unix(p);
         sockets.load_others(p, !o.skip_internet);
         if o.files.given() {
@@ -395,6 +396,9 @@ fn list(p: &Proc, o: &mut Options, out: &mut dyn Write, found: &mut Found) -> io
     let mut table = Vec::new();
     let mut ends = o.ends.map(|_| Ends::new(p.procfs() == Path::new("/proc")));
     let mut pids = p.pids()?;
+    if o.only_numbered() && ends.is_none() {
+        pids.retain(|pid| o.pids.wanted.contains(pid));
+    }
     if let Some(first) = lister.first(o) {
         let spared = &o.files.spared;
         pids.retain(|&pid| {

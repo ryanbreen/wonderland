@@ -373,6 +373,86 @@ fn remove(text: &mut [u8], goes: impl Fn(u8) -> bool) -> usize {
     used
 }
 
+/// Move the bytes that stay to the start, and tell how many they are. One goes if it is in SQUASH
+/// and the byte before it, which for the first one is LAST, is the same. ONE is the only byte in
+/// SQUASH if it has no other.
+fn squeeze_repeats(
+    text: &mut [u8],
+    squash: &[bool; 256],
+    one: Option<u8>,
+    last: &mut Option<u8>,
+) -> usize {
+    const PIECE: usize = 32;
+    let Some(&first) = text.first() else {
+        return 0;
+    };
+    let goes = |before: u8, byte: u8| (before == byte) & squash[usize::from(byte)];
+    let mut used = usize::from(!last.is_some_and(|last| goes(last, first)));
+    *last = text.last().copied();
+    let mut at = 1;
+    // Whether all of the last piece stayed, as in `remove`.
+    let mut stays = true;
+    while at < text.len() {
+        let end = text.len().min(at + PIECE);
+        // No byte has come to the place before this one but the one that was there.
+        let before = text[at - 1..].first_chunk::<PIECE>().filter(|_| stays);
+        if let (Some(before), Some(piece)) = (before, text[at..].first_chunk::<PIECE>()) {
+            let (before, piece) = (*before, *piece);
+            let pairs = before.iter().zip(&piece);
+            let any = match one {
+                Some(one) => pairs.fold(false, |any, (&a, &b)| any | (a == one) & (b == one)),
+                None => pairs.fold(false, |any, (a, b)| any | (a == b)),
+            };
+            if !any {
+                if used < at {
+                    text[used..used + PIECE].copy_from_slice(&piece);
+                }
+                (at, used) = (end, used + PIECE);
+                continue;
+            }
+        }
+        let (mut before, start) = (text[at - 1], used);
+        for i in at..end {
+            let byte = text[i];
+            text[used] = byte;
+            used += usize::from(!goes(before, byte));
+            before = byte;
+        }
+        stays = used - start == end - at;
+        at = end;
+    }
+    used
+}
+
+#[test]
+fn repeats_go_wherever_they_are() {
+    let mut random = 7u32;
+    let mut next = |below: u32| {
+        random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (random >> 16) % below
+    };
+    for round in 0..3000 {
+        // Few or many repeats, in parts of any length.
+        let kinds = [2, 5, 200][round % 3];
+        let text: Vec<u8> = (0..next(300)).map(|_| b'a' + next(kinds) as u8 % 26).collect();
+        let set: &[u8] = [&b"a"[..], b"abc", b""][round / 3 % 3];
+        let squash = std::array::from_fn(|i| set.contains(&(i as u8)));
+        let one = set.first().copied().filter(|_| set.len() == 1);
+        let (mut want, mut got, mut last) = (Vec::new(), Vec::new(), None);
+        for (i, byte) in text.iter().enumerate() {
+            if i == 0 || text[i - 1] != *byte || !set.contains(byte) {
+                want.push(*byte);
+            }
+        }
+        for part in text.chunks(1 + next(120) as usize) {
+            let mut part = part.to_vec();
+            let used = squeeze_repeats(&mut part, &squash, one, &mut last);
+            got.extend_from_slice(&part[..used]);
+        }
+        assert_eq!(got, want, "{text:?}");
+    }
+}
+
 fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let has = |name| p.options.iter().any(|o| o.name == name);
     let (delete, squeeze) = (has("delete"), has("squeeze-repeats"));
@@ -445,6 +525,8 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     // The one byte that goes, which is most often an end of a line.
     let mut gone = (0..=255u8).filter(|&b| !keep[usize::from(b)]);
     let gone = gone.next().filter(|_| gone.next().is_none());
+    let mut squashed = (0..=255u8).filter(|&b| squash[usize::from(b)]);
+    let squashed = squashed.next().filter(|_| squashed.next().is_none());
     let unread = |e| io::Error::other(format!("read error: {}", bu_diag::file_error(&e)));
     // Std reports a standard input that it cannot read as an empty one.
     let mut input = bu_sys::stdin()
@@ -454,7 +536,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     bu_diag::stdout(|w| {
         let mut buf = vec![0; 64 * 1024];
         // The byte before, once there is one.
-        let mut last = 256;
+        let mut last = None;
         loop {
             let n = match input.read(&mut buf) {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -476,15 +558,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                 };
             }
             if squeeze {
-                let kept = used;
-                used = 0;
-                for i in 0..kept {
-                    let c = buf[i];
-                    let again = last == u16::from(c);
-                    last = u16::from(c);
-                    buf[used] = c;
-                    used += usize::from(!(again & squash[usize::from(c)]));
-                }
+                used = squeeze_repeats(&mut buf[..used], &squash, squashed, &mut last);
             }
             w.write_all(&buf[..used])?
         }

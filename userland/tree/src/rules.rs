@@ -2,6 +2,7 @@
 //! of -P and -I.
 use bu_walk::matches_bytes;
 use std::{
+    borrow::Cow,
     fs, io,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
@@ -28,6 +29,8 @@ struct Rule {
     directory: bool,
     /// A pattern with a slash in it is about the whole path from its file.
     anchored: bool,
+    /// How many slashes such a path has, where the pattern says so.
+    slashes: Option<usize>,
     pattern: Vec<u8>,
 }
 
@@ -53,6 +56,7 @@ impl Rule {
             show,
             directory,
             anchored,
+            slashes: (!line.windows(2).any(|w| w == b"**")).then(|| slashes(line)),
             pattern: line.to_vec(),
         })
     }
@@ -62,6 +66,9 @@ impl Rule {
             return false;
         }
         if self.anchored {
+            if self.slashes.is_some_and(|n| n != slashes(path)) {
+                return false;
+            }
             let pattern: Vec<_> = self.pattern.split(|&b| b == b'/').collect();
             let path: Vec<_> = path.split(|&b| b == b'/').collect();
             return whole(&pattern, &path, fold);
@@ -69,6 +76,10 @@ impl Rule {
         let name = path.rsplit(|&b| b == b'/').next().unwrap_or(path);
         matches_bytes(&self.pattern, name, fold)
     }
+}
+
+fn slashes(path: &[u8]) -> usize {
+    path.iter().filter(|&&b| b == b'/').count()
 }
 
 /// Match component by component. Two stars stand for any number of them,
@@ -176,7 +187,11 @@ impl Rules {
     pub fn hides(&self, path: &[u8], directory: bool, fold: bool) -> bool {
         let mut files = Some(self);
         while let Some(file) = files {
-            let from_here = [&file.above, &path[file.below.min(path.len())..]].concat();
+            let below = &path[file.below.min(path.len())..];
+            let from_here = match file.above.as_slice() {
+                [] => Cow::Borrowed(below),
+                above => Cow::Owned([above, below].concat()),
+            };
             if let Some(rule) = file
                 .rules
                 .iter()

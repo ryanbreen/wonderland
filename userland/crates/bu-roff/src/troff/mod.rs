@@ -26,7 +26,7 @@ use input::{Item, Kind, Text, Tok};
 use layout::{quantum, Env, Glyph, Node};
 pub use locale::has_locale;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     io::Write,
     sync::OnceLock,
 };
@@ -361,7 +361,7 @@ struct Troff<'a> {
     /// `.linetabs`: tabs count from the start of the output line.
     line_tabs: bool,
     /// `.hcode`
-    hyphen_codes: HashMap<char, char>,
+    hyphen_codes: BTreeMap<char, char>,
 }
 
 /// The forms of a special character in UTF-8, Latin-1, and ASCII.
@@ -576,7 +576,7 @@ impl<'a> Troff<'a> {
             warnings: settings.warnings.clone(),
             trapless: false,
             line_tabs: false,
-            hyphen_codes: HashMap::new(),
+            hyphen_codes: BTreeMap::new(),
         };
         troff.settle();
         if troff.man_ready() && dev.tty {

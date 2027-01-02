@@ -281,6 +281,8 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
     // GNU cmp keeps the comparison status when stdout was closed at exec.
     // Still scan all of -l so later input errors and EOF reach stderr.
     let stdout_open = bu_sys::stdout_ready().is_ok();
+    // Nobody sees a list of the differences there. So the first one is enough, as in GNU cmp.
+    let unseen = stdout_open && bu_io::goes_nowhere(io::stdout());
     let mut unread = None;
     bu_io::stdout(|out| {
         let mut i = 0;
@@ -307,7 +309,7 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
                         err.write_all(file)?;
                         if i == 0 {
                             writeln!(err, " which is empty")?
-                        } else if list {
+                        } else if list || unseen {
                             writeln!(err, " after byte {i}")?
                         } else {
                             let prep = if last_lf { "" } else { "in " };
@@ -332,8 +334,8 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
                 let (l, r) = (left[at], right[at]);
                 status = 1;
                 let n = i + at as u64 + 1;
-                if quiet || !stdout_open {
-                    if !list {
+                if quiet || !stdout_open || unseen {
+                    if !list || unseen {
                         break 'input;
                     }
                 } else if list {

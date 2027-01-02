@@ -132,9 +132,9 @@ fn sized<const BOUND: usize>(number: usize) -> Layout {
     layout((quarters << (above / 4 + 8)) / STEP - 1)
 }
 
-/// While this lives, its thread puts small blocks aside.
+/// While this lives, its thread puts blocks aside. They go back to the system with it.
 pub struct Keeper(PhantomData<*const ()>);
-/// Let this thread put small blocks aside from here on.
+/// Let this thread put blocks aside from here on.
 pub fn keep() -> Keeper {
     LISTS.with(|lists| lists.on.set(true));
     Keeper(PhantomData)
@@ -145,6 +145,100 @@ impl Drop for Keeper {
             lists.on.set(false);
             lists.give_back(0);
         });
+    }
+}
+
+/// Get a block that is not small: one that was put aside, or one of the system's.
+///
+/// # Safety
+///
+/// The size is not 0.
+unsafe fn alloc_large(asked: Layout) -> *mut u8 {
+    let Some(size) = large(asked) else {
+        // SAFETY: the caller keeps the rule of this very function.
+        return unsafe { System.alloc(asked) };
+    };
+    let kept = LISTS.with(|lists| lists.take::<LARGE>(size));
+    // SAFETY: the layout of a size is not empty.
+    kept.unwrap_or_else(|| unsafe { System.alloc(sized::<LARGE>(size)) })
+}
+/// Put such a block aside, or return it to the system.
+///
+/// # Safety
+///
+/// The block is from `alloc_large` with this layout, and the caller gives it up.
+unsafe fn dealloc_large(block: *mut u8, asked: Layout) {
+    let Some(size) = large(asked) else {
+        // SAFETY: a block without a size came from the system with the same layout.
+        return unsafe { System.dealloc(block, asked) };
+    };
+    // SAFETY: `alloc_large` got the block with the layout of its size, and the caller gives it up.
+    if !LISTS.with(|lists| unsafe { lists.put::<LARGE>(block, size) }) {
+        // SAFETY: as above, and `put` did not take it.
+        unsafe { System.dealloc(block, sized::<LARGE>(size)) };
+    }
+}
+
+/// The blocks that are not small, for an allocator that has small ones of its own. A thread puts
+/// them aside while it has a [`Keeper`], as for `Heap`.
+pub(crate) struct Large;
+// SAFETY: as for `Heap`, whose large blocks these are.
+unsafe impl GlobalAlloc for Large {
+    /// # Safety
+    ///
+    /// As in the trait.
+    unsafe fn alloc(&self, asked: Layout) -> *mut u8 {
+        // SAFETY: the caller keeps the rules of this very function.
+        unsafe { alloc_large(asked) }
+    }
+    /// # Safety
+    ///
+    /// As in the trait.
+    unsafe fn alloc_zeroed(&self, asked: Layout) -> *mut u8 {
+        let kept = large(asked).and_then(|size| LISTS.with(|lists| lists.take::<LARGE>(size)));
+        match (kept, large(asked)) {
+            (Some(block), _) => {
+                // SAFETY: the block has at least the size that the caller asked for.
+                unsafe { block.write_bytes(0, asked.size()) };
+                block
+            }
+            // SAFETY: the layout of a size is not empty. The system may know that it is clear.
+            (None, Some(size)) => unsafe { System.alloc_zeroed(sized::<LARGE>(size)) },
+            // SAFETY: the caller keeps the rules of this very function.
+            (None, None) => unsafe { System.alloc_zeroed(asked) },
+        }
+    }
+    /// # Safety
+    ///
+    /// As in the trait.
+    unsafe fn dealloc(&self, block: *mut u8, asked: Layout) {
+        // SAFETY: the caller keeps the rules of this very function.
+        unsafe { dealloc_large(block, asked) }
+    }
+    /// # Safety
+    ///
+    /// As in the trait. Neither size is a small one.
+    unsafe fn realloc(&self, block: *mut u8, asked: Layout, size: usize) -> *mut u8 {
+        // SAFETY: the caller promises that this is a valid layout.
+        let new = unsafe { Layout::from_size_align_unchecked(size, asked.align()) };
+        match (large(asked), large(new)) {
+            // SAFETY: a block without a size came from the system with the same layout.
+            (None, None) => unsafe { System.realloc(block, asked, size) },
+            (Some(old), Some(new)) if old == new => block,
+            _ => {
+                // SAFETY: the caller keeps the rules for the new size.
+                let other = unsafe { alloc_large(new) };
+                if !other.is_null() {
+                    // SAFETY: both blocks have that many bytes, and the new one is another one.
+                    // The caller gives the old one up.
+                    unsafe {
+                        ptr::copy_nonoverlapping(block, other, asked.size().min(size));
+                        dealloc_large(block, asked);
+                    }
+                }
+                other
+            }
+        }
     }
 }
 
@@ -164,13 +258,8 @@ unsafe impl GlobalAlloc for Heap {
             // SAFETY: the layout of a size is not empty.
             return kept.unwrap_or_else(|| unsafe { System.alloc(sized::<SMALL>(size)) });
         }
-        let Some(size) = large(asked) else {
-            // SAFETY: the caller keeps the rules of this very function.
-            return unsafe { System.alloc(asked) };
-        };
-        let kept = LISTS.with(|lists| lists.take::<LARGE>(size));
-        // SAFETY: as above.
-        kept.unwrap_or_else(|| unsafe { System.alloc(sized::<LARGE>(size)) })
+        // SAFETY: the caller keeps the rules of this very function.
+        unsafe { alloc_large(asked) }
     }
     /// # Safety
     ///
@@ -201,15 +290,8 @@ unsafe impl GlobalAlloc for Heap {
             }
             return;
         }
-        let Some(size) = large(asked) else {
-            // SAFETY: a block without a size came from the system with the same layout.
-            return unsafe { System.dealloc(block, asked) };
-        };
-        // SAFETY: as for a small one.
-        if !LISTS.with(|lists| unsafe { lists.put::<LARGE>(block, size) }) {
-            // SAFETY: as above, and `put` did not take it.
-            unsafe { System.dealloc(block, sized::<LARGE>(size)) };
-        }
+        // SAFETY: the caller keeps the rules of this very function.
+        unsafe { dealloc_large(block, asked) }
     }
     /// # Safety
     ///

@@ -18,6 +18,29 @@ const OPTIONS: &[Spec] = &[
 /// The longest number, in bytes.
 const LIMIT: usize = 64 * 1024;
 
+/// The value of a number of up to 19 digits, which one word holds.
+fn short(digits: &[u8]) -> Option<u64> {
+    let all = (1..20).contains(&digits.len()) && digits.iter().all(u8::is_ascii_digit);
+    all.then(|| digits.iter().fold(0, |n, &b| n * 10 + u64::from(b - b'0')))
+}
+
+/// Write a number and its factors. With `powers`, those that are equal are one power.
+fn show<T: PartialEq + Display>(
+    line: &mut Vec<u8>,
+    n: &T,
+    factors: &[T],
+    powers: bool,
+) -> io::Result<()> {
+    write!(line, "{n}:")?;
+    for group in factors.chunk_by(|a, b| powers && a == b) {
+        write!(line, " {}", group[0])?;
+        if group.len() > 1 {
+            write!(line, "^{}", group.len())?;
+        }
+    }
+    writeln!(line)
+}
+
 /// Pass on each word of the input. Keep one byte more than the limit from a
 /// longer word, and only part of a longer run of leading zeroes.
 fn tokens(
@@ -72,6 +95,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 
     let powers = !parsed.options.is_empty();
     let mut failed = false;
+    let (mut line, mut words) = (Vec::new(), Vec::new());
     let result = bu_diag::stdout(|out| {
         let mut print = |token: &[u8]| -> io::Result<()> {
             if token.len() > LIMIT {
@@ -82,6 +106,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             // An operand can start with spaces.
             let digits = &token[token.iter().take_while(|&&b| b == b' ').count()..];
             let digits = digits.strip_prefix(b"+").unwrap_or(digits);
+            line.clear();
+            if let Some(n) = short(digits) {
+                words.clear();
+                bu_num::word_factors(n, &mut words);
+                show(&mut line, &n, &words, powers)?;
+                return out.write_all(&line);
+            }
             let number = std::str::from_utf8(digits)
                 .ok()
                 .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
@@ -100,14 +131,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let factors = n
                 .factors()
                 .map_err(|_| io::Error::other("invalid integer"))?;
-            write!(out, "{n}:")?;
-            for group in factors.chunk_by(|a, b| powers && a == b) {
-                write!(out, " {}", group[0])?;
-                if group.len() > 1 {
-                    write!(out, "^{}", group.len())?;
-                }
-            }
-            writeln!(out)
+            show(&mut line, &n, &factors, powers)?;
+            out.write_all(&line)
         };
         if parsed.operands.is_empty() {
             let reading = |e| bu_diag::labeled("error reading input", e);
@@ -124,6 +149,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 }
 use std::{
     ffi::OsStr,
+    fmt::Display,
     io::{self, BufRead, Write},
     os::unix::ffi::OsStrExt,
 };
