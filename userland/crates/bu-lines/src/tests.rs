@@ -2832,6 +2832,15 @@ fn a_file_is_found_by_a_pattern_of_its_name() {
 /// One with `abort` ends where one that it calls gave up. Without that, this took 4^100 calls.
 #[test]
 fn a_function_ends_with_the_one_that_it_called() {
+    // A hundred calls in each other are too much for the stack of a test's thread without
+    // optimization. This much the first thread of a program has.
+    let calls = std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn(functions_end_together);
+    assert!(calls.is_ok_and(|calls| calls.join().is_ok()));
+}
+
+fn functions_end_together() {
     with_file("aborted", b"one\n", |e, dir| {
         let script = dir.join("script");
         let lines = "let [g:n, g:s] = [0, '']\n\
