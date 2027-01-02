@@ -147,7 +147,7 @@ impl Rows {
             return false;
         }
         let tabs = line.iter().filter(|&&b| b == b'\t').count();
-        let wide = tabs.saturating_mul(self.columns.tabstop.max(2) - 1);
+        let wide = tabs.saturating_mul(self.columns.tabstop.widest().max(2) - 1);
         line.iter()
             .fold(true, |all, b| all & (is_plain(b) | (*b == b'\t')))
             && wide.saturating_add(line.len()) < self.width
@@ -162,6 +162,7 @@ impl Rows {
     ) -> impl Iterator<Item = (Place, Unit)> + 'a {
         let width = self.width.max(1);
         let marked = self.marked(line);
+        let mut along = self.columns.along(col);
         let lead = self.breaks.as_ref().map_or(0, |breaks| {
             let is_break = |b: &&u8| breaks[usize::from(**b)];
             line.iter().take_while(is_break).count()
@@ -176,7 +177,7 @@ impl Rows {
             // Marks count for the places that a tab goes to, but not the one right before it.
             let first = self.wrap && start > width && start % width == marked;
             let marks = if first { marked } else { 0 };
-            let cells = self.columns.cells(unit, start - marks);
+            let cells = along.cells(unit, start - marks);
             // A character that combines stays with the one before it.
             let mut start = if cells == 0 { col } else { start };
             let wide = cells == 2 && matches!(unit, Unit::Scalar(c) if !c.is_ascii());
@@ -249,6 +250,7 @@ impl Rows {
             return end;
         }
         let (mut col, mut ended) = (end, false);
+        let mut along = self.columns.along(end);
         for (i, unit) in line[after..].unit_indices() {
             // Measured: what comes after the word up to the next one has to fit as well.
             let ends = is_break(&line[after + i]);
@@ -256,7 +258,7 @@ impl Rows {
                 break;
             }
             ended = ends;
-            col += self.columns.cells(unit, col);
+            col += along.cells(unit, col);
             if col > edge {
                 return edge;
             }

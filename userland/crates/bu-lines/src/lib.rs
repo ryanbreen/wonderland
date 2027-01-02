@@ -20,6 +20,7 @@ pub mod command_line;
 mod commands;
 pub mod comments;
 mod compare;
+mod compilers;
 mod confirm;
 mod cycles;
 mod digraphs;
@@ -127,7 +128,8 @@ pub use buffer::{
 pub use buffers::{Jump, Trail};
 pub use builtin::{Nest, Shape};
 pub use calls::{Completing, Offer, Start};
-pub use columns::Columns;
+pub use classes::in_name;
+pub use columns::{Columns, Stops};
 pub use commands::{global_command, is_substitution, takes_text};
 pub use compare::{Before, Block, Mark as Compared};
 pub use endings::Ending;
@@ -156,7 +158,7 @@ pub use script::SAID;
 pub use session::{Session, Way};
 pub use settings::{is_key, lengths, ListChars, Local};
 use sources::names_in;
-pub use sources::{in_name, parts as parts_of_complete, Reader};
+pub use sources::{parts as parts_of_complete, Reader};
 use std::{
     borrow::Cow,
     cell::RefCell,
@@ -612,6 +614,9 @@ pub struct Editor {
     /// The count of the command before the last one.
     pub count_before: usize,
     pub selected_from: Option<(usize, usize)>,
+    /// How far the cursor, the start of the selection, and the marks < and > are past these
+    /// places: the option virtualedit.
+    pub beyond: [((usize, usize), usize); 4],
     /// Whether a command ended the selection since the screen looked last.
     pub unselected: bool,
     /// Whether an error names the whole command already.
@@ -633,6 +638,8 @@ pub struct Editor {
     /// where an undo by number went, and whether the text is another file's.
     pub typed: bool,
     pub moved: bool,
+    /// Where the last command that went to a line did, with the revision of the text.
+    landed: Option<(usize, u64)>,
     pub loaded: bool,
     pub went: Option<(usize, Option<usize>)>,
     /// Whether the last command was one that '' and `` go back from.

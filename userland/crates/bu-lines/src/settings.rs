@@ -11,6 +11,7 @@ use super::{
     value::Value,
     Editor, Result, WRITE,
 };
+use crate::Stops;
 use bu_bytes::ByteSlice;
 use std::{collections::BTreeMap, io::Write, os::unix::ffi::OsStringExt};
 
@@ -1541,13 +1542,37 @@ impl Editor {
         self.settings.version
     }
 
-    /// The columns of one step of indent.
-    pub fn shift_width(&self) -> usize {
-        match self.num("shiftwidth") {
-            0 => self.num("tabstop"),
-            width => width,
+    /// The places that a tab goes to.
+    pub fn stops(&self) -> Stops {
+        let named = self.value("vartabstop");
+        let named = (!named.is_empty()).then(|| Stops::named(named)).flatten();
+        named.unwrap_or_else(|| Stops::Every(self.num("tabstop").max(1)))
+    }
+
+    /// Those that the Tab key goes to, if they are others.
+    pub fn soft_stops(&self) -> Option<Stops> {
+        let named = self.value("varsofttabstop");
+        if !named.is_empty() && !self.stored_flag("paste") {
+            if let Some(stops) = Stops::named(named) {
+                return Some(stops);
+            }
         }
-        .max(1)
+        Some(self.num("softtabstop"))
+            .filter(|&step| step > 0)
+            .map(Stops::Every)
+    }
+
+    /// The indents that commands for the indent go to.
+    pub fn shift_stops(&self) -> Stops {
+        match self.num("shiftwidth") {
+            0 => self.stops(),
+            width => Stops::Every(width),
+        }
+    }
+
+    /// The columns of the first step of indent.
+    pub fn shift_width(&self) -> usize {
+        self.shift_stops().apart(0)
     }
 
     /// The blanks that cover some columns from a column on, as expandtab has them.
@@ -1555,14 +1580,19 @@ impl Editor {
         if self.flag("expandtab") {
             return vec![b' '; cells];
         }
-        let stop = self.num("tabstop").max(1);
+        let stops = self.stops();
         let end = from + cells;
-        let tabs = end / stop - from / stop;
-        if tabs == 0 {
-            return vec![b' '; cells];
+        let (mut at, mut tabs) = (from, 0);
+        if let Stops::Every(step) = stops {
+            tabs = end / step - from / step;
+            at = if tabs > 0 { end - end % step } else { from };
+        }
+        while stops.after(at) <= end {
+            at = stops.after(at);
+            tabs += 1;
         }
         let mut blanks = vec![b'\t'; tabs];
-        blanks.resize(tabs + end % stop, b' ');
+        blanks.resize(tabs + end - at, b' ');
         blanks
     }
 
@@ -1668,6 +1698,10 @@ impl Editor {
             "fileencoding" => form.encoding = Encoding::from_name(&held.text).unwrap_or_default(),
             "buftype" => {
                 self.buffer.passing = super::buffers::is_passing(&held.text);
+                self.settings.strings_mut().insert(key, held);
+            }
+            "isfname" => {
+                super::classes::set_files(&held.text);
                 self.settings.strings_mut().insert(key, held);
             }
             "langmap" => {
@@ -2174,7 +2208,12 @@ impl Editor {
         if scope == Scope::Both {
             self.settings.scope = Scope::Global;
         }
-        let mut value = changed(self.value(key), &new, change, LISTS.contains(&key));
+        let kind = match key {
+            _ if !LISTS.contains(&key) => Parts::One,
+            "isfname" | "isident" | "iskeyword" | "isprint" => Parts::Characters,
+            _ => Parts::Words,
+        };
+        let mut value = changed(self.value(key), &new, change, kind);
         let had = change != b'=' && self.has_boxed(key);
         self.settings.scope = scope;
         if let Some(kept) = without_lacking(key, &value) {
@@ -2273,9 +2312,15 @@ impl Editor {
                 return Err(error);
             }
         }
+        if matches!(key, "vartabstop" | "varsofttabstop") {
+            self.check_stops(&value)?;
+        }
         if key == "virtualedit" {
-            let known: [&[u8]; 4] = [b"", b"onemore", b"none", b"NONE"];
-            if value.split(|&b| b == b',').any(|part| !known.contains(&part)) {
+            let known: [&[u8]; 5] = [b"", b"block", b"onemore", b"none", b"NONE"];
+            if value
+                .split(|&b| b == b',')
+                .any(|part| !known.contains(&part))
+            {
                 return Err(INVALID);
             }
         }
@@ -2319,6 +2364,38 @@ impl Editor {
         self.set_held(key, Held { text: value, boxed });
         Ok(())
     }
+    /// Vim's reference manual, vartabstop: numbers with commas between them.
+    pub(crate) fn check_stops(&mut self, value: &[u8]) -> Result<()> {
+        if matches!(value, b"" | b"0") {
+            return Ok(());
+        }
+        if value.iter().any(|b| !b.is_ascii_digit() && *b != b',') || value.starts_with(b",") {
+            return Err(INVALID);
+        }
+        let parts: Vec<&[u8]> = value.split(|&b| b == b',').collect();
+        for (i, part) in parts.iter().enumerate() {
+            let number = std::str::from_utf8(part).ok().and_then(|n| n.parse().ok());
+            match number.unwrap_or(usize::MAX) {
+                _ if part.is_empty() && i + 1 < parts.len() => return Err(INVALID),
+                // The value ends with a comma.
+                _ if part.is_empty() => {
+                    self.detail = [b"E475: Invalid argument: ", parts[i - 1], b","].concat();
+                    return Err(super::functions::WHOLE);
+                }
+                0 => {
+                    self.detail = b"E487: Argument must be positive".to_vec();
+                    return Err(super::functions::WHOLE);
+                }
+                1..=9999 => (),
+                _ => {
+                    self.detail = [b"E475: Invalid argument: ", *part].concat();
+                    return Err(super::functions::WHOLE);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Whether a text that a script has is one that the sandbox gave to an option. A script can
     /// keep the value of an option and give it back, and a text of its own has no mark.
     pub(crate) fn is_code_of_sandbox(&self, name: &[u8], value: &Value) -> bool {
@@ -2687,7 +2764,7 @@ const MOST: usize = 1 << 40;
 /// Options whose value is letters, each of them for something.
 const LETTERS: &[&str] = &["concealcursor", "formatoptions", "mouse", "shortmess"];
 /// The letters of formatoptions that do something here.
-const FORMATS: &[u8] = b"tcro/q2l1nj,";
+const FORMATS: &[u8] = b"tcro/q2vlMBn1jpw,";
 
 /// The parts of a list, where a comma after a backslash is one of a part.
 pub(crate) fn items(value: &[u8]) -> Vec<Vec<u8>> {
@@ -2706,6 +2783,17 @@ pub(crate) fn items(value: &[u8]) -> Vec<Vec<u8>> {
         }
     }
     all
+}
+
+/// What the value of an option is made of.
+#[derive(Clone, Copy, PartialEq)]
+enum Parts {
+    /// One text.
+    One,
+    /// Parts with commas between them.
+    Words,
+    /// Characters, one of which can be a comma.
+    Characters,
 }
 
 /// Options whose value has parts between commas.
@@ -2781,15 +2869,30 @@ const LISTS: &[&str] = &[
 ];
 
 /// A text option's value after "+=", "-=", "^=", or "=" and some text.
-fn changed(old: &[u8], new: &[u8], change: u8, list: bool) -> Vec<u8> {
+fn changed(old: &[u8], new: &[u8], change: u8, kind: Parts) -> Vec<u8> {
     if change == b'=' {
         return new.to_vec();
     }
     let parts = |text: &[u8]| -> Vec<Vec<u8>> {
-        let parts = text.split(|&b| b == b',').filter(|part| !part.is_empty());
-        parts.map(<[u8]>::to_vec).collect()
+        let mut all: Vec<Vec<u8>> = Vec::new();
+        let mut rest = text;
+        while !rest.is_empty() {
+            // A comma can be one of the characters itself.
+            let own = match rest {
+                [b'^', b',', ..] if kind == Parts::Characters => 2,
+                [b','] | [b',', b',', ..] if kind == Parts::Characters => 1,
+                _ => 0,
+            };
+            let end = rest[own..].iter().position(|&b| b == b',');
+            let (part, tail) = rest.split_at(end.map_or(rest.len(), |end| own + end));
+            if !part.is_empty() {
+                all.push(part.to_vec());
+            }
+            rest = tail.get(1..).unwrap_or_default();
+        }
+        all
     };
-    if list {
+    if kind != Parts::One {
         let mut all = parts(old);
         all.retain(|part| !parts(new).contains(part));
         match change {
@@ -2816,7 +2919,7 @@ fn without_lacking(key: &str, value: &[u8]) -> Option<Vec<u8>> {
     let among = |part: &[u8], all: &[&str]| all.iter().any(|a| part == a.as_bytes());
     let lacking = |part: &[u8]| match key {
         // Columns without text.
-        "virtualedit" => among(part, &["block", "insert", "all"]),
+        "virtualedit" => among(part, &["insert", "all"]),
         "completeopt" => among(part, &["fuzzy", "nosort", "preinsert"]),
         "display" => part == b"uhex",
         "breakindentopt" => part.starts_with(b"list:"),
@@ -2856,6 +2959,10 @@ fn is_size(value: &[u8]) -> bool {
     value.is_empty() || !rows.is_empty() && cols
 }
 fn is_valid(key: &str, value: &[u8]) -> bool {
+    let among = |known: &[&str]| {
+        let mut parts = value.split(|&b| b == b',');
+        parts.all(|part| part.is_empty() || known.iter().any(|name| name.as_bytes() == part))
+    };
     match key {
         "fileformat" => Format::from_name(value).is_some(),
         "fileformats" => formats(value).is_some(),
@@ -2902,7 +3009,29 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         // Folders above one, as in tags, are not here.
         "path" => !value.contains(&b';'),
         "matchpairs" => pairs(value).is_some(),
-        "iskeyword" => super::classes::words(value).is_some(),
+        "isfname" | "iskeyword" => super::classes::words(value).is_some(),
+        "keymodel" => among(&["startsel", "stopsel"]),
+        "selectmode" => among(&["cmd", "key", "mouse"]),
+        "sessionoptions" | "viewoptions" => among(&[
+            "blank",
+            "buffers",
+            "curdir",
+            "cursor",
+            "folds",
+            "globals",
+            "help",
+            "localoptions",
+            "options",
+            "resize",
+            "sesdir",
+            "skiprtp",
+            "slash",
+            "tabpages",
+            "terminal",
+            "unix",
+            "winpos",
+            "winsize",
+        ]),
         "fillchars" => FillChars::parse(value).is_some(),
         "foldmethod" => [
             &b"manual"[..],

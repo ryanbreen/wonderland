@@ -1,5 +1,6 @@
 //! POSIX.1-2024 ex, command descriptions and argument list processing.
 use super::{buffers::Leaving, seen, Editor, RegisterShape, Result, ADDRESS, NO_COPY, WRITE};
+use bu_bytes::{ByteSlice, Unit};
 use std::io::Write;
 
 impl Editor {
@@ -28,22 +29,22 @@ impl Editor {
         Ok(data)
     }
     pub fn indentation(&self, bytes: &[u8], right: bool) -> Vec<u8> {
-        let ts = self.num("tabstop").max(1);
-        let sw = self.shift_width();
+        let (tabs, steps) = (self.stops(), self.shift_stops());
         let mut width = 0;
         for &b in bytes {
             match b {
                 b' ' => width += 1,
-                b'\t' => width += ts - width % ts,
+                b'\t' => width = tabs.after(width),
                 _ => break,
             }
         }
         let round = self.flag("shiftround");
+        let last = width.saturating_sub(1);
         let n = match right {
-            true if round => (width / sw + 1) * sw,
-            true => width + sw,
-            false if round => width.saturating_sub(1) / sw * sw,
-            false => width.saturating_sub(sw),
+            true if round => steps.after(width),
+            true => width + steps.apart(width),
+            false if round => steps.back(last),
+            false => width.saturating_sub(steps.apart(last)),
         };
         self.indent(bytes, n)
     }
@@ -58,17 +59,17 @@ impl Editor {
     /// As many of the blanks that a line starts with as there is room for, and others after.
     pub fn copied_indent(&self, line: &[u8], width: usize) -> Vec<u8> {
         let columns = super::Columns {
-            tabstop: self.num("tabstop"),
+            tabstop: self.stops(),
             list: false,
         };
         let blanks = line
             .iter()
             .take_while(|b| matches!(b, b' ' | b'\t'))
             .count();
-        let kept = (0..=blanks)
-            .rev()
-            .find(|&at| columns.width(&line[..at]) <= width);
-        let kept = &line[..kept.unwrap_or(0)];
+        let fits = columns
+            .cells_of(&line[..blanks])
+            .take_while(|(_, start, cells)| start + cells <= width);
+        let kept = &line[..fits.count()];
         let from = columns.width(kept);
         [kept, &self.gap(from, width - from)].concat()
     }
@@ -223,6 +224,13 @@ impl Editor {
     pub fn last_pattern(&self) -> &[u8] {
         &self.last_pattern
     }
+    /// Whether a blank goes between two texts that are joined. With M or B in formatoptions none
+    /// goes next to a character after the first 256.
+    pub fn parts(&self, one: &[u8], two: &[u8]) -> bool {
+        let far = |unit: Option<Unit>| matches!(unit, Some(Unit::Scalar(c)) if c as u32 > 255);
+        let (one, two) = (far(one.units().next_back()), far(two.units().next()));
+        !(self.formats(b'M') && (one || two) || self.formats(b'B') && one && two)
+    }
     /// The text of some lines as one line, and where the last of them starts in it. A space
     /// goes between two, and with joinspaces two spaces after the end of a sentence, unless
     /// `plain` is set.
@@ -245,7 +253,7 @@ impl Editor {
             if !plain {
                 let blanks = part.iter().take_while(|b| blank(b)).count();
                 part = &part[blanks..];
-                let apart = !part.is_empty() && !part.starts_with(b")");
+                let apart = !part.is_empty() && !part.starts_with(b")") && self.parts(&data, part);
                 if apart && !data.is_empty() && !spaced {
                     data.push(b' ');
                     if ends && self.flag("joinspaces") {

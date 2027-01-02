@@ -14,11 +14,13 @@ use std::{
 
 pub(crate) mod blocks;
 mod code;
+mod configured;
 mod markup;
 pub(crate) mod own;
 #[cfg(test)]
 mod own_tests;
 mod perl;
+mod scripts;
 mod shell;
 mod typed;
 mod vim;
@@ -910,6 +912,8 @@ mod tests {
             ("perl", "$a["),
             ("vim", "com a "),
             ("vim", "au a a "),
+            ("cmake", "${"),
+            ("terraform", "\"${"),
         ] {
             let text = buffer(&format!("{}\nb\n", open.repeat(100_000 / open.len())));
             text.kinds(name, 1, 0);

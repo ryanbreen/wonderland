@@ -170,12 +170,15 @@ impl Editor {
     /// What a row of the screen has in a column: a character, or nothing behind a wide one.
     pub(crate) fn character_at_column(&self, line: &[u8], col: usize) -> Vec<u8> {
         let columns = self.columns();
-        let mut at = 0;
         let mut found: Option<Vec<u8>> = None;
-        for unit in line.units() {
+        for ((at, start, cells), unit) in columns.cells_of(line).zip(line.units()) {
             let bytes = &line[at..at + unit.width()];
-            let start = columns.column(line, at);
-            match columns.cells(unit, start) {
+            // A tab stands in its last cell.
+            let (start, cells) = match bytes {
+                b"\t" => (start + cells - 1, 1),
+                _ => (start, cells),
+            };
+            match cells {
                 // It is a part of the one before it.
                 0 => {
                     if let Some(found) = &mut found {
@@ -189,13 +192,12 @@ impl Editor {
                     None => {}
                 },
             }
-            at += unit.width();
         }
         found.unwrap_or_else(|| b" ".to_vec())
     }
     pub(crate) fn columns(&self) -> Columns {
         Columns {
-            tabstop: self.num("tabstop"),
+            tabstop: self.stops(),
             list: false,
         }
     }

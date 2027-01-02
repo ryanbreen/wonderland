@@ -248,6 +248,7 @@ COMMANDS                                                  *vimscript-commands*
     script is refused there, and is read when something outside needs it.
     Mappings, abbreviations, :autocmd, and :command are the error E48 there.
 
+                                                             *<SID>* *<stack>*
 <sfile>, <script>, <stack>, <slnum>, and <sflnum> in expand() and in a command
 stand for the place that runs now, and <SID> in a mapping for the s: of its
 file.
@@ -333,7 +334,7 @@ LIST->NAME(ARGUMENTS), LIST->((l) => EXPRESSION)()
 :exp[ort] def, var, final, const, class, interface, enum, type
     Let other files see a name.
 
-                                                              *:imp* *:import*
+                                                *:imp* *:import* *<ScriptCmd>*
 :imp[ort] [autoload] "FILE" [as NAME]
     Read a file once, and have what it exports as NAME.ITEM. A name that
     starts with ./ or ../ is looked for from the file that imports, one that
@@ -512,10 +513,6 @@ exit_cb, close_cb
     nothing comes any more and the program has ended or its input is closed.
 
 mode, in_mode, out_mode, err_mode
-                             *What()* *a()* *message()* *is()* *line()* *nl()*
-                             *whatever()* *comes()* *raw()* *value()* *json()*
-                                 *js()* *of()* *the()* *Language()* *Server()*
-                                                          *Protocol()* *lsp()*
     What a message is: a line (nl), whatever comes (raw), a value (json or
     js), or a message of the Language Server Protocol (lsp). ch_evalexpr()
     sends a value and waits for the answer to it. With json or js, the other
@@ -525,11 +522,6 @@ mode, in_mode, out_mode, err_mode
     an error that names the command and a line in the log.
 
 in_io, out_io, err_io
-                              *Where()* *input()* *from()* *output()* *goes()*
-                        *to()* *pipe()* *null()* *file()* *with()* *in_name()*
-                                *out_name()* *err_name()* *buffer()* *those()*
-                          *names()* *in_buf()* *out_buf()* *err_buf()* *for()*
-                                                   *err_io()* *also()* *out()*
     Where the input comes from and the output goes to: pipe, null, file with
     in_name, out_name, and err_name, buffer with those names or in_buf,
     out_buf, and err_buf, and for err_io also out. in_top and in_bot are the
@@ -566,8 +558,6 @@ term_getscrolled, term_getsize, term_getstatus, term_gettitle, term_gettty,
 term_list, term_scrape, term_sendkeys, term_setansicolors, term_setapi,
 term_setkill, term_setrestore, term_setsize, term_start, and term_wait.
 
-                        *COMMAND()* *OPTIONS()* *does()* *what()* *terminal()*
-                                      *in()* *vi()* *1()* *gives()* *number()*
 term_start(COMMAND, OPTIONS) does what :terminal in |vi| does, and gives the
 number of the buffer. It takes the options of job_start() too, and term_name,
 term_rows, term_cols, vertical, curwin, hidden, norestore, bufnr, term_finish,
@@ -638,8 +628,6 @@ prop_add, prop_add_list, prop_clear, prop_find, prop_list, prop_remove,
 prop_type_add, prop_type_change, prop_type_delete, prop_type_get, and
 prop_type_list.
 
-                         *A()* *property()* *marks()* *part()* *text()* *it()*
-                                               *when()* *around()* *changes()*
 A property marks a part of a text, and goes with it when the text around it
 changes. Its type, from prop_type_add(), has a group of colors with highlight,
 and priority, combine, start_incl, and end_incl. With text, prop_add() shows a
@@ -676,6 +664,10 @@ v:errors.
 
                                                 *vimscript-events-and-changes*
 Events and changes ~
+
+                            *autocmd_add()* *autocmd_delete()* *autocmd_get()*
+                                           *listener_add()* *listener_flush()*
+                                                           *listener_remove()*
 autocmd_add, autocmd_delete, autocmd_get, listener_add, listener_flush, and
 listener_remove.
 
@@ -694,7 +686,7 @@ The text and the cursor ~
                           *getcharsearch()* *getcurpos()* *getcursorcharpos()*
                         *getjumplist()* *getline()* *getmarklist()* *getpos()*
                                        *getreg()* *getreginfo()* *getregion()*
-                                    *getregionpos()* *getregtype()* *indent()*
+                           *getregionpos()* *getregtype()* *indent()* *line()*
                                  *line2byte()* *lispindent()* *matchbufline()*
                                   *nextnonblank()* *prevnonblank()* *search()*
                                  *searchcount()* *searchdecl()* *searchpair()*
@@ -743,14 +735,21 @@ and winwidth.
 
                                                    *vimscript-lists-of-errors*
 Lists of errors ~
+
+                                   *getloclist()* *getqflist()* *setloclist()*
+                                                                 *setqflist()*
 getloclist, getqflist, setloclist, and setqflist.
 
                                                  *vimscript-the-stack-of-tags*
 The stack of tags ~
+
+                                               *gettagstack()* *settagstack()*
 gettagstack and settagstack.
 
                                                    *vimscript-comparing-texts*
 Comparing texts ~
+
+                                        *diff()* *diff_filler()* *diff_hlID()*
 diff, diff_filler, and diff_hlID.
 
                                                  *vimscript-keys-and-mappings*
@@ -763,7 +762,7 @@ Keys and mappings ~
                             *getcmdpos()* *getcmdprompt()* *getcmdscreenpos()*
                             *getcmdtype()* *getcmdwintype()* *getcompletion()*
                               *hasmapto()* *histadd()* *histdel()* *histget()*
-                                      *histnr()* *inputdialog()* *inputlist()*
+                            *histnr()* *input()* *inputdialog()* *inputlist()*
                                 *inputrestore()* *inputsave()* *inputsecret()*
                                 *maparg()* *mapcheck()* *maplist()* *mapset()*
                                   *mode()* *reg_executing()* *reg_recording()*
@@ -779,6 +778,8 @@ setcmdpos, state, and wildmenumode.
 
                                                              *vimscript-menus*
 Menus ~
+
+                                                                 *menu_info()*
 menu_info.
 
 menu_info(PATH, MODE) tells of a menu or an item of :menu: its name, its
@@ -786,11 +787,17 @@ priority, what it types, and the names of what is in it.
 
                                       *vimscript-completion-and-fuzzy-matches*
 Completion and fuzzy matches ~
+
+                              *complete()* *complete_add()* *complete_check()*
+                            *complete_info()* *matchfuzzy()* *matchfuzzypos()*
+                                                 *pum_getpos()* *pumvisible()*
 complete, complete_add, complete_check, complete_info, matchfuzzy,
 matchfuzzypos, pum_getpos, and pumvisible.
 
                                                           *vimscript-spelling*
 Spelling ~
+
+                               *soundfold()* *spellbadword()* *spellsuggest()*
 soundfold, spellbadword, and spellsuggest.
 
                                *vimscript-colors-matches-folds-and-the-screen*
@@ -864,6 +871,8 @@ LIMITS                                                      *vimscript-limits*
   the option pty has 24 lines of 80 columns. The lines of ch_logfile() have
   words of their own.
 
+                             *:profile* *:debug* *:breakadd* *:python3* *:lua*
+                                                        *:perl* *:ruby* *:tcl*
 - :profile, :debug, :breakadd, and the languages behind :python3, :lua, :perl,
   :ruby, and :tcl are missing.
 
@@ -886,6 +895,7 @@ LIMITS                                                      *vimscript-limits*
   lines were copied. The functions about the screen say what was drawn last,
   and nothing before the first time.
 
+                            *'maxfuncdepth'* *'mfd'* *'maxmempattern'* *'mmp'*
 - A list has at most 50 million items, and a text at most 1 GiB. Functions
   call each other 100 deep, which the option maxfuncdepth changes, and those
   of :def as deep as 5 MB of memory for calls allow. An expression with more

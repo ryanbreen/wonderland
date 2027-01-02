@@ -1253,6 +1253,9 @@ impl<'a> Scan<'a> {
             if col > len || col == len && len > 0 {
                 break;
             }
+            if len == 0 {
+                self.note(0, 1, None);
+            }
             let top = self.live.last();
             let tail = top.and_then(|top| top.end.as_ref()?.tail.map(|(place, _)| place));
             let head = top.and_then(|top| top.head.map(|(place, _)| place));

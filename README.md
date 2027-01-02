@@ -5,7 +5,7 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **658 commands.** 655 stand in for programs from 118 existing packages. The other three are
+- **659 commands.** 656 stand in for programs from 118 existing packages. The other three are
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
@@ -87,7 +87,7 @@ the project's test tools and shared libraries.
 | **dash**<br>the small shell for scripts, `/bin/sh` on Debian | 1 | [`dash`](docs/commands/dash.md) |
 | **tmux**<br>sessions and split windows that outlast a connection | 1 | [`tmux`](docs/commands/tmux.md) |
 | **GNU screen**<br>windows that outlast a connection | 1 | [`screen`](docs/commands/screen.md) |
-| **Vim** | 4 | [`ex`](docs/commands/ex.md) [`vi`](docs/commands/vi.md) [`view`](docs/commands/view.md) [`xxd`](docs/commands/xxd.md) |
+| **Vim** | 5 | [`ex`](docs/commands/ex.md) [`vi`](docs/commands/vi.md) [`view`](docs/commands/view.md) [`vimdiff`](docs/commands/vimdiff.md) [`xxd`](docs/commands/xxd.md) |
 | **GNU nano** | 2 | [`nano`](docs/commands/nano.md) [`rnano`](docs/commands/rnano.md) |
 | **GNU ed** | 2 | [`ed`](docs/commands/ed.md) [`red`](docs/commands/red.md) |
 | **hexedit** | 1 | [`hexedit`](docs/commands/hexedit.md) |
@@ -253,7 +253,7 @@ Some of these commands are big programs in their own right:
   or writes over one that another program has changed, and runs your vimrc in
   [Vim's script language](docs/commands/vimscript.5.md), with its functions, loops,
   dictionaries, and key mappings. It loads the plug-ins and packages in `~/.vim`, and
-  `:help` opens a manual of its own.
+  `:help` opens a manual of its own. `vimdiff` shows files side by side with what differs.
 - **`less`** shows only the lines that match a pattern, runs shell commands and your editor,
   keeps a history, and reads your own key bindings.
 - **`top`** has the original's fields, colors, filters, and four windows, and each of the
@@ -395,7 +395,7 @@ Some of these commands are big programs in their own right:
   pictures, by a roff formatter written here. They write for a terminal, PostScript, PDF, and
   HTML, and `man -H` shows a page in a browser. They set French, German, Japanese, and some
   other pages by the rules of their language. `man` also reads compressed pages, and old pages
-  in the character set that their language had before UTF-8. 679 manual pages come with the
+  in the character set that their language had before UTF-8. 688 manual pages come with the
   commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here. `zstd` also trains dictionaries, and reads and writes lz4 files.
@@ -448,9 +448,9 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 667 names, 638 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 681 names, 647 have been compared
   only with Debian stable's version, 19 with a different version in some or all cases, and
-  7 with no original yet. The last three are `bsh`, `psh`, and
+  15 with no original yet. Three of the last are `bsh`, `psh`, and
   `tones`, which have no original.
   [The details](docs/compatibility.md) are per command.
 - **Options.** We've [listed 10,713 options and modes](tools/breplay/options.tsv), and
@@ -877,12 +877,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 22,101 cases. bcapture records the 19,912 marked
+The suites' manifests hold 22,136 cases. bcapture records the 19,947 marked
 `"source":"gnu"`, and the 2,189 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 21,404 rows, for 644 commands: 21,262 name a pinned reference
+ORACLE files hold 21,439 rows, for 645 commands: 21,297 name a pinned reference
 program (1,401 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 733 of 22,101
+no reference (`none`): Breenix-only cases with no reference golden. 733 of 22,136
 cases have no ORACLE row (733 of the 2,189 marked `manual`).
 <!-- goldens: end -->
 
