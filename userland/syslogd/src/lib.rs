@@ -448,8 +448,8 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
         return Err(bad("unexpected input"));
     }
     let (outputs, wrong) = Outputs::load(output::Options {
-        file: value("rcfile").map(PathBuf::from),
-        directory: value("rcdir").unwrap_or(OsStr::new("/etc/syslog.d")).into(),
+        file: value("rcfile").map(place),
+        directory: place(value("rcdir").unwrap_or(OsStr::new("/etc/syslog.d"))),
         sync: has("sync"),
         debug: has("debug"),
         alone: has("no-forward"),
@@ -462,10 +462,8 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     let mut later = Later::default();
     if !has("no-unixaf") {
         let main = value("socket").unwrap_or(OsStr::new(bu_syslog::SOCKET));
-        later.sockets.push(main.into());
-        later
-            .sockets
-            .extend(values("more-sockets").map(PathBuf::from));
+        later.sockets.push(place(main));
+        later.sockets.extend(values("more-sockets").map(place));
     }
     let missing = only_full(later.open_sockets(&mut local))?;
     let mut udp = Vec::new();
@@ -490,7 +488,7 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
         outputs,
         journal: None,
         place: value("journal")
-            .map(|folder| (folder.into(), None))
+            .map(|folder| (place(folder), None))
             .or(system),
         sync: has("sync"),
         names: Names::new(list("short-hosts"), list("strip-domains"))?,
@@ -507,7 +505,8 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     for signal in [SIGHUP, SIGINT, SIGQUIT, SIGTERM] {
         sigaction(signal, Some(&Sigaction::counted()), None)?;
     }
-    later.pid = Some(value("pidfile").map(PathBuf::from));
+    let pidfile = value("pidfile").map(place);
+    later.pid = Some(pidfile.clone());
     let unnamed = only_full(later.write_pid().err().into_iter().collect())?;
     daemon.started(true);
     daemon.complain(wrong);
@@ -518,6 +517,8 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
         // The command that waits for this process ends when it reads this.
         bu_sys::messages().write_all(READY)?;
         bu_sys::launch::redirect(&OpenOptions::new().write(true).open("/dev/null")?, 2)?;
+        // So that the folder where it was started can be unmounted.
+        std::env::set_current_dir("/")?;
     }
     let minutes = value("mark").map_or(MARKS, |v| {
         let text = v.to_str().unwrap_or_default();
@@ -540,7 +541,7 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     // Another one may have been started with the same file.
     let own = std::process::id().to_string();
     let ours = |path: &&Path| fs::read_to_string(path).is_ok_and(|text| text.trim() == own);
-    if let Some(path) = pid_place(value("pidfile").map(Path::new)).filter(ours) {
+    if let Some(path) = pid_place(pidfile.as_deref()).filter(ours) {
         let _ = fs::remove_file(path);
     }
     Ok(0)
@@ -821,6 +822,13 @@ fn write_pid(path: Option<&Path>) -> io::Result<Option<PathBuf>> {
         Err(e) if path.is_none() && !is_full(&e) => Ok(None),
         Err(e) => Err(named(place, &e)),
     }
+}
+
+/// A path of the command line. The one in the background leaves the folder that a relative
+/// path starts from, and reads its rules again after SIGHUP.
+fn place(path: &OsStr) -> PathBuf {
+    let whole = std::env::var_os(BACKGROUND).and_then(|_| std::path::absolute(path).ok());
+    whole.unwrap_or_else(|| path.into())
 }
 
 /// Start the program again in the background, and wait until it listens.

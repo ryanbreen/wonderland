@@ -447,6 +447,9 @@ fn the_background_tells_how_it_started() {
     local.send_to(b"<13>job: ready", dir.join("sock")).unwrap();
     wait_for(&log, "job: ready");
     let pid = fs::read_to_string(dir.join("pid")).unwrap();
+    // The folder where it was started is free.
+    #[cfg(target_os = "linux")]
+    assert_eq!(fs::read_link(format!("/proc/{}/cwd", pid.trim())).unwrap(), Path::new("/"));
     bu_sys::signal::kill(pid.trim().parse().unwrap(), bu_sys::signal::SIGTERM).unwrap();
     wait_for(&log, "exiting on signal 15");
     fs::remove_dir_all(dir).unwrap();

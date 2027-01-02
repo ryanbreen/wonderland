@@ -6,7 +6,7 @@ syslogd \- write the messages of the system log where they belong
 .SH DESCRIPTION
 Take the messages that programs send to the log's socket, that the kernel writes, and, with \-r, that other hosts send. The rules say which message goes to which file, pipe, user, or host. A line has the time, the name of the host, and the message.
 .PP
-The program goes to the background once it listens, and its exit status tells whether that worked. It writes a line when it starts, when it reads its rules again, and when a signal ends it. On Breenix, init starts it with the system.
+The program goes to the background once it listens, and its exit status tells whether that worked. Its current directory is then /. It writes a line when it starts, when it reads its rules again, and when a signal ends it. On Breenix, init starts it with the system.
 .PP
 A name that a message needs, or an address that a rule names, is looked up apart from the rest, so a slow name server delays only the messages of that host.
 .SH OPTIONS
