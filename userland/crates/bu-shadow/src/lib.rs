@@ -160,6 +160,7 @@ fn edit_files(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -
     let old = Db::load(root)?;
     let mut db = old.clone();
     let mut files = edit::Files::default();
+    edit::every_value(tool, args)?;
     match tool {
         "chage" => age::change(&mut db, args, target)?,
         "groupadd" | "groupdel" | "groupmod" => edit::group(&mut db, tool, args, root, target)?,

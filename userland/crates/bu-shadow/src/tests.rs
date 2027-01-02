@@ -440,6 +440,21 @@ fn command_status() {
 }
 
 #[test]
+fn every_value_of_an_option_must_be_right() {
+    let f = Fixture::new("twice");
+    for (tool, args) in [
+        ("groupadd", &[&b"-g"[..], b"abc", b"-g", b"923", b"b"][..]),
+        ("useradd", &[b"-u", b"x", b"-u", b"2000", b"b"]),
+        ("usermod", &[b"-e", b"never", b"-e", b"2030-01-01", b"a"]),
+    ] {
+        let error = f.cmd(tool, args).unwrap_err();
+        assert_eq!(error.kind.status(tool), 3, "{tool}: {error}");
+    }
+    f.cmd("groupadd", &[b"-g", b"5", b"-g", b"923", b"b"]).unwrap();
+    assert!(fs::read_to_string(f.0.join("etc/group")).unwrap().contains("b:x:923:"));
+}
+
+#[test]
 fn the_lock_of_another_program_stops_a_change() {
     let f = Fixture::new("held");
     let own = format!("{}", std::process::id());

@@ -400,6 +400,24 @@ pub(super) fn inactive(value: &[u8]) -> Result<Vec<u8>> {
 pub(super) fn expiry(value: &[u8]) -> Result<Vec<u8>> {
     age::date(value).map_err(|_| Kind::Value.with(named!("%s: invalid date '%s'", shown(value))))
 }
+/// Of an option that stands twice, the last value counts, and the others must be right too.
+pub(super) fn every_value(tool: &str, a: &Args) -> Result<()> {
+    if tool == "chage" {
+        return Ok(());
+    }
+    let group = tool.starts_with("group");
+    for option in &a.0.options {
+        let Some(value) = option.value.map(std::os::unix::ffi::OsStrExt::as_bytes) else { continue };
+        match option.name {
+            "gid" if group => drop(typed(bad_gid, value)?),
+            "uid" => drop(typed(bad_uid, value)?),
+            "inactive" => drop(inactive(value)?),
+            "expiredate" => drop(expiry(value)?),
+            _ => {}
+        }
+    }
+    Ok(())
+}
 /// A directory without the slashes at its end.
 fn trimmed(dir: &[u8]) -> &[u8] {
     let end = dir.iter().rposition(|b| *b != b'/');
