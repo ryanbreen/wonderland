@@ -10,7 +10,8 @@ decimal, a leading zero for octal or 0x for hexadecimal.
 .SH OPTIONS
 .TP
 .B \-m, \-\-mode=MODE
-Set permissions with an octal or symbolic mode.
+Set permissions with an octal or symbolic mode. They count also where a default
+access control list, acl(5), gives fewer.
 .SH LIMITS
 Wonderland sets no security labels. -Z has no effect and
 --context=LABEL gives a warning.

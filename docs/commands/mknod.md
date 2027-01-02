@@ -28,7 +28,7 @@ Choose p for a FIFO, b for a block device or c or u for a character device. Devi
 ## Options
 
 - **`-m`**, **`--mode=MODE`**\
-  Set permissions with an octal or symbolic mode.
+  Set permissions with an octal or symbolic mode. They count also where a default access control list, acl(5), gives fewer.
 
 ## Related
 

@@ -92,7 +92,13 @@ pub fn run_with_args(
     let paths = if fifo { &operands[..] } else { &operands[..1] };
     let mut status = ExitCode::SUCCESS;
     for path in paths {
-        if let Err(e) = bu_sys::make_node(Path::new(path), kind | permissions, device) {
+        let path = Path::new(path);
+        let made = bu_sys::make_node(path, kind | permissions, device).and_then(|()| match requested {
+            Some(_) => exact(path, permissions),
+            None => Ok(()),
+        });
+        let path = path.as_os_str();
+        if let Err(e) = made {
             let prefix = if fifo { "cannot create fifo " } else { "" };
             let reason = bu_diag::file_error(&e);
             let quoted = if fifo {
@@ -104,6 +110,16 @@ pub fn run_with_args(
         }
     }
     status
+}
+
+/// A default access control list of the folder can take rights from a new file, and `-m` names
+/// those that it has to have.
+fn exact(path: &Path, permissions: u32) -> std::io::Result<()> {
+    let found = bu_sys::Found::open(bu_sys::Entry { parent: None, name: path }, false)?;
+    if found.look()?.mode & 0o7777 == permissions {
+        return Ok(());
+    }
+    found.set_mode(permissions)
 }
 
 fn number(arg: &OsStr) -> Option<u64> {

@@ -28,7 +28,7 @@ Create a FIFO at each path. A writer and reader can then open the same name to e
 ## Options
 
 - **`-m`**, **`--mode=MODE`**\
-  Set permissions with an octal or symbolic mode.
+  Set permissions with an octal or symbolic mode. They count also where a default access control list, acl(5), gives fewer.
 
 ## Related
 

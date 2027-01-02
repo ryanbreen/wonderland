@@ -11,5 +11,8 @@ bu-opt = { path = "../crates/bu-opt" }
 bu-quote = { path = "../crates/bu-quote" }
 bu-sys = { path = "../crates/bu-sys" }
 
+[dev-dependencies]
+bu-acl = { path = "../crates/bu-acl" }
+
 [lints]
 workspace = true
