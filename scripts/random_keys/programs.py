@@ -21,6 +21,10 @@ def meta(text):
     return "\x1b" + text
 
 
+def pieces(keys):
+    return re.findall(r"\x1b\[[0-9;?<]*[a-zA-Z~]|\x1bO.|\x1b[^\x1b]|.\u0301?", keys, re.S)
+
+
 def line(rng, most=9, wide=0.08, tab=0.05):
     words = [rng.choice(WIDE if rng.random() < wide else WORDS) for _ in range(rng.randint(0, most))]
     text = (rng.choice(["", "", "", "  ", "    "]) if words else "") + " ".join(words)
@@ -74,7 +78,8 @@ class Program:
             else:
                 _, name, keys = rng.choices(goals, weights)[0]
                 keys = keys()
-                for part in keys if isinstance(keys, list) else [keys]:
+                keys = keys if isinstance(keys, list) else [keys]
+                for part in keys if name not in self.apart else [piece for part in keys for piece in pieces(part)]:
                     part = re.sub(r"\x1b\[([ABCDFH])", "\x1bO\\1", part) if self.keypad else part
                     out.append([name, part, self.rest if part.endswith("\x1b") else 0])
         return out
@@ -83,6 +88,8 @@ class Program:
     keypad = False
     #: How long two screens may differ while a session is made shorter.
     patience = 120
+    #: Goals whose keys are typed one at a time, for a program that leaves some out when more come at once.
+    apart = ()
     #: How long a program waits after an Escape for the rest of a key, in milliseconds, and a little more.
     rest = 0
 
@@ -412,4 +419,122 @@ class Nano(Program):
                 (2, "anchor", one(['\x1b"', "\x1b'"])), (2, "sign", lambda: meta("v") + rng.choice(["\t", ctrl("a"), "000041", "x"]))]
 
 
-PROGRAMS = {"bash": Bash(), "vi": Vi(), "less": Less(), "more": More(), "nano": Nano()}
+class Multiplexer(Program):
+    """What tmux and screen have in common: programs that write into windows."""
+    rest = 40
+    any_key = 0
+    patience = 900
+    apart = ("name", "command", "before", "copy", "tree", "list", "windows", "panes", "type")
+    ignored = re.compile(r"^(h/|s$|s/)")
+    RUN = ["echo one two", "seq 40", "cat t.txt", "cat u.txt", "printf '\\033[1;31mred\\033[0m \\033[44mblue\\033[0m\\n'", "clear", "echo 日本語 naïve e\u0301", "seq 1 7", "printf 'a\\tb\\tc\\n'",
+           "printf '\\033[?1049h\\033[2;3Hfull'", "printf '\\033[?1049l'", "printf '\\033]2;a title\\007'", "cat", "printf '%0200d\\n' 7", "sh", "exit", "stty size", "printf '\\033[4;7mx\\033[m\\033[38;5;99my\\033[48;2;9;99;9mz\\033[m\\n'"]
+
+    def typed(self, rng):
+        return typed_line(rng, rng.choice(self.RUN), 0.15) + rng.choice(["\r", "\r", "\r", "\r", ""])
+
+    def both(self, rng, session, second, leave):
+        """Steps, now and then with a second person at the same session."""
+        # The key Delete says nothing to most of what runs here.
+        steps = [[goal, keys.replace(DELETE, "") if goal != "resize" else keys, rest] for goal, keys, rest in self.steps(rng, session, rng.randint(6, 40))]
+        if rng.random() < 0.2:
+            session["second"] = second
+            at = rng.randint(0, len(steps))
+            steps[at:] = [["before", "\x1b", self.rest], ["terminal", 1, 0], *([["resize", rng.choice(self.sizes), 0]] if rng.random() < 0.5 else []), *steps[at:], ["terminal", 0, 0]]
+        session["steps"] = steps + [["leave", key, 0] for keys in leave for key in pieces(keys)]
+        return session
+
+
+class Tmux(Multiplexer):
+    OPTIONS = ["setw -g mode-keys vi", "set -g mouse on", "set -g status-position top", "set -g base-index 1", "set -g status-justify centre", "setw -g pane-border-status top",
+               "set -g status 2", "set -g prefix C-a", "set -g renumber-windows on", "setw -g pane-border-lines heavy", "set -g status-style bg=blue,fg=white", "setw -g pane-base-index 1",
+               "set -g status-keys vi", "setw -g window-status-current-style reverse", "set -g history-limit 20", "setw -g wrap-search off", "set -g display-time 3000", "set -g word-separators ' .'"]
+    COMMANDS = ["splitw -h", "splitw -l 5", "splitw -hb -l 20%", "neww -n new", "selectl tiled", "selectl even-horizontal", "selectl main-vertical", "setw mode-keys vi", "set status off", "set status on", "renamew 'a b'", "swapp -D",
+                "rotatew", "breakp", "joinp -s 0 -t 1", "movew -t 7", "killp", "resizep -L 5", "resizep -y 4", "setw synchronize-panes", "set pane-border-status bottom", "display '#{window_width}x#{pane_height} #{pane_index}'", "nosuch",
+                "splitw -x", "swapw -t 0", "killw -t 9", "display-popup -w 30 -h 6 cat", "display-menu -T menu One o 'display 1' Two t 'display 2' '' Three h ''", "confirm 'killp'", "command-prompt -p 'say,then' 'display \"%1 %2\"'",
+                "clock-mode ; send q", "clearhist", "pasteb", "setb 'some text'", "showb", "choose-tree -w", "choose-buffer", "switchc -n", "new -d -s other", "send -X cancel", "copy-mode -u", "respawnp -k", "selectp -t 0 ; killp -a", "set -g status-left '[#W] '", "capturep ; pasteb"]
+
+    def plain(self, screen):
+        # A list of buffers tells when each was made.
+        return screen[0], screen[1], {number: re.sub(r"\b\d\d:\d\d\b", "TT:TT", row) for number, row in screen[2].items()}, screen[3]
+
+    def session(self, rng):
+        options = rng.sample(self.OPTIONS, rng.choice([0, 0, 1, 2, 3]))
+        conf = ["set -g status-right ''", "set -s escape-time 10", "set -g assume-paste-time 0", "set -g automatic-rename off", "set -g repeat-time 0", "set -g display-time 0", "set -g display-panes-time 90000", *options]
+        session = {"command": ["/k/bin/tmux", "-S", "/t/s", "-f", "/t/conf", "new", "-s", "main", "-n", "first"], "size": rng.choice(self.sizes),
+                   "files": {"conf": "\n".join(conf) + "\n", "t.txt": text(rng), "u.txt": "one\ntwo words\n\tthree\n"}}
+        self.prefix = ctrl("a") if "set -g prefix C-a" in options else ctrl("b")
+        self.vi = "setw -g mode-keys vi" in options
+        return self.both(rng, session, ["/k/bin/tmux", "-S", "/t/s", "attach"], ["\x1b", "q", "\x03", self.prefix + ":kill-server\r"])
+
+    def goals(self, rng, session):
+        prefix = self.prefix
+
+        def keys(*choices):
+            return lambda: prefix + rng.choice(choices)
+
+        def moves(most=5):
+            wanted = ([*"hjklwbe0$^GgHMLWBE{}", ctrl("u"), ctrl("d"), ctrl("f"), ctrl("b"), "fe", "tw", ";", ",", "3j", "%"] if self.vi
+                      else [ctrl("a"), ctrl("e"), ctrl("n"), ctrl("p"), meta("f"), meta("b"), meta("<"), meta(">"), meta("v"), ctrl("v"), meta("m"), meta("r"), meta("R"), "fe", ";", meta("{"), meta("}"), meta("3") + UP])
+            return [rng.choice([*wanted, *ARROWS, UP, PAGE_UP, PAGE_DOWN, HOME, END]) for _ in range(rng.randint(1, most))]
+
+        def copy():
+            search = [rng.choice("/?") if self.vi else ctrl(rng.choice("sr"))]
+            search = [search[0] + rng.choice(["one", "1", "t", "zz", "日"]) + "\r", rng.choice(["n", "N", "nn", ""])] if rng.random() < 0.4 else []
+            start = rng.choice([" ", "V", " " + ctrl("v"), "v"] if self.vi else [ctrl("@"), ctrl("@") + "R", ctrl("@")])
+            leave = rng.choice(["\r", "q", "\x1b", "D", "A"] if self.vi else [meta("w"), ctrl("w"), ctrl("k"), "q", "\x1b"])
+            return [prefix + rng.choice(["[", "[", PAGE_UP]), *moves(), *search, *([start, *moves(4)] if rng.random() < 0.6 else []), leave, rng.choice([prefix + "]", ""])]
+
+        def tree():
+            return [prefix + rng.choice("sw="), *(rng.choice([*"jkxtT-+lhGgvOr", UP, DOWN, LEFT, RIGHT, "/one\r", ctrl("s") + "1\r", "\x1b"]) for _ in range(rng.randint(1, 4))), rng.choice(["\r", "q", "q"])]
+
+        def mouse():
+            row, column = rng.randint(1, 24), rng.randint(1, 80)
+            drag = f"\x1b[<32;{column + rng.randint(-9, 9) + 9};{row}M" if rng.random() < 0.4 else ""
+            return rng.choice([f"\x1b[<0;{column};{row}M{drag}\x1b[<0;{column + (9 if drag else 0)};{row}m", f"\x1b[<64;{column};{row}M" * 2, f"\x1b[<65;{column};{row}M"])
+        return [(22, "type", lambda: self.typed(rng)), (8, "split", keys('"', "%")), (10, "panes", keys("o", ";", *ARROWS, "z", "{", "}", "!", "q", "m", "M", "x\x7f", "xn", "xy", "q1", ctrl("o"), meta("o"))),
+                (7, "size", keys(*("\x1b[1;5" + c for c in "ABCD"), *("\x1b[1;3" + c for c in "ABCD"), " ", "E", *(meta(c) for c in "1234567"))),
+                (9, "windows", keys("c", "c", "n", "p", "l", "0", "1", "2", "&n", "&y", "'1\r", ".5\r", "f" + "one\r", meta("n"))),
+                (3, "name", lambda: prefix + rng.choice([",", "$"]) + rng.choice(["", "\x15", ctrl("w")]) + typed_line(rng, rng.choice(WORDS[:12])) + "\r"),
+                (14, "command", lambda: prefix + ":" + typed_line(rng, rng.choice(self.COMMANDS)) + rng.choice(["\r"] * 9 + ["\x1b"])), (2, "before", lambda: prefix + ":" + rng.choice([UP * 2, "spl\t", "set -g mo\t", ctrl("r") + "s"]) + rng.choice(["\r", "\x03"])),
+                (14, "copy", copy), (5, "tree", tree), (4, "paste", keys("]", "-", "#", "i", "r", prefix)), (2, "signal", lambda: "\x03"), (2, "any", lambda: prefix + chr(rng.choice([c for c in range(33, 127) if chr(c) not in "?tD~C<>"]))),
+                (3 if "set -g mouse on" in session["files"]["conf"] else 0, "mouse", mouse)]
+
+
+class Screen(Multiplexer):
+    keypad = True
+    # The pages about the license and the locked terminal have words of their own, and a shell has no name for some keys.
+    never = re.compile("[\x01\x02]([,x]|[^\x00-\x7f].?)|\x1b[\x01-\x1a]")
+    SETTINGS = ["caption always '%n %t'", "hardstatus alwayslastline '%w'", "hardstatus alwaysfirstline '%-w%{= bw}%n %t%{-}%+w'", "altscreen on", "defscrollback 20", "vbell on", "escape ^Bb", "defwrap off", "maxwin 3", "autonuke on", "shelltitle '$ |sh'"]
+    COMMANDS = ["split", "split -v", "focus", "focus up", "remove", "only", "resize 5", "resize +2", "resize =", "select 1", "select .", "select -", "title 'a b'", "number 3", "screen", "screen -t new 4", "kill", "windows", "info", "other", "next",
+                "caption always", "caption splitonly", "hardstatus off", "hardstatus alwayslastline", "stuff abc", "register a text", "paste a", "echo 'some text'", "nosuch", "wrap", "wrap off", "width 60", "height 10", "width -w 100", "scrollback 50", "clear",
+                "reset", "fit", "monitor", "silence", "layout new", "layout next", "layout show", "redisplay", "copy", "displays ; ", "sleep 0", "writebuf w.txt", "readbuf u.txt", "hardcopy h.txt", "markkeys h=^B", "setenv A b", "screen cat", "bind x screen", "select", "log", "encoding utf8"]
+
+    def session(self, rng):
+        settings = rng.sample(self.SETTINGS, rng.choice([0, 1, 2, 3]))
+        conf = ["startup_message off", "defflow off", "msgminwait 0", "msgwait 900", "maptimeout 30", *settings]
+        session = {"command": ["/bin/sh", "-c", "mkdir -m 700 s; exec screen -c conf -S main"], "size": rng.choice(self.sizes), "env": {"SCREENDIR": "/t/s", "SYSSCREENRC": "/t/none", "SCREENRC": "/t/conf"},
+                   "files": {"conf": "\n".join(conf) + "\n", "t.txt": text(rng), "u.txt": "one\ntwo words\n\tthree\n"}}
+        self.prefix = ctrl("b") if "escape ^Bb" in settings else ctrl("a")
+        return self.both(rng, session, ["/k/bin/screen", "-x", "main"], ["\x1b", "\x03", self.prefix + ":quit\r"])
+
+    def goals(self, rng, session):
+        prefix = self.prefix
+
+        def keys(*choices):
+            return lambda: prefix + rng.choice(choices)
+
+        def moves(most=5):
+            return [rng.choice([*"hjkl0$^wbeWGgHMLfF|+-", *ARROWS, UP, ctrl("u"), ctrl("d"), ctrl("f"), ctrl("b"), ctrl("e"), ctrl("y"), "5k", "3w", "10|", "fe", "tw", ";", ",", "50%", "ma", "'a"]) for _ in range(rng.randint(1, most))]
+
+        def copy():
+            search = [rng.choice(["/", "?", ctrl("s"), ctrl("r")]) + rng.choice(["one", "1", "t", "zz"]) + "\r", rng.choice(["n", "N", "nn", ""])] if rng.random() < 0.4 else []
+            mark = [rng.choice([" ", "\r", "Y", "W", "y", "J ", "c", "C"]), *moves(4), rng.choice([" ", "\r", "a ", ">", "\x1b"])] if rng.random() < 0.7 else []
+            return [prefix + rng.choice(["[", "[", "\x1b"]), *moves(), *search, *mark, "\x1b", rng.choice([prefix + "]", ""])]
+        return [(24, "type", lambda: self.typed(rng)), (10, "windows", keys("c", "c", "n", "p", " ", "\x7f", "0", "1", "2", prefix, "N", "w", "kn", "ky", "'1\r", "'zz\r", "K\x1b")),
+                (8, "regions", keys("S", "|", "\t", "\t", "X", "Q", "F")), (4, "name", lambda: prefix + "A" + rng.choice(["", ctrl("u"), "\x7f" * 3]) + rng.choice(WORDS[:12]) + "\r"),
+                (16, "command", lambda: prefix + ":" + typed_line(rng, rng.choice(self.COMMANDS), 0.2) + rng.choice(["\r"] * 9 + ["\x1b"])), (14, "copy", copy), (3, "paste", keys("]", "a", "s", "q")),
+                (4, "list", lambda: [prefix + '"', *(rng.choice(["j", "k", UP, DOWN, "1", "/o\r", "g", "G", ","]) for _ in range(rng.randint(0, 3))), rng.choice(["\r", "\x1b"])]),
+                (6, "tell", keys("i", "l", "r", "r", "C", "Z", "M", "_", "h", "H", "m", "*")), (2, "signal", lambda: "\x03")]
+
+
+PROGRAMS = {"bash": Bash(), "vi": Vi(), "less": Less(), "more": More(), "nano": Nano(), "tmux": Tmux(), "screen": Screen()}

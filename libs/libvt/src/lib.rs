@@ -836,6 +836,7 @@ impl TermEmu {
             }
             CR => self.move_to(self.first_column(), self.cursor_y),
             BS => self.move_to(self.column_left(1), self.cursor_y),
+            HT if self.pending_wrap && self.pane.is_some() => {}
             HT => {
                 let stop = (self.cursor_x + 1..self.cols).find(|&x| self.tab_stops[x]);
                 self.move_to(stop.unwrap_or(self.cols).min(self.end_column() - 1), self.cursor_y);
@@ -1080,7 +1081,12 @@ impl TermEmu {
     /// past it.
     fn end_column(&self) -> usize { if self.cursor_x <= self.right { self.right + 1 } else { self.cols } }
 
-    fn column_left(&self, n: usize) -> usize { self.cursor_x.saturating_sub(n).max(self.first_column()) }
+    /// The pane of a multiplexer counts from behind the last column where a full row leaves the cursor, so that
+    /// a program that takes one letter back takes the last one.
+    fn column_left(&self, n: usize) -> usize {
+        let x = self.cursor_x + usize::from(self.pending_wrap && self.pane.is_some());
+        x.saturating_sub(n).max(self.first_column())
+    }
 
     fn within_sides(&self) -> bool { (self.left..=self.right).contains(&self.cursor_x) }
 

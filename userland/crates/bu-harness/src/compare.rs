@@ -75,12 +75,18 @@ pub fn check(
     }
     // These commands print canonical paths. Require the exact case root
     // in place of the capture container's private working directory.
-    let absolute =
-        ["parted", "partprobe", "mount", "nano", "rsync", "sudo", "sudoedit", "systemctl", "waxseal"];
-    if absolute
-        .iter()
-        .any(|name| binary.ends_with(name))
-    {
+    let absolute = [
+        "parted",
+        "partprobe",
+        "mount",
+        "nano",
+        "rsync",
+        "sudo",
+        "sudoedit",
+        "systemctl",
+        "waxseal",
+    ];
+    if absolute.iter().any(|name| binary.ends_with(name)) {
         let path = [scratch.as_os_str().as_encoded_bytes(), b"/"].concat();
         for text in [&mut goldens.out, &mut goldens.err] {
             replace(text, b"/work/", &path);

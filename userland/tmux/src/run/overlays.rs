@@ -541,7 +541,7 @@ impl Server {
                 reversed: false,
                 preview: true,
                 all_grouped: false,
-                closed: (false, true),
+                closed: (false, false),
                 template: For::Template(
                     Rc::default(),
                     Some("switch-client -Zt \"%%\"".to_owned()),

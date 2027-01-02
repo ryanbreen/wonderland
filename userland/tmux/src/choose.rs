@@ -404,6 +404,17 @@ impl Choose {
         title.push(' ');
         if w >= text::width(&title) + 2 {
             put_text(screen, 1, top, w, &title, plain);
+            if let Some(at) = title.rfind("no matches").filter(|_| self.unfiltered) {
+                let look = server.look(context, "mode-style");
+                put_text(
+                    screen,
+                    1 + text::width(&title[..at]),
+                    top,
+                    w,
+                    "no matches",
+                    look,
+                );
+            }
         }
         let area = Area {
             x: 2,
@@ -614,10 +625,14 @@ impl Choose {
                 fg: Colour::parse(server.text(place, option)).unwrap_or_default(),
                 ..plain
             };
-            if wide < long + 3 || area.h < 4 {
+            if each < long + 3 || area.h < 4 {
                 continue;
             }
-            let left = x + (wide - usize::from(windows && !is_last) - long).div_ceil(2);
+            let left = if windows {
+                x + (wide - usize::from(!is_last) - long).div_ceil(2)
+            } else {
+                x + (each - long).div_ceil(2)
+            };
             put_text(
                 screen,
                 left - 1,
@@ -1109,7 +1124,7 @@ impl Server {
                     way.is_ascii_uppercase(),
                 ),
             (0, Base::Char('O' | 'r')) if what == What::Custom => {}
-            (0, Base::Char('q' | '\x1b')) | (CTRL, Base::Char('c' | 'g')) => self.leave_mode(id),
+            (0, Base::Char('q' | '\x1b')) | (CTRL, Base::Char('g')) => self.leave_mode(id),
             (0, Base::Char('\r')) => self.chosen(client, id),
             (0, Base::Up | Base::Char('k')) | (CTRL, Base::Char('p')) => {
                 self.with_choose(id, |_, choose| choose.go(-1, true))
@@ -1129,39 +1144,41 @@ impl Server {
             (0, Base::End | Base::Char('G')) => {
                 self.with_choose(id, |_, choose| choose.go(1 << 30, false))
             }
-            (0, Base::Left | Base::Char('h' | '-')) if nests => {
-                self.with_choose(id, |_, choose| {
-                    let Some(thing) = choose.selected.clone() else {
-                        return;
-                    };
-                    if choose.open.contains(&thing)
-                        && choose
-                            .node(&thing)
-                            .is_some_and(|node| !node.inside.is_empty())
-                    {
-                        choose.open.remove(&thing);
-                    } else if let Some(parent) = parents(&thing).into_iter().next() {
-                        choose.open.remove(&parent);
-                        choose.selected = Some(parent);
-                    }
-                })
+            (0, Base::Left | Base::Char('h' | '-')) if !nests => {
+                self.with_choose(id, |_, choose| choose.go(-1, false))
             }
-            (0, Base::Right | Base::Char('l' | '+')) if nests => {
-                self.with_choose(id, |_, choose| {
-                    let Some(thing) = choose.selected.clone() else {
-                        return;
-                    };
-                    if choose
+            (0, Base::Right | Base::Char('l' | '+')) if !nests => {
+                self.with_choose(id, |_, choose| choose.go(1, false))
+            }
+            (0, Base::Left | Base::Char('h' | '-')) => self.with_choose(id, |_, choose| {
+                let Some(thing) = choose.selected.clone() else {
+                    return;
+                };
+                if choose.open.contains(&thing)
+                    && choose
                         .node(&thing)
                         .is_some_and(|node| !node.inside.is_empty())
-                        && !choose.open.contains(&thing)
-                    {
-                        choose.open.insert(thing);
-                    } else {
-                        choose.go(1, false);
-                    }
-                })
-            }
+                {
+                    choose.open.remove(&thing);
+                } else if let Some(parent) = parents(&thing).into_iter().next() {
+                    choose.open.remove(&parent);
+                    choose.selected = Some(parent);
+                }
+            }),
+            (0, Base::Right | Base::Char('l' | '+')) => self.with_choose(id, |_, choose| {
+                let Some(thing) = choose.selected.clone() else {
+                    return;
+                };
+                if choose
+                    .node(&thing)
+                    .is_some_and(|node| !node.inside.is_empty())
+                    && !choose.open.contains(&thing)
+                {
+                    choose.open.insert(thing);
+                } else {
+                    choose.go(1, false);
+                }
+            }),
             (META, Base::Char('+')) if nests => self.with_choose(id, |_, choose| {
                 let all: Vec<Thing> = choose.nodes.iter().map(|node| node.thing.clone()).collect();
                 choose.open.extend(all);
@@ -1429,7 +1446,7 @@ impl Server {
     }
 
     fn ask_about(&mut self, client: u32, id: u32, ask: Ask, words: &str, first: String, one: bool) {
-        let kind = if ask == Ask::Search {
+        let kind = if matches!(ask, Ask::Search | Ask::Filter) {
             Kind::Search
         } else {
             Kind::Command

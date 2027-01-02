@@ -160,13 +160,13 @@ class Runner:
         names = [name for name in sorted({*trees[0], *trees[1]}) if trees[0].get(name, 0) != trees[1].get(name, 0)]
         return {"kind": "files", "step": step, "screens": [{name: tree.get(name, "(not there)") for name in names} for tree in trees]}
 
-    def shorten(self, session, found):
+    def shorten(self, session, found, end):
         """The same session with as few steps and keys as still show a difference of this kind."""
         tries = [90]
 
         def fails(steps):
-            never = programs.PROGRAMS[session["program"]].never
-            if tries[0] <= 0 or any(goal != "resize" and never.fullmatch(keys) for goal, keys, _ in steps):
+            never, typed = programs.PROGRAMS[session["program"]].never, [keys if isinstance(keys, str) else "" for _, keys, _ in steps]
+            if tries[0] <= 0 or time.time() > end or any(never.fullmatch(keys) or never.fullmatch(before + keys) for before, keys in zip(["", *typed], typed)):
                 return None
             tries[0] -= 1
             result, _ = self.run({**session, "steps": start + steps}, patience=programs.PROGRAMS[session["program"]].patience)
@@ -199,7 +199,7 @@ class Runner:
             if goal in ("resize", "terminal") or len(keys) < 2:
                 single.append([goal, keys, rest])
                 continue
-            pieces = re.findall(r"\x1b\[[0-9;?]*[a-zA-Z~]|\x1bO.|\x1b[^\x1b]|.", keys, re.S)
+            pieces = programs.pieces(keys)
             single += [[goal, piece, rest if piece.endswith("\x1b") or number == len(pieces) - 1 else 0]
                        for number, piece in enumerate(pieces)]
         result = fails(single)
@@ -235,7 +235,7 @@ def work(job):
         return name, index, {"kind": "original"}, None, slow, 0
     likes = work.seen[name, found["kind"], session["steps"][found["step"] - 1][0]] = work.seen[name, found["kind"], session["steps"][found["step"] - 1][0]] + 1
     if likes <= shorten:
-        session, found = runner.shorten(session, found)
+        session, found = runner.shorten(session, found, end + 30)
     return name, index, found, session, slow, 0
 
 

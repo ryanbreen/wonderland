@@ -200,6 +200,8 @@ impl Reader<'_> {
         let mut groups: Vec<Vec<Line>> = Vec::new();
         let mut group: Vec<Line> = Vec::new();
         let depth = self.conditions.len();
+        // Whether there is a command in this line, which a `;` can come after.
+        let mut begun = false;
         loop {
             self.skip_spaces();
             match self.peek() {
@@ -207,8 +209,10 @@ impl Reader<'_> {
                 None => break,
                 Some(b'\n') => {
                     self.take();
+                    begun = false;
                     groups.push(std::mem::take(&mut group));
                 }
+                Some(b';') if !begun => return Err(syntax(self.number)),
                 Some(b';') => {
                     self.take();
                 }
@@ -222,6 +226,7 @@ impl Reader<'_> {
                     self.directive()?
                 }
                 _ => {
+                    begun = true;
                     if let Some(line) = self.line()?.filter(|_| self.counts()) {
                         group.push(line);
                     }
@@ -503,6 +508,9 @@ impl Reader<'_> {
             }
             self.take();
         } else if name.is_empty() {
+            if self.peek().is_none() {
+                return Err(syntax(self.number));
+            }
             out.push(b'$');
             return Ok(());
         }

@@ -618,6 +618,7 @@ impl Server {
         };
         let star = if command.has('r') { "" } else { "*" };
         let mut filter = String::new();
+        // The last one first, so that each is in the brackets of the one before it.
         for (flag, part) in [
             ('C', format!("#{{C{how}:{word}}}")),
             (
@@ -628,12 +629,15 @@ impl Server {
                 'T',
                 format!("#{{m{how}:{star}{word}{star},#{{pane_title}}}}"),
             ),
-        ] {
+        ]
+        .into_iter()
+        .rev()
+        {
             if all || command.has(flag) {
                 filter = if filter.is_empty() {
                     part
                 } else {
-                    format!("#{{||:{filter},{part}}}")
+                    format!("#{{||:{part},{filter}}}")
                 };
             }
         }

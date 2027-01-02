@@ -90,6 +90,10 @@ pub struct Copy {
     selection: Option<Selection>,
     rectangle: bool,
     mark: Option<Spot>,
+    /// Where the cursor was at first, which is the mark until there is another one.
+    entry: Spot,
+    /// How many empty rows there are because the pane became larger.
+    added: usize,
     search: Option<Search>,
     /// Where an incremental search began.
     began: Option<(Spot, usize)>,
@@ -125,6 +129,8 @@ impl Copy {
             selection: None,
             rectangle: false,
             mark: None,
+            entry: (0, 0),
+            added: 0,
             search: None,
             began: None,
             jump: None,
@@ -139,6 +145,7 @@ impl Copy {
         if (w, h) != pane.size() {
             copy.fit(w, h);
         }
+        copy.entry = copy.spot();
         copy
     }
 
@@ -158,6 +165,8 @@ impl Copy {
             selection: None,
             rectangle: false,
             mark: None,
+            entry: (0, 0),
+            added: 0,
             search: None,
             began: None,
             jump: None,
@@ -315,7 +324,7 @@ impl Copy {
     }
 
     /// Move up or down by lines, in the same column if the line has it.
-    fn vertical(&mut self, to: impl FnOnce(&mut Self)) {
+    fn vertical(&mut self, pages: bool, to: impl FnOnce(&mut Self)) {
         let len = self.len(self.line());
         if self.x != len {
             self.keeps = (self.x, len);
@@ -323,6 +332,9 @@ impl Copy {
         let (at, len) = self.keeps;
         to(self);
         if self.free() {
+            if pages {
+                self.x = at;
+            }
             return;
         }
         let line = self.line();
@@ -340,7 +352,7 @@ impl Copy {
     }
 
     /// Whole lines are selected up to the side where the cursor went out of them.
-    fn at_side(&mut self) {
+    fn at_side(&mut self, before: usize) {
         let line = self.line();
         let Some(Selection {
             unit: Unit::Line(from, to) | Unit::Word(from, to),
@@ -351,7 +363,7 @@ impl Copy {
         else {
             return;
         };
-        if line < from.1 {
+        if line < from.1 || line == 0 && before == 0 {
             *above = true;
         } else if line > to.1 {
             *above = false;
@@ -360,25 +372,29 @@ impl Copy {
     }
 
     fn up(&mut self, scrolls_only: bool) {
-        self.vertical(|copy| {
+        let before = self.line();
+        if before == 0 {
+            return self.at_side(before);
+        }
+        self.vertical(false, |copy| {
             if copy.y > 0 && !scrolls_only {
                 copy.y -= 1;
             } else if copy.scroll < copy.past() {
                 copy.scroll += 1;
             }
         });
-        self.at_side();
+        self.at_side(before);
     }
 
     fn down(&mut self, scrolls_only: bool) {
-        self.vertical(|copy| {
+        self.vertical(false, |copy| {
             if copy.y < copy.h - 1 && !scrolls_only {
                 copy.y += 1;
             } else if copy.scroll > 0 {
                 copy.scroll -= 1;
             }
         });
-        self.at_side();
+        self.at_side(1);
     }
 
     fn page(&mut self, down: bool, half: bool) {
@@ -387,24 +403,33 @@ impl Copy {
         } else {
             self.h.saturating_sub(2).max(1)
         };
-        self.vertical(|copy| {
+        self.vertical(true, |copy| {
             if down {
-                let less = count.min(copy.scroll);
-                copy.scroll -= less;
-                copy.y = (copy.y + count - less).min(copy.h - 1);
+                if copy.scroll < count {
+                    copy.y = (copy.y + count).min(copy.h - 1);
+                }
+                copy.scroll = copy.scroll.saturating_sub(count);
+            } else if count <= copy.past() - copy.scroll {
+                copy.scroll += count;
             } else {
-                let more = count.min(copy.past() - copy.scroll);
-                copy.scroll += more;
-                copy.y = copy.y.saturating_sub(count - more);
+                // The first page is not whole, and the cursor goes up by one all the same.
+                copy.scroll = copy.past();
+                copy.y = copy.y.saturating_sub(count);
             }
         });
+        let line = self.line();
+        if !self.free() && self.x >= self.len(line) && self.is_wrapped(line) {
+            // The end of a line that goes on is where its text ends.
+            let line = self.last_of(line);
+            self.go((self.len(line), line));
+        }
     }
 
     fn left(&mut self) {
         if self.x > 0 {
             self.x -= 1;
             self.leave_half();
-        } else if self.line() > 0 && !self.free() {
+        } else if self.line() > 0 {
             let line = self.line() - 1;
             self.go((self.len(line), line));
         }
@@ -476,14 +501,11 @@ impl Copy {
         from.1 == to.1 || self.is_wrapped(from.1.min(to.1))
     }
 
-    fn next_word(&mut self, rules: &Rules, separators: &str) {
+    fn next_word(&mut self, separators: &str) {
         let mut at = self.spot();
         let first = Self::class(self.at(at), separators);
-        // In emacs the cursor stays behind the last place.
-        let end = (
-            self.len(self.last()).max(usize::from(!rules.vi)),
-            self.last(),
-        );
+        // The cursor stays behind the last place.
+        let end = (self.len(self.last()).max(1), self.last());
         if first != 0 && at.0 < self.len(at.1) {
             loop {
                 let Some(next) = self.after(at) else {
@@ -509,6 +531,8 @@ impl Copy {
     fn word_end(&self, from: Spot, rules: &Rules, separators: &str) -> Spot {
         let end = (self.len(self.last()), self.last());
         let mut at = from;
+        // Without vi keys the cursor ends behind a character, also where there is none.
+        let end = (end.0 + usize::from(!rules.vi), end.1);
         // In vi the cursor is on the last character, and moves on from there.
         if rules.vi {
             match self.after(at) {
@@ -937,8 +961,12 @@ impl Copy {
         out
     }
 
-    /// The text that is selected.
+    /// The text that is selected, or else the match that the cursor is at.
     fn selected(&self, rules: &Rules) -> Option<String> {
+        if self.selection.is_none() {
+            let hit = &self.search.as_ref()?.hits[self.current_hit()?];
+            return Some(self.whole(hit.at, self.behind(hit)));
+        }
         if self.rectangle {
             let (left, right, first, last) = self.block(rules)?;
             let rows: Vec<String> = (first..=last)
@@ -1000,19 +1028,10 @@ impl Copy {
                 wrap(&glyphs, w, &mut lines);
                 at = end + 1;
             }
-            // Empty lines at the end only fill the screen.
-            while lines.len() > h
-                && lines
-                    .last()
-                    .is_some_and(|line: &Line| line.text().is_empty())
-                && places
-                    .last()
-                    .is_some_and(|&last| last >= lines.len() - 1 && line + 1 < places.len())
-            {
-                lines.pop();
-                places.pop();
-            }
             let new = places.get(line).copied().unwrap_or(0);
+            if self.view {
+                self.times.clear();
+            }
             for (first, _) in &mut self.times {
                 *first = places.get(*first).copied().unwrap_or(0);
             }
@@ -1021,15 +1040,27 @@ impl Copy {
             while self.lines.len() < h {
                 self.lines.push(Line::new(&[], false));
             }
-            self.settle(new);
-            self.x = self.x.min(w);
+            // As much of the end as shows the line, or else the line first.
+            let top = new.min(self.past());
+            self.scroll = self.past() - top;
+            self.y = new.min(self.last()) - top;
         } else {
+            if h < self.h {
+                // Rows that came with a larger size go away again, and the others stay.
+                let rows = (self.h - h).min(self.added);
+                self.added -= rows;
+                self.lines.truncate(self.lines.len() - rows);
+            } else {
+                // First the lines above come back, and then there are empty ones.
+                self.added += (h - self.h).saturating_sub(self.past());
+            }
             self.h = h;
             while self.lines.len() < h {
                 self.lines.push(Line::new(&[], false));
             }
             self.settle(line);
         }
+        self.x = self.x.min(self.len(self.line()));
         self.selection = None;
         if let Some(search) = &self.search {
             let hits = self.find(&search.text, search.regular);
@@ -1085,7 +1116,7 @@ impl Copy {
             {
                 wear(glyph, &marked);
                 if at == x {
-                    glyph.look.attrs ^= crate::cell::REVERSE;
+                    std::mem::swap(&mut glyph.look.fg, &mut glyph.look.bg);
                 }
             }
         }
@@ -1109,12 +1140,6 @@ impl Copy {
                         },
                     );
                 }
-            }
-        }
-        // At the end of a full row the cursor has no column of its own.
-        if self.x >= self.w {
-            if let Some(glyph) = screen.cells.get_mut((self.y + 1) * self.w - 1) {
-                glyph.ch = '$';
             }
         }
         if self.rectangle {
@@ -1143,10 +1168,7 @@ impl Copy {
                 let from = if line == first { from.min(self.w) } else { 0 };
                 // At the left edge it shows the character that it does not have.
                 let to = if line == last {
-                    to.clamp(
-                        usize::from(first != last && self.spot() == (to, last)),
-                        self.w,
-                    )
+                    to.clamp(usize::from(self.spot() == (to, last)), self.w)
                 } else {
                     self.w
                 };
@@ -1160,14 +1182,22 @@ impl Copy {
             .chars()
             .map(|c| Glyph::new(c, chosen))
             .collect();
-        let skip = glyphs.len().saturating_sub(self.w);
-        screen.put(self.w - (glyphs.len() - skip), 0, self.w, &glyphs[skip..]);
+        screen.put(self.w.saturating_sub(glyphs.len()), 0, self.w, &glyphs);
+        // At the end of a full row the cursor has no column of its own.
+        if self.x >= self.w {
+            if let Some(glyph) = screen.cells.get_mut((self.y + 1) * self.w - 1) {
+                glyph.ch = '$';
+                if self.y == 0 && !glyphs.is_empty() && !self.free() {
+                    glyph.look = Look::default();
+                }
+            }
+        }
         screen
     }
 
     /// What the corner says about the place in the history.
     pub fn position(&self, server: &Server) -> String {
-        if self.hides {
+        if self.hides || self.h == 1 || self.w == 1 {
             return String::new();
         }
         let mut text = String::new();
@@ -1692,18 +1722,15 @@ impl Copy {
     fn refresh(&mut self, pane: &Pane) {
         let line = self.line();
         self.take(pane);
-        self.selection = None;
         self.scroll = self.scroll.min(self.past());
         self.settle(line);
+        self.x = self.x.min(self.len(self.line()));
     }
 
     fn act(&mut self, name: &str, args: &[String], count: usize, rules: &Rules) -> Then {
         let first = args.first().map(String::as_str).unwrap_or_default();
         let (short, leaves, _) = plain_name(name);
         let left_bottom = |copy: &Self| copy.leaves || leaves;
-        if !(short.starts_with("scroll") || short.contains("page") || short.starts_with("cursor")) {
-            self.leaves = false;
-        }
         let to_char = first.chars().next();
         match short {
             "cancel" => return Then::Leave,
@@ -1764,7 +1791,10 @@ impl Copy {
                     rules,
                 )
             }
-            "rectangle-on" => self.rectangle = true,
+            "rectangle-on" => {
+                self.rectangle = true;
+                self.x = self.x.min(self.len(self.line()));
+            }
             "rectangle-off" => {
                 self.rectangle = false;
                 self.x = self.x.min(self.len(self.line()));
@@ -1772,12 +1802,11 @@ impl Copy {
             "toggle-position" => self.hides = !self.hides,
             "set-mark" => self.mark = Some(self.spot()),
             "jump-to-mark" => {
-                if let Some(mark) = self.mark.map(|(x, line)| (x, line.min(self.last()))) {
-                    let spot = self.spot();
-                    let top = mark.1.min(self.past());
-                    (self.scroll, self.x, self.y) = (self.past() - top, mark.0, mark.1 - top);
-                    self.mark = Some(spot);
-                }
+                let (x, line) = self.mark.unwrap_or(self.entry);
+                let line = line.min(self.last());
+                self.mark = Some(self.spot());
+                let top = line.min(self.past());
+                (self.scroll, self.x, self.y) = (self.past() - top, x, line - top);
             }
             "cursor-up" => {
                 for _ in 0..count {
@@ -1855,15 +1884,14 @@ impl Copy {
             "goto-line" => {
                 if let Ok(line) = first.parse::<usize>() {
                     self.scroll = line.min(self.past());
-                    if let Some(search) = &mut self.search {
-                        search.shown = false;
-                    }
                 }
             }
             "start-of-line" => {
                 let line = self.first_of(self.line());
                 self.go((0, line));
             }
+            // In a rectangle that is the edge of the screen.
+            "end-of-line" if self.free() => self.x = self.w,
             "end-of-line" => {
                 let line = self.last_of(self.line());
                 let x = self.len(line);
@@ -1880,12 +1908,12 @@ impl Copy {
             }
             "next-word" => {
                 for _ in 0..count {
-                    self.next_word(rules, &rules.separators);
+                    self.next_word(&rules.separators);
                 }
             }
             "next-space" => {
                 for _ in 0..count {
-                    self.next_word(rules, "");
+                    self.next_word("");
                 }
             }
             "next-word-end" => {
@@ -2042,8 +2070,30 @@ impl Copy {
         if !name.contains("incremental") && !matches!(name, "search-again" | "search-reverse") {
             self.began = None;
         }
-        if short.contains("page") {
-            // Pages take the marks of a search away.
+        // Most commands take the marks of a search away, but with vi keys those that only move do not.
+        let moves = matches!(
+            short,
+            "other-end"
+                | "goto-line"
+                | "top-line"
+                | "middle-line"
+                | "bottom-line"
+                | "scroll-up"
+                | "scroll-down"
+                | "start-of-line"
+                | "end-of-line"
+        ) || ["cursor-", "history-", "jump-", "next-", "previous-"]
+            .iter()
+            .any(|start| short.starts_with(start))
+            || short.contains("page");
+        let goes = matches!(
+            short,
+            "jump-to-mark" | "next-matching-bracket" | "previous-matching-bracket"
+        );
+        if short != "toggle-position"
+            && !short.starts_with("search")
+            && (goes || !moves || !rules.vi)
+        {
             if let Some(search) = &mut self.search {
                 search.shown = false;
             }

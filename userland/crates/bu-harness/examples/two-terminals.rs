@@ -85,17 +85,12 @@ fn first_process(args: &[String]) -> io::Result<i32> {
     let proc = mounting::Context::new(OsStr::new("proc"))?;
     proc.create()?;
     mounting::attach_tree(proc.mount()?.as_fd(), OsStr::new("/proc"), true)?;
-    let mut children = Vec::new();
-    for (n, line) in commands.split(|a| a == "--").enumerate() {
+    let start = |n: usize, line: &[String]| -> io::Result<std::process::Child> {
         // Standard output and standard error of this process are the two terminals.
         let terminal = match n {
             0 => io::stdout().as_fd().try_clone_to_owned()?,
             _ => io::stderr().as_fd().try_clone_to_owned()?,
         };
-        if n > 0 {
-            // The second program waits for a byte.
-            io::stdin().read_exact(&mut [0])?;
-        }
         let mut cmd = Command::new(&line[0]);
         cmd.args(&line[1..])
             .current_dir("/t")
@@ -110,10 +105,18 @@ fn first_process(args: &[String]) -> io::Result<i32> {
         cmd.uid(USER).gid(USER);
         bu_sys::prepare_case_child(&mut cmd, &[(bu_sys::Resource::AddressSpace, 512 << 20)]);
         bu_sys::launch::controlling_stdout(&mut cmd);
-        children.push(cmd.spawn()?);
-    }
-    let status = children[0].wait()?;
-    Ok(status.code().unwrap_or(128 + status.signal().unwrap_or(0)))
+        cmd.spawn()
+    };
+    let mut programs = commands.split(|a| a == "--");
+    let mut first = start(0, programs.next().unwrap_or_default())?;
+    std::thread::scope(|threads| -> io::Result<i32> {
+        if let Some(second) = programs.next() {
+            // The second program waits for a byte.
+            threads.spawn(|| io::stdin().read_exact(&mut [0]).map(|()| start(1, second)));
+        }
+        let status = first.wait()?;
+        std::process::exit(status.code().unwrap_or(128 + status.signal().unwrap_or(0)))
+    })
 }
 
 struct Terminal {
@@ -211,7 +214,8 @@ impl Side {
         if !session.second.is_empty() {
             cmd.arg("--").args(&session.second);
         }
-        cmd.env_clear().envs(session.env.iter().map(|(k, v)| (k, v)));
+        cmd.env_clear()
+            .envs(session.env.iter().map(|(k, v)| (k, v)));
         cmd.stdin(Stdio::piped())
             .stdout(terminals[0].slave.try_clone()?)
             .stderr(terminals[terminals.len() - 1].slave.try_clone()?);
@@ -271,7 +275,8 @@ impl Side {
             return true;
         }
         let (busy, mark) = self.work();
-        let same = !came && !busy && mark == self.mark && !self.terminals.iter().any(Terminal::waits);
+        let same =
+            !came && !busy && mark == self.mark && !self.terminals.iter().any(Terminal::waits);
         self.mark = mark;
         if !same {
             self.since = Instant::now();
@@ -280,7 +285,9 @@ impl Side {
     }
 
     fn end(mut self) {
-        if let Ok(text) = fs::read_to_string(format!("/proc/{0}/task/{0}/children", self.child.id())) {
+        if let Ok(text) =
+            fs::read_to_string(format!("/proc/{0}/task/{0}/children", self.child.id()))
+        {
             for pid in text.split_whitespace().filter_map(|p| p.parse().ok()) {
                 let _ = bu_sys::process::kill(pid, 9);
             }
@@ -321,9 +328,11 @@ fn run(session: &Session, answers: &mut impl FnMut() -> String) -> io::Result<()
     let mut at = 0;
     let begin = Instant::now();
     while begin.elapsed() < LIMIT
-        && sides
-            .iter_mut()
-            .any(|s| !s.terminals[0].read() && s.terminals[0].last == s.terminals[0].sent && s.child.try_wait().is_ok_and(|s| s.is_none()))
+        && sides.iter_mut().any(|s| {
+            !s.terminals[0].read()
+                && s.terminals[0].last == s.terminals[0].sent
+                && s.child.try_wait().is_ok_and(|s| s.is_none())
+        })
     {
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -459,7 +468,9 @@ fn main() -> io::Result<()> {
             "start" => session.size = (numbers[0] as u16, numbers[1] as u16),
             "keys" => {
                 let (rest, keys) = rest.split_once(' ').unwrap_or((rest, ""));
-                session.steps.push(Action::Keys(bytes(keys), rest.parse().unwrap_or(0)));
+                session
+                    .steps
+                    .push(Action::Keys(bytes(keys), rest.parse().unwrap_or(0)));
             }
             "size" => {
                 let keys = rest.split(' ').nth(2).unwrap_or_default();
@@ -468,7 +479,9 @@ fn main() -> io::Result<()> {
             }
             "terminal" => session.steps.push(Action::Terminal(numbers[0] as usize)),
             _ => {
-                run(&session, &mut || lines.next().and_then(Result::ok).unwrap_or_default())?;
+                run(&session, &mut || {
+                    lines.next().and_then(Result::ok).unwrap_or_default()
+                })?;
                 session = Session::default();
             }
         }

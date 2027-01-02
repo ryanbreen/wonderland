@@ -374,7 +374,11 @@ impl Server {
         let line =
             (self.text(place, "message-line").parse().unwrap_or(0)).min(rows.saturating_sub(1));
         let line = if rows == 0 {
-            client.height - 1
+            if self.text(place, "status-position") == "top" {
+                0
+            } else {
+                client.height - 1
+            }
         } else {
             at + line
         };
@@ -644,6 +648,7 @@ impl Server {
                 // What is around a small window belongs to no pane.
                 let outside = x == w || y == h;
                 let mut is_active = !outside && beside(x, y);
+                let mut is_marked = !outside && marked.is_some_and(|pane| around(pane, x, y));
                 // Of two panes, each has one half of the line between them.
                 if coloured
                     && is_active
@@ -658,20 +663,24 @@ impl Server {
                         .and_then(|id| self.panes.get(id));
                     if let Some(other) = other {
                         let first = (own.x, own.y) < (other.x, other.y);
+                        // Where the layout has them in another order than the window, the line is not shared.
+                        let order = |id| window.panes.iter().position(|&pane| pane == id);
+                        let shared = first == (order(active) < order(other.id));
                         let across = own.x == other.x;
                         let on_line = if across {
                             x < w && y >= own.y.max(other.y) - 1 && y < own.y.max(other.y)
                         } else {
                             x + 1 == own.x.max(other.x)
                         };
-                        if on_line {
+                        if on_line && shared {
                             let in_first = if across { x <= w / 2 } else { y <= h / 2 };
                             is_active = in_first == first;
+                            is_marked = marked.is_some_and(|pane| (pane.id == active) == is_active);
                         }
                     }
                 }
                 let mut look = if is_active { look_of(active) } else { plain };
-                if !outside && marked.is_some_and(|pane| around(pane, x, y)) {
+                if is_marked {
                     look.attrs ^= cell::REVERSE;
                 }
                 let mut c = if outside {
@@ -735,13 +744,8 @@ impl Server {
                 .filter_map(|piece| piece.ok())
                 .map(crate::text::columns)
                 .sum::<usize>();
-            // A name with an alignment has all of the room.
-            let width = if text.contains("align=") || text.contains("fill=") {
-                room
-            } else {
-                used.min(room)
-            };
-            for (at, glyph) in status::lay_out(&text, &base, width)
+            // A name has all of the room, and the line goes on behind it.
+            for (at, glyph) in status::lay_out(&text, &base, room)
                 .glyphs
                 .iter()
                 .enumerate()

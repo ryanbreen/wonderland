@@ -1175,6 +1175,9 @@ impl Server {
                             .find(|&pane| self.pane_key_of(pane) == Some(c))
                     });
                 if let Some(pane) = found {
+                    if let Some(window) = window {
+                        self.unzoom(window);
+                    }
                     self.run_template(
                         &template,
                         &[format!("%{pane}")],

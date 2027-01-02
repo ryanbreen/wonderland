@@ -14,9 +14,18 @@ use std::{
     collections::VecDeque,
     fs::File,
     io::{self, Read, Write},
-    os::{fd::{AsFd, BorrowedFd}, unix::{fs::{FileTypeExt, MetadataExt}, net::UnixStream}},
+    os::{
+        fd::{AsFd, BorrowedFd},
+        unix::{
+            fs::{FileTypeExt, MetadataExt},
+            net::UnixStream,
+        },
+    },
     path::PathBuf,
-    sync::{mpsc::{self, RecvTimeoutError}, Mutex, PoisonError},
+    sync::{
+        mpsc::{self, RecvTimeoutError},
+        Mutex, PoisonError,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -76,21 +85,43 @@ impl Line {
         let (bell, rings) = UnixStream::pair()?;
         bell.set_nonblocking(true)?;
         rings.set_nonblocking(true)?;
-        let ((orders, hears), (says, news), (open, closed)) = (mpsc::channel(), mpsc::channel(), mpsc::channel::<()>());
+        let ((orders, hears), (says, news), (open, closed)) =
+            (mpsc::channel(), mpsc::channel(), mpsc::channel::<()>());
         let before: Vec<_> = {
             let mut closing = CLOSING.lock().unwrap_or_else(PoisonError::into_inner);
-            closing.extract_if(.., |(other, _)| *other == device).collect()
+            closing
+                .extract_if(.., |(other, _)| *other == device)
+                .collect()
         };
-        let keeper = Keeper { way, name, orders: hears, news: says, bell: rings, breaks: VecDeque::new(), again: None, is_over: false };
+        let keeper = Keeper {
+            way,
+            name,
+            orders: hears,
+            news: says,
+            bell: rings,
+            breaks: VecDeque::new(),
+            again: None,
+            is_over: false,
+        };
         thread::Builder::new().spawn(move || {
-            for (_, line) in before { let _ = line.recv(); }
+            for (_, line) in before {
+                let _ = line.recv();
+            }
             keeper.serve();
             drop(open);
         })?;
-        Ok(Self { orders, news, bell, device, closed })
+        Ok(Self {
+            orders,
+            news,
+            bell,
+            device,
+            closed,
+        })
     }
 
-    pub fn bell(&self) -> BorrowedFd<'_> { self.bell.as_fd() }
+    pub fn bell(&self) -> BorrowedFd<'_> {
+        self.bell.as_fd()
+    }
 
     /// What the thread says next, if it says something.
     pub fn news(&mut self) -> Option<News> {
@@ -100,7 +131,13 @@ impl Line {
 
     /// The window is gone. What it had of the line is closed before this, and so the thread closes the last of it.
     fn end(self) {
-        let Self { orders, news, device, closed, .. } = self;
+        let Self {
+            orders,
+            news,
+            device,
+            closed,
+            ..
+        } = self;
         drop(news);
         let mut closing = CLOSING.lock().unwrap_or_else(PoisonError::into_inner);
         closing.retain(|(_, line)| line.try_recv() == Err(mpsc::TryRecvError::Empty));
@@ -112,7 +149,9 @@ impl Line {
 /// Wait at the end of the session until every line is closed, as the end of the process would.
 pub fn wait() {
     let end = Instant::now() + Duration::from_secs(30);
-    for (_, line) in std::mem::take(&mut *CLOSING.lock().unwrap_or_else(PoisonError::into_inner)) { let _ = line.recv_timeout(end.saturating_duration_since(Instant::now())); }
+    for (_, line) in std::mem::take(&mut *CLOSING.lock().unwrap_or_else(PoisonError::into_inner)) {
+        let _ = line.recv_timeout(end.saturating_duration_since(Instant::now()));
+    }
 }
 
 /// What is done with a line. The tests have one that takes nothing.
@@ -126,12 +165,22 @@ trait Way: Send + 'static {
 }
 struct Serial(Vec<String>);
 impl Way for Serial {
-    fn open(&self) -> io::Result<File> { open(&self.0) }
+    fn open(&self) -> io::Result<File> {
+        open(&self.0)
+    }
     // What cannot say it has nothing.
-    fn waiting(&self, line: &File) -> u32 { serial::waiting_output(line.as_fd()).unwrap_or(0) }
-    fn discard(&self, line: &File) { let _ = serial::discard_output(line.as_fd()); }
-    fn set_break(&self, line: &File, on: bool) -> io::Result<()> { serial::set_break(line.as_fd(), on) }
-    fn close(&self, line: File) { drop(line); }
+    fn waiting(&self, line: &File) -> u32 {
+        serial::waiting_output(line.as_fd()).unwrap_or(0)
+    }
+    fn discard(&self, line: &File) {
+        let _ = serial::discard_output(line.as_fd());
+    }
+    fn set_break(&self, line: &File, on: bool) -> io::Result<()> {
+        serial::set_break(line.as_fd(), on)
+    }
+    fn close(&self, line: File) {
+        drop(line);
+    }
 }
 
 /// The thread's side of a line.
@@ -152,15 +201,30 @@ impl<W: Way> Keeper<W> {
         loop {
             // The window may be gone before it had its line.
             self.hear(Some(Duration::ZERO));
-            if self.is_over { return; }
-            let opened = self.way.open().and_then(|line| line.try_clone().map(|copy| (line, copy)));
+            if self.is_over {
+                return;
+            }
+            let opened = self
+                .way
+                .open()
+                .and_then(|line| line.try_clone().map(|copy| (line, copy)));
             let line = match opened {
-                Ok((line, copy)) => { self.tell(News::Open(copy)); line }
-                Err(error) => return self.tell(News::Failed(format!("{what}: {}", bu_diag::file_error(&error)))),
+                Ok((line, copy)) => {
+                    self.tell(News::Open(copy));
+                    line
+                }
+                Err(error) => {
+                    return self.tell(News::Failed(format!(
+                        "{what}: {}",
+                        bu_diag::file_error(&error)
+                    )))
+                }
             };
             self.breaks.extend(self.again.take());
             self.send_breaks(&line);
-            if self.again.is_none() { return self.finish(line); }
+            if self.again.is_none() {
+                return self.finish(line);
+            }
             // The line is opened at once, and it is for nobody else until it is closed.
             self.way.discard(&line);
             self.way.close(line);
@@ -178,14 +242,31 @@ impl<W: Way> Keeper<W> {
         let end = limit.map(|limit| Instant::now() + limit);
         loop {
             let order = match end {
-                Some(end) => self.orders.recv_timeout(end.saturating_duration_since(Instant::now())),
-                None => self.orders.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                Some(end) => self
+                    .orders
+                    .recv_timeout(end.saturating_duration_since(Instant::now())),
+                None => self
+                    .orders
+                    .recv()
+                    .map_err(|_| RecvTimeoutError::Disconnected),
             };
             match order {
-                Ok(Order::Break(time)) => { self.breaks.push_back(time); if limit.is_none() { return; } }
-                Ok(Order::Again(time)) => { self.breaks.clear(); self.again = Some(time); return; }
+                Ok(Order::Break(time)) => {
+                    self.breaks.push_back(time);
+                    if limit.is_none() {
+                        return;
+                    }
+                }
+                Ok(Order::Again(time)) => {
+                    self.breaks.clear();
+                    self.again = Some(time);
+                    return;
+                }
                 Err(RecvTimeoutError::Timeout) => return,
-                Err(RecvTimeoutError::Disconnected) => { self.is_over = true; return; }
+                Err(RecvTimeoutError::Disconnected) => {
+                    self.is_over = true;
+                    return;
+                }
             }
         }
     }
@@ -194,14 +275,27 @@ impl<W: Way> Keeper<W> {
     /// in the system, where the end could not come through.
     fn send_breaks(&mut self, line: &File) {
         while self.again.is_none() && !self.is_over {
-            let Some(&time) = self.breaks.front() else { self.hear(None); continue };
-            if self.way.waiting(line) > 0 { self.hear(Some(TURN)); continue; }
+            let Some(&time) = self.breaks.front() else {
+                self.hear(None);
+                continue;
+            };
+            if self.way.waiting(line) > 0 {
+                self.hear(Some(TURN));
+                continue;
+            }
             self.breaks.pop_front();
             match self.way.set_break(line, true) {
-                Ok(()) => { self.hear(Some(time)); let _ = self.way.set_break(line, false); }
+                Ok(()) => {
+                    self.hear(Some(time));
+                    let _ = self.way.set_break(line, false);
+                }
                 // Nothing comes of a break where there is none, such as on the terminal of another window.
                 Err(error) if error.raw_os_error() == Some(bu_sys::errno::ENOTTY) => {}
-                Err(error) => self.tell(News::Said(format!("break: {}: {}", self.name, bu_diag::file_error(&error)))),
+                Err(error) => self.tell(News::Said(format!(
+                    "break: {}: {}",
+                    self.name,
+                    bu_diag::file_error(&error)
+                ))),
             }
         }
     }
@@ -212,20 +306,27 @@ impl<W: Way> Keeper<W> {
         while left > 0 && since.elapsed() < STILL {
             thread::sleep(TURN);
             let now = self.way.waiting(&line);
-            if now < left { since = Instant::now(); }
+            if now < left {
+                since = Instant::now();
+            }
             left = now;
         }
-        if left > 0 { self.way.discard(&line); }
+        if left > 0 {
+            self.way.discard(&line);
+        }
         self.way.close(line);
     }
 }
 
 /// Whether the first word for a new window is a line: a device below /dev, or what is not there.
 pub fn is_line(word: &str) -> bool {
-    word.starts_with("/dev/") && std::fs::metadata(path(word)).map_or(true, |found| found.file_type().is_char_device())
+    word.starts_with("/dev/")
+        && std::fs::metadata(path(word)).map_or(true, |found| found.file_type().is_char_device())
 }
 
-fn path(word: &str) -> PathBuf { PathBuf::from(bu_sys::os_string(text::to_bytes(word))) }
+fn path(word: &str) -> PathBuf {
+    PathBuf::from(bu_sys::os_string(text::to_bytes(word)))
+}
 
 /// The modes of a line, from those it has. Words that say nothing here are passed over.
 fn settle(modes: &mut Termios, words: &str) {
@@ -237,9 +338,15 @@ fn settle(modes: &mut Termios, words: &str) {
     serial::set_rate(modes, 9600);
     (modes.c_cc[cc::VMIN], modes.c_cc[cc::VTIME]) = (100, 2);
     for word in words.split(',') {
-        let (on, name) = word.strip_prefix('-').map_or((true, word), |name| (false, name));
+        let (on, name) = word
+            .strip_prefix('-')
+            .map_or((true, word), |name| (false, name));
         let mut put = |of_input: bool, bits: u32| {
-            let field = if of_input { &mut modes.c_iflag } else { &mut modes.c_cflag };
+            let field = if of_input {
+                &mut modes.c_iflag
+            } else {
+                &mut modes.c_cflag
+            };
             *field = if on { *field | bits } else { *field & !bits };
         };
         match name {
@@ -251,7 +358,11 @@ fn settle(modes: &mut Termios, words: &str) {
             "istrip" => put(true, serial::SEVEN_BITS),
             "cs7" if on => modes.c_cflag = modes.c_cflag & !flag::WORD_SIZE | flag::SEVEN,
             "cs8" if on => modes.c_cflag = modes.c_cflag & !flag::WORD_SIZE | flag::EIGHT,
-            _ => if let Some(rate) = word.parse().ok().filter(|_| on) { serial::set_rate(modes, rate); },
+            _ => {
+                if let Some(rate) = word.parse().ok().filter(|_| on) {
+                    serial::set_rate(modes, rate);
+                }
+            }
         }
     }
 }
@@ -269,16 +380,37 @@ fn open(words: &[String]) -> io::Result<File> {
 fn modem(signals: Option<u32>, modes: u32) -> String {
     let is_local = modes & flag::LOCAL != 0;
     let mut words = Vec::new();
-    if signals.is_none() { words.push("NO-TTY?".to_owned()); }
-    let all = [(serial::RTS, "RTS", false), (serial::CTS, "CTS", modes & flag::HARD_FLOW != 0), (serial::DTR, "DTR", false), (serial::DSR, "DSR", false), (serial::CARRIER, "CD", is_local), (serial::RING, "RI", false)];
+    if signals.is_none() {
+        words.push("NO-TTY?".to_owned());
+    }
+    let all = [
+        (serial::RTS, "RTS", false),
+        (serial::CTS, "CTS", modes & flag::HARD_FLOW != 0),
+        (serial::DTR, "DTR", false),
+        (serial::DSR, "DSR", false),
+        (serial::CARRIER, "CD", is_local),
+        (serial::RING, "RI", false),
+    ];
     for (bit, name, by_system) in all {
         // A line without signals has a carrier nevertheless, if the system says so.
-        let Some(is_on) = signals.map_or(by_system.then_some(true), |signals| Some(signals & bit != 0)) else { continue };
-        let name = if is_on { name.to_owned() } else { format!("!{name}") };
+        let Some(is_on) = signals.map_or(by_system.then_some(true), |signals| {
+            Some(signals & bit != 0)
+        }) else {
+            continue;
+        };
+        let name = if is_on {
+            name.to_owned()
+        } else {
+            format!("!{name}")
+        };
         words.push(if by_system { format!("({name})") } else { name });
     }
     let words = words.join(" ");
-    if is_local { format!("{{{words}}}") } else { words }
+    if is_local {
+        format!("{{{words}}}")
+    } else {
+        words
+    }
 }
 
 impl Window {
@@ -291,15 +423,26 @@ impl Window {
 
     /// Close what the window has open: the terminal of its program, or its line.
     pub fn close(&mut self, poller: &mut Poller) {
-        if let Some(program) = self.program.take() { let _ = poller.remove(program.as_fd()); }
-        if let Some(line) = self.line.take() { let _ = poller.remove(line.bell()); line.end(); }
+        if let Some(program) = self.program.take() {
+            let _ = poller.remove(program.as_fd());
+        }
+        if let Some(line) = self.line.take() {
+            let _ = poller.remove(line.bell());
+            line.end();
+        }
     }
 }
 
 impl Session {
     /// Send a break. With `again`, the line is opened anew first.
     pub fn send_break(&mut self, id: Id, count: Option<u32>, again: bool) {
-        let Some(window) = self.windows.get_mut(&id).filter(|window| window.is_line && !window.is_zombie) else { return };
+        let Some(window) = self
+            .windows
+            .get_mut(&id)
+            .filter(|window| window.is_line && !window.is_zombie)
+        else {
+            return;
+        };
         let Some(line) = &window.line else { return };
         let time = UNIT * count.unwrap_or(1).clamp(1, LONGEST);
         let _ = match window.program.take_if(|_| again) {
@@ -318,36 +461,76 @@ impl Session {
 
     /// Hear what the thread of a line has to say.
     pub fn hear_line(&mut self, id: Id) {
-        while let Some(news) = self.windows.get_mut(&id).and_then(|window| window.line.as_mut()).and_then(Line::news) {
-            let Some(window) = self.windows.get_mut(&id) else { return };
+        while let Some(news) = self
+            .windows
+            .get_mut(&id)
+            .and_then(|window| window.line.as_mut())
+            .and_then(Line::news)
+        {
+            let Some(window) = self.windows.get_mut(&id) else {
+                return;
+            };
             let message = match news {
-                News::Said(message) => { self.tell_of(id, &message); continue; }
+                News::Said(message) => {
+                    self.tell_of(id, &message);
+                    continue;
+                }
                 News::Failed(message) => message,
-                News::Open(line) => match window.typed.join(&line, &mut self.poller, WINDOW | u64::from(id)) {
-                    Ok(()) => { window.program = Some(line); continue; }
-                    Err(error) => format!("{}: {}", window.tty, bu_diag::file_error(&error)),
-                },
+                News::Open(line) => {
+                    match window
+                        .typed
+                        .join(&line, &mut self.poller, WINDOW | u64::from(id))
+                    {
+                        Ok(()) => {
+                            window.program = Some(line);
+                            continue;
+                        }
+                        Err(error) => format!("{}: {}", window.tty, bu_diag::file_error(&error)),
+                    }
+                }
             };
             window.close(&mut self.poller);
             self.tell_of(id, &message);
             // Such a window goes by itself, after its reason was there to read.
-            self.after(if self.displays.is_empty() { Duration::ZERO } else { FAILED }, Timer::Gone(id, 0));
+            self.after(
+                if self.displays.is_empty() {
+                    Duration::ZERO
+                } else {
+                    FAILED
+                },
+                Timer::Gone(id, 0),
+            );
         }
     }
 
     /// Say that a line is not open yet.
     pub fn line_is_late(&mut self, id: Id) {
-        let Some(window) = self.windows.get(&id).filter(|window| window.line.is_some() && window.program.is_none()) else { return };
+        let Some(window) = self
+            .windows
+            .get(&id)
+            .filter(|window| window.line.is_some() && window.program.is_none())
+        else {
+            return;
+        };
         let message = format!("Waiting for {}", window.tty);
         self.tell_of(id, &message);
     }
 
     /// Tell those who look at a window something about it, or everybody if nobody does.
     fn tell_of(&mut self, id: Id, message: &str) {
-        let Some(window) = self.windows.get(&id) else { return };
-        let all: Vec<_> = self.displays.values().filter(|display| !display.ending && self.may_see(display.user, window)).map(|display| (display.id, display.layout.shows(id))).collect();
+        let Some(window) = self.windows.get(&id) else {
+            return;
+        };
+        let all: Vec<_> = self
+            .displays
+            .values()
+            .filter(|display| !display.ending && self.may_see(display.user, window))
+            .map(|display| (display.id, display.layout.shows(id)))
+            .collect();
         let is_shown = all.iter().any(|(_, shows)| *shows);
-        for (display, _) in all.into_iter().filter(|(_, shows)| *shows || !is_shown) { self.tell(display, message); }
+        for (display, _) in all.into_iter().filter(|(_, shows)| *shows || !is_shown) {
+            self.tell(display, message);
+        }
     }
 
     /// `breaktype` and `defbreaktype`, which are for all windows.
@@ -355,12 +538,23 @@ impl Session {
         let done = match word {
             None => "is",
             Some(word) => match TYPES.iter().position(|own| own.eq_ignore_ascii_case(word)) {
-                Some(kind) => { self.settings.break_type = kind; "set to" }
-                None => return self.complain(context, &format!("{name}: one of tcsendbreak, TIOCSBRK, or TCSBRK expected")),
+                Some(kind) => {
+                    self.settings.break_type = kind;
+                    "set to"
+                }
+                None => {
+                    return self.complain(
+                        context,
+                        &format!("{name}: one of tcsendbreak, TIOCSBRK, or TCSBRK expected"),
+                    )
+                }
             },
         };
         let kind = self.settings.break_type;
-        self.say(context, &format!("breaktype {done} ({kind}) {}", TYPES[kind]));
+        self.say(
+            context,
+            &format!("breaktype {done} ({kind}) {}", TYPES[kind]),
+        );
     }
 }
 
@@ -370,7 +564,12 @@ mod tests {
     use std::sync::Arc;
 
     fn settled(words: &str) -> Termios {
-        let mut modes = Termios { c_iflag: !0, c_oflag: 5, c_lflag: !0, ..Termios::default() };
+        let mut modes = Termios {
+            c_iflag: !0,
+            c_oflag: 5,
+            c_lflag: !0,
+            ..Termios::default()
+        };
         settle(&mut modes, words);
         modes
     }
@@ -379,36 +578,61 @@ mod tests {
     fn words_set_a_line() {
         let usual = settled("");
         assert_eq!((usual.c_iflag, usual.c_oflag), (iflag::IXON | 6, 0));
-        assert_eq!(usual.c_lflag & (lflag::ISIG | lflag::ICANON | lflag::ECHO), 0);
+        assert_eq!(
+            usual.c_lflag & (lflag::ISIG | lflag::ICANON | lflag::ECHO),
+            0
+        );
         assert_eq!((usual.c_cc[cc::VMIN], usual.c_cc[cc::VTIME]), (100, 2));
         let mut fast = usual;
         assert!(serial::set_rate(&mut fast, 115_200) && !serial::set_rate(&mut fast, 115_201));
-        assert_eq!(settled("115200,cs8,-parenb,-cs7,nothing,,-9600,99999999999"), fast);
+        assert_eq!(
+            settled("115200,cs8,-parenb,-cs7,nothing,,-9600,99999999999"),
+            fast
+        );
         assert_ne!(fast, usual);
         let other = settled("cs7,cstopb,parenb,parodd,-ixon,ixoff,istrip");
-        assert_eq!(other.c_cflag ^ usual.c_cflag, flag::SEVEN ^ flag::EIGHT | flag::TWO_STOPS | flag::PARITY | flag::ODD);
+        assert_eq!(
+            other.c_cflag ^ usual.c_cflag,
+            flag::SEVEN ^ flag::EIGHT | flag::TWO_STOPS | flag::PARITY | flag::ODD
+        );
         assert_eq!(other.c_iflag, 6 | serial::STOPS_INPUT | serial::SEVEN_BITS);
     }
 
     #[test]
     fn signals_of_a_modem() {
         assert_eq!(modem(None, flag::LOCAL), "{NO-TTY? (CD)}");
-        assert_eq!(modem(Some(serial::RTS | serial::DTR), flag::HARD_FLOW), "RTS (!CTS) DTR !DSR !CD !RI");
-        assert_eq!(modem(Some(serial::CARRIER | serial::CTS), flag::LOCAL), "{!RTS CTS !DTR !DSR (CD) !RI}");
+        assert_eq!(
+            modem(Some(serial::RTS | serial::DTR), flag::HARD_FLOW),
+            "RTS (!CTS) DTR !DSR !CD !RI"
+        );
+        assert_eq!(
+            modem(Some(serial::CARRIER | serial::CTS), flag::LOCAL),
+            "{!RTS CTS !DTR !DSR (CD) !RI}"
+        );
     }
 
     /// A line in which so much waits to be sent, and of which each look takes away so much.
     struct Stand(Arc<Mutex<State>>);
     #[derive(Default)]
-    struct State { open: bool, breaks: bool, waiting: u32, takes: u32, done: Vec<&'static str> }
+    struct State {
+        open: bool,
+        breaks: bool,
+        waiting: u32,
+        takes: u32,
+        done: Vec<&'static str>,
+    }
     impl Stand {
-        fn state(&self) -> std::sync::MutexGuard<'_, State> { self.0.lock().unwrap() }
+        fn state(&self) -> std::sync::MutexGuard<'_, State> {
+            self.0.lock().unwrap()
+        }
     }
     impl Way for Stand {
         fn open(&self) -> io::Result<File> {
             let mut state = self.state();
             // It is for one window at a time.
-            if std::mem::replace(&mut state.open, true) { return Err(io::ErrorKind::ResourceBusy.into()); }
+            if std::mem::replace(&mut state.open, true) {
+                return Err(io::ErrorKind::ResourceBusy.into());
+            }
             state.done.push("open");
             File::open("/dev/null")
         }
@@ -417,7 +641,11 @@ mod tests {
             state.waiting = state.waiting.saturating_sub(state.takes);
             state.waiting
         }
-        fn discard(&self, _: &File) { let mut state = self.state(); state.waiting = 0; state.done.push("discard"); }
+        fn discard(&self, _: &File) {
+            let mut state = self.state();
+            state.waiting = 0;
+            state.done.push("discard");
+        }
         fn set_break(&self, _: &File, on: bool) -> io::Result<()> {
             let mut state = self.state();
             assert!(state.waiting == 0, "this would wait without an end");
@@ -436,7 +664,9 @@ mod tests {
     fn next(line: &mut Line) -> News {
         let end = Instant::now() + Duration::from_secs(10);
         loop {
-            if let Some(news) = line.news() { return news; }
+            if let Some(news) = line.news() {
+                return news;
+            }
             assert!(Instant::now() < end, "nothing was said");
             thread::sleep(Duration::from_millis(1));
         }
@@ -448,7 +678,9 @@ mod tests {
     }
 
     fn wait_for(state: &Arc<Mutex<State>>, count: usize) {
-        while state.lock().unwrap().done.len() < count { thread::sleep(Duration::from_millis(1)); }
+        while state.lock().unwrap().done.len() < count {
+            thread::sleep(Duration::from_millis(1));
+        }
     }
 
     #[test]
@@ -459,20 +691,31 @@ mod tests {
         line.orders.send(Order::Break(UNIT)).unwrap();
         line.end();
         // The next window waits for that, and one that goes before it has its line does no harm.
-        Line::start("line".to_owned(), u64::MAX, Stand(state.clone())).unwrap().end();
+        Line::start("line".to_owned(), u64::MAX, Stand(state.clone()))
+            .unwrap()
+            .end();
         let line = opened(&state, u64::MAX);
-        assert_eq!(state.lock().unwrap().done, ["open", "discard", "close", "open"]);
+        assert_eq!(
+            state.lock().unwrap().done,
+            ["open", "discard", "close", "open"]
+        );
         // A break ends with its window.
         line.orders.send(Order::Break(UNIT * LONGEST)).unwrap();
         wait_for(&state, 5);
         line.end();
         drop(opened(&state, u64::MAX));
-        assert_eq!(state.lock().unwrap().done[4..8], ["break", "no break", "close", "open"]);
+        assert_eq!(
+            state.lock().unwrap().done[4..8],
+            ["break", "no break", "close", "open"]
+        );
     }
 
     #[test]
     fn a_line_that_takes_its_output_gets_all_of_it() {
-        let state = Arc::new(Mutex::new(State { takes: 1, ..State::default() }));
+        let state = Arc::new(Mutex::new(State {
+            takes: 1,
+            ..State::default()
+        }));
         let mut line = opened(&state, u64::MAX - 1);
         // pow_break waits for nothing.
         state.lock().unwrap().waiting = 1 << 20;
@@ -485,9 +728,25 @@ mod tests {
         state.lock().unwrap().waiting = 5;
         line.end();
         drop(opened(&state, u64::MAX - 1));
-        assert_eq!(state.lock().unwrap().done[..10], ["open", "discard", "close", "open", "break", "no break", "break", "no break", "close", "open"]);
+        assert_eq!(
+            state.lock().unwrap().done[..10],
+            [
+                "open", "discard", "close", "open", "break", "no break", "break", "no break",
+                "close", "open"
+            ]
+        );
         // Somebody else has it.
-        let mut line = Line::start("line".to_owned(), u64::MAX - 2, Stand(Arc::new(Mutex::new(State { open: true, ..State::default() })))).unwrap();
-        assert!(matches!(next(&mut line), News::Failed(message) if message.starts_with("Cannot exec 'line': ")));
+        let mut line = Line::start(
+            "line".to_owned(),
+            u64::MAX - 2,
+            Stand(Arc::new(Mutex::new(State {
+                open: true,
+                ..State::default()
+            }))),
+        )
+        .unwrap();
+        assert!(
+            matches!(next(&mut line), News::Failed(message) if message.starts_with("Cannot exec 'line': "))
+        );
     }
 }

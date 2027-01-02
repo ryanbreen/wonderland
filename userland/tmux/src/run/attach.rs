@@ -452,7 +452,10 @@ impl Server {
             return Ok(());
         }
         let now = self.clients.get(&id).and_then(|client| client.session);
-        let beside = |next: bool| now.and_then(|session| self.beside_session(session, next));
+        let beside = |next: bool| {
+            let now = now?;
+            self.beside_session(now, next).filter(|&other| other != now)
+        };
         let session = if command.has('n') {
             beside(true).ok_or("can't find next session")?
         } else if command.has('p') {

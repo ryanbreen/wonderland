@@ -418,6 +418,10 @@ impl Server {
             .get(&id)
             .is_some_and(|client| client.table == usual);
         let Some((binding, _)) = found else {
+            // The key that begins a command does so again after itself.
+            if !still_usual && self.key_option_at(place, "prefix") == Some(key) {
+                return self.set_table(id, "prefix", None);
+            }
             if !still_usual {
                 return self.reset_table(id);
             }

@@ -69,7 +69,6 @@ pub struct Prompt {
     at: usize,
     /// In vi, whether keys are commands now.
     commands: bool,
-    quotes: bool,
     history: Option<usize>,
     /// What C-w took.
     taken: String,
@@ -99,7 +98,6 @@ impl Prompt {
             at: text.len(),
             text,
             commands: false,
-            quotes: false,
             history: None,
             taken: String::new(),
         }
@@ -286,9 +284,17 @@ impl Server {
             return self.key(id, key, None);
         }
         if let For::Confirm(..) = prompt.purpose {
-            let answer = match key.base {
-                Base::Char(c) if key.mods == 0 => c.to_string(),
-                _ => "\x1b".to_owned(),
+            // A letter or an end is an answer, and every other key is none.
+            let answer = match key {
+                Key {
+                    mods: CTRL,
+                    base: Base::Char('c' | 'g'),
+                } => "\x1b".to_owned(),
+                Key {
+                    mods: 0,
+                    base: Base::Char(c),
+                } if !matches!(c, '\t' | '\x7f') => c.to_string(),
+                _ => return,
             };
             return self.answer_prompt(id, answer);
         }
@@ -588,7 +594,12 @@ impl Server {
         else {
             return;
         };
-        let before: String = prompt.text[..prompt.at].iter().collect();
+        // The word is the whole one that the cursor is in.
+        let end = prompt.text[prompt.at..]
+            .iter()
+            .position(|&c| c == ' ')
+            .map_or(prompt.text.len(), |at| prompt.at + at);
+        let before: String = prompt.text[..end].iter().collect();
         let (start, word) = before
             .rfind(' ')
             .map_or((0, &before[..]), |at| (at + 1, &before[at + 1..]));
@@ -696,7 +707,13 @@ impl Server {
                 self.prompt_completed(id, &format!("{lead}{common}"))
             }
             _ => {
-                let names = &all[all.len().saturating_sub(10)..];
+                // As many as there is room for above the prompt.
+                let rows = self.clients.get(&id).map_or(0, |client| {
+                    client
+                        .height
+                        .saturating_sub(self.status_rows_of(client).max(1) + 2)
+                });
+                let names = &all[all.len().saturating_sub(rows.min(10))..];
                 let items: Vec<Option<Item>> = names
                     .iter()
                     .enumerate()
@@ -777,13 +794,23 @@ impl Server {
             .iter()
             .rposition(|&c| c == ' ')
             .map_or(0, |at| at + 1);
-        prompt.text.drain(start..prompt.at);
+        let end = prompt.text[prompt.at..]
+            .iter()
+            .position(|&c| c == ' ')
+            .map_or(prompt.text.len(), |at| prompt.at + at);
+        prompt.text.drain(start..end);
         prompt.at = start;
         prompt.insert(word);
     }
 }
 
+/// What all names begin with. One that is the beginning of another, as an alias can be, does not count.
 fn common(all: &[String]) -> String {
+    let goes_on = |name: &String| {
+        all.iter()
+            .any(|other| other != name && other.starts_with(&name[..]))
+    };
+    let all: Vec<&String> = all.iter().filter(|name| !goes_on(name)).collect();
     let Some(first) = all.first() else {
         return String::new();
     };
@@ -915,16 +942,6 @@ impl Prompt {
 
     fn press(&mut self, key: Key, vi: bool, separators: &str) -> Option<Then> {
         let Key { mods, base } = key;
-        if self.quotes {
-            self.quotes = false;
-            let c = match base {
-                Base::Char(c) if mods & CTRL != 0 => char::from_u32(u32::from(c) & 31),
-                Base::Char(c) => Some(c),
-                _ => None,
-            };
-            self.insert(&c?.to_string());
-            return Some(Then::Changed);
-        }
         if vi && self.commands {
             // Letters stand for the keys of the other table.
             let (key, stays) = match (mods, base) {
@@ -1002,6 +1019,15 @@ impl Prompt {
             self.commands = true;
             return Some(Then::Moved);
         }
+        // With vi keys, those of emacs that only move or delete forward do nothing.
+        if vi
+            && matches!(
+                (mods, base),
+                (CTRL, Base::Char('b' | 'd' | 'f')) | (META, Base::Char('b' | 'f'))
+            )
+        {
+            return None;
+        }
         Some(match (mods, base) {
             (0, Base::Left) | (CTRL, Base::Char('b')) => {
                 self.at = self.at.saturating_sub(1);
@@ -1070,10 +1096,6 @@ impl Prompt {
                 self.text.swap(at - 2, at - 1);
                 self.at = at;
                 Then::Changed
-            }
-            (CTRL, Base::Char('v')) => {
-                self.quotes = true;
-                Then::Moved
             }
             (CTRL, Base::Char('r')) if self.flags.each => Then::Again('-'),
             (CTRL, Base::Char('s')) if self.flags.each => Then::Again('+'),
