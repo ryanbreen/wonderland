@@ -99,8 +99,10 @@ accented letters after both: B, a, c.
 .TP
 .BR LC_ALL ", " LC_TIME ", " LANG
 The first one that is not empty names the locale, and its language is that of
-the names of months and days in a long listing. Under C, POSIX,
-or a locale that is not installed, they are in English.
+the names of months and days in a long listing. The form of a date is that of the language too, where a
+translation of it is installed. LANGUAGE can name another language for the form, but not
+for the names. Under C and POSIX, and if any variable names a
+locale that is not installed, dates are as in English.
 .BR locale (1)
 says where the files of a locale are.
 .TP
@@ -111,6 +113,12 @@ digits.
 .BR locale (1)
 says where the files of a locale are. If they are not installed, numbers are
 those of the C locale.
+.TP
+.BR LC_ALL ", " LC_MESSAGES ", " LANG ", " LANGUAGE
+The first of LC_ALL, LC_MESSAGES, and LANG that is not empty names the language of messages and of
+\-\-help. LANGUAGE can then name several, as in de:fr, and they are tried in turn. Messages are in English
+in C, POSIX, C.UTF\-8, and English, and where no translation is installed. \-\-version and this page are
+always in English.
 .SH LIMITS
 .BR sort (1)
 says where the order of a language comes from on each system. Without its file, the

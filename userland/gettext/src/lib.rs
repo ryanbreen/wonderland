@@ -1,8 +1,6 @@
 #![forbid(unsafe_code)]
-mod catalog;
 mod messages;
 mod output;
-mod plural;
 use bu_opt::{Arg, Spec};
 pub use messages::Messages;
 use std::{borrow::Cow, ffi::OsString, io::Write, os::unix::ffi::OsStrExt, process::ExitCode};

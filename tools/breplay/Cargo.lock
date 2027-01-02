@@ -63,6 +63,7 @@ version = "0.1.0"
 dependencies = [
  "bu-bytes",
  "bu-io",
+ "bu-messages",
  "bu-quote",
  "bu-sys",
 ]
@@ -211,6 +212,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-messages"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-locale",
+ "bu-nls",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-netcfg"
 version = "0.1.0"
 dependencies = [
@@ -264,6 +275,7 @@ version = "0.1.0"
 dependencies = [
  "bu-bytes",
  "bu-locale",
+ "bu-messages",
 ]
 
 [[package]]
@@ -272,6 +284,7 @@ version = "0.1.0"
 dependencies = [
  "bu-bytes",
  "bu-locale",
+ "bu-messages",
  "bu-sys",
 ]
 

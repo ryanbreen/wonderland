@@ -1,0 +1,770 @@
+# Japanese messages of Wonderland: make.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: ja\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "touch: Archive '%s' does not exist"
+msgstr "touch: アーカイブ「%s」はありません"
+
+msgid "touch: '%s' is not a valid archive"
+msgstr "touch: 「%s」は正しいアーカイブではありません"
+
+msgid "touch: Member '%s' does not exist in '%s'"
+msgstr "touch: メンバー「%s」は「%s」の中にありません"
+
+msgid "references are nested too deeply"
+msgstr "参照の入れ子が深すぎます"
+
+msgid "unterminated variable reference"
+msgstr "変数の参照が閉じていません"
+
+msgid "Recursive variable '%s' references itself (eventually)"
+msgstr "再帰変数「%s」が (最後には) 自分自身を参照しています"
+
+msgid "warning: undefined variable '%s'"
+msgstr "警告: 変数「%s」は定義されていません"
+
+msgid "unterminated call to function '%s': missing '%c'"
+msgstr "関数「%s」の呼び出しが閉じていません: 「%c」がありません"
+
+msgid "insufficient number of arguments (%u) to function '%s'"
+msgstr "引数の数 (%u) が関数「%s」には足りません"
+
+msgid "non-numeric first argument to 'intcmp' function"
+msgstr "関数「intcmp」の 1 番目の引数が数値ではありません"
+
+msgid "non-numeric second argument to 'intcmp' function"
+msgstr "関数「intcmp」の 2 番目の引数が数値ではありません"
+
+msgid "invalid first argument to 'word' function"
+msgstr "関数「word」の 1 番目の引数が正しくありません"
+
+msgid "first argument to 'word' function must be greater than 0"
+msgstr "関数「word」の 1 番目の引数は 0 より大きくなければなりません"
+
+msgid "invalid first argument to 'wordlist' function"
+msgstr "関数「wordlist」の 1 番目の引数が正しくありません"
+
+msgid "invalid second argument to 'wordlist' function"
+msgstr "関数「wordlist」の 2 番目の引数が正しくありません"
+
+msgid "%s: '%s' out of range"
+msgstr "%s: 「%s」は範囲外です"
+
+msgid "file: invalid file operation: %s"
+msgstr "file: ファイル操作が正しくありません: %s"
+
+msgid "file: missing filename"
+msgstr "file: ファイル名がありません"
+
+msgid "file: too many arguments"
+msgstr "file: 引数が多すぎます"
+
+msgid "open: %s: %s"
+msgstr "開く: %s: %s"
+
+msgid "read: %s: %s"
+msgstr "読み込み: %s: %s"
+
+msgid "write: %s: %s"
+msgstr "書き込み: %s: %s"
+
+msgid ".  Stop."
+msgstr "。中止。"
+
+msgid "%s: empty value"
+msgstr "%s: 値が空です"
+
+msgid "target is .PHONY"
+msgstr "ターゲットは .PHONY です"
+
+msgid "target does not exist"
+msgstr "ターゲットがありません"
+
+msgid "unknown reasons"
+msgstr "理由は不明です"
+
+msgid "%s: update target '%s' due to: %s"
+msgstr "%s: ターゲット「%s」を更新します。理由: %s"
+
+msgid "Putting child %p (%s) PID %s%s on the chain."
+msgstr "子プロセス %p (%s) PID %s%s をチェーンに加えます。"
+
+msgid "Live child %p (%s) PID %s %s"
+msgstr "実行中の子プロセス %p (%s) PID %s %s"
+
+msgid "read jobs pipe"
+msgstr "ジョブパイプの読み込み"
+
+msgid " (ignored)"
+msgstr " (無視されました)"
+
+msgid " (core dumped)"
+msgstr " (コアダンプ)"
+
+msgid "%s[%s: %s] Error %d%s%s"
+msgstr "%s[%s: %s] エラー %d%s%s"
+
+msgid "*** Deleting file '%s'"
+msgstr "*** ファイル「%s」を削除します"
+
+msgid "*** [%s] Deleting file '%s'"
+msgstr "*** [%s] ファイル「%s」を削除します"
+
+msgid "Removing child %p PID %s%s from chain."
+msgstr "子プロセス %p PID %s%s をチェーンから外します。"
+
+msgid "*** Waiting for unfinished jobs...."
+msgstr "*** 終わっていないジョブを待っています...."
+
+msgid "Reaping winning child %p PID %s %s"
+msgstr "成功した子プロセス %p PID %s %s を回収します"
+
+msgid "Reaping losing child %p PID %s %s"
+msgstr "失敗した子プロセス %p PID %s %s を回収します"
+
+msgid "cannot keep the makefile from standard input: %s"
+msgstr "標準入力の makefile を保存できません: %s"
+
+msgid "%s: Entering directory '%s'"
+msgstr "%s: ディレクトリ「%s」に入ります"
+
+msgid "%s: Leaving directory '%s'"
+msgstr "%s: ディレクトリ「%s」から出ます"
+
+msgid "%s[%u]: Entering directory '%s'"
+msgstr "%s[%u]: ディレクトリ「%s」に入ります"
+
+msgid "%s[%u]: Leaving directory '%s'"
+msgstr "%s[%u]: ディレクトリ「%s」から出ます"
+
+msgid "cannot catch signals"
+msgstr "シグナルを捕まえられません"
+
+msgid "warning:  Clock skew detected.  Your build may be incomplete."
+msgstr "警告:  時計がずれています。ビルドは不完全かもしれません。"
+
+msgid "write error: stdout"
+msgstr "書き込みエラー: 標準出力"
+
+msgid "Makefile from standard input specified twice"
+msgstr "標準入力の makefile が 2 回指定されています"
+
+msgid "Reading makefile '%s'"
+msgstr "makefile「%s」を読みます"
+
+msgid ".NOTINTERMEDIATE and .SECONDARY are mutually exclusive"
+msgstr ".NOTINTERMEDIATE と .SECONDARY は同時に使えません"
+
+msgid "%s cannot be both .NOTINTERMEDIATE and %s"
+msgstr "%s は .NOTINTERMEDIATE と %s を兼ねられません"
+
+msgid "warning: -j%d forced in submake: resetting jobserver mode."
+msgstr "警告: 下位の make で -j%d が強制されました: ジョブサーバーをリセットします。"
+
+msgid "warning: jobserver unavailable: using -j1.  Add '+' to parent make rule."
+msgstr "警告: ジョブサーバーを使えません: -j1 を使います。親の make のルールに「+」を付けてください。"
+
+msgid "creating jobs pipe"
+msgstr "ジョブパイプの作成"
+
+msgid "Using jobserver controller %s"
+msgstr "ジョブサーバー %s を使います"
+
+msgid "cannot open output sync mutex %s: %s"
+msgstr "出力のミューテックス %s を開けません: %s"
+
+msgid "invalid --sync-mutex string '%s'"
+msgstr "文字列「%s」は --sync-mutex には使えません"
+
+msgid "Re-executing[%u]:"
+msgstr "再実行します[%u]:"
+
+msgid ".DEFAULT_GOAL contains more than one target"
+msgstr ".DEFAULT_GOAL にターゲットが複数あります"
+
+msgid "No targets"
+msgstr "ターゲットがありません"
+
+msgid "No targets specified and no makefile found"
+msgstr "ターゲットの指定がなく、makefile も見つかりません"
+
+msgid "the '-%c' option requires a positive integer argument"
+msgstr "オプション「-%c」には正の整数が必要です"
+
+msgid "unknown output-sync type '%s'"
+msgstr "output-sync の種類「%s」は不明です"
+
+msgid "unknown jobserver auth style '%s'"
+msgstr "ジョブサーバーのスタイル「%s」は不明です"
+
+msgid "invalid shuffle mode: %s: '%s'"
+msgstr "並べ替えの方法が正しくありません: %s: 「%s」"
+
+msgid "Invalid value"
+msgstr "値が正しくありません"
+
+msgid "unknown debug level specification '%s'"
+msgstr "デバッグレベル「%s」は不明です"
+
+msgid "empty variable name"
+msgstr "変数名が空です"
+
+msgid "%s: unrecognized option '%s%s'"
+msgstr "%s: 不明なオプション「%s%s」"
+
+msgid "%s: option '%s%s' is ambiguous; possibilities:"
+msgstr "%s: オプション「%s%s」はあいまいです。候補:"
+
+msgid "%s: option '%s%s' doesn't allow an argument"
+msgstr "%s: オプション「%s%s」は引数を取りません"
+
+msgid "%s: option '%s%s' requires an argument"
+msgstr "%s: オプション「%s%s」には引数が必要です"
+
+msgid "%s: invalid option -- '%c'"
+msgstr "%s: 不明なオプション「%c」"
+
+msgid "%s: option requires an argument -- '%c'"
+msgstr "%s: オプション「%c」には引数が必要です"
+
+msgid "Bring the TARGETs up to date by the rules of a makefile: GNUmakefile, makefile, or Makefile. Without a TARGET, that is the first one of the makefile."
+msgstr "makefile のルールに従って「ターゲット」を更新します。makefile は GNUmakefile、makefile、または Makefile です。「ターゲット」がなければ makefile の最初のターゲットです。"
+
+msgid "What to do:"
+msgstr "何をするか:"
+
+msgid "make every target, whether it is old or not"
+msgstr "古いかどうかにかかわらずすべてのターゲットを作る"
+
+msgid "print the recipes, and do not run them"
+msgstr "レシピを表示し、実行しない"
+
+msgid "run nothing: the exit status is 1 if a target is old"
+msgstr "何も実行しない: 古いターゲットがあれば終了状態は 1"
+
+msgid "set the time of the targets instead of making them"
+msgstr "ターゲットを作らず時刻だけを変える"
+
+msgid "after an error, go on with what does not need it"
+msgstr "エラーの後も、それに依存しないものを続ける"
+
+msgid "stop at the first error (undoes -k)"
+msgstr "最初のエラーで止める (-k を取り消す)"
+
+msgid "pass over every error of a recipe"
+msgstr "レシピのエラーをすべて無視"
+
+msgid "take FILE as very old, and do not make it"
+msgstr "「ファイル」をとても古いとみなし、作らない"
+
+msgid "take FILE as changed just now"
+msgstr "「ファイル」をたった今変わったとみなす"
+
+msgid "a symbolic link counts with its own time too"
+msgstr "シンボリックリンク自身の時刻も見る"
+
+msgid "What to read:"
+msgstr "何を読むか:"
+
+msgid "read FILE as the makefile (- is standard input)"
+msgstr "「ファイル」を makefile として読む (- は標準入力)"
+
+msgid "go to DIRECTORY first"
+msgstr "最初に「ディレクトリ」へ移る"
+
+msgid "look there for included makefiles"
+msgstr "取り込む makefile をそこで探す"
+
+msgid "read TEXT as part of the makefile"
+msgstr "「文字列」を makefile の一部として読む"
+
+msgid "the environment wins over the makefile"
+msgstr "環境変数を makefile より優先"
+
+msgid "do without the built-in rules"
+msgstr "組み込みのルールを使わない"
+
+msgid "do without the built-in variables, and rules"
+msgstr "組み込みの変数とルールを使わない"
+
+msgid "Several jobs:"
+msgstr "複数のジョブ:"
+
+msgid "run N jobs at once, or as many as there are"
+msgstr "ジョブを同時に N 個、またはあるだけすべて実行"
+
+msgid "start no further job while the load is N or more"
+msgstr "負荷が N 以上なら新しいジョブを始めない"
+
+msgid "keep the output of each job together: TYPE is none, line, target (as without one), or recurse"
+msgstr "ジョブごとに出力をまとめる: 「種類」は none、line、target (省略時)、recurse"
+
+msgid "share the jobs through a fifo or a pipe"
+msgstr "FIFO かパイプでジョブを分け合う"
+
+msgid "go through goals and prerequisites in another order: random, reverse, none, or the number of a random one"
+msgstr "ターゲットと必要条件を別の順でたどる: random、reverse、none、または乱数の番号"
+
+msgid "What to say:"
+msgstr "何を表示するか:"
+
+msgid "do not print the recipes"
+msgstr "レシピを表示しない"
+
+msgid "print them (undoes -s)"
+msgstr "レシピを表示 (-s を取り消す)"
+
+msgid "print the directory at the start and at the end"
+msgstr "始めと終わりにディレクトリを表示"
+
+msgid "do not, also where that is the custom"
+msgstr "普段は表示する場合でも表示しない"
+
+msgid "print all rules and variables"
+msgstr "すべてのルールと変数を表示"
+
+msgid "print why each file is made or not: --debug=a"
+msgstr "各ファイルを作る理由、作らない理由を表示: --debug=a"
+
+msgid "print a part of that: a(ll), b(asic), v(erbose), i(mplicit rules), j(obs), m(akefiles), p(rint), w(hy), or n(one)"
+msgstr "その一部を表示: a(ll), b(asic), v(erbose), i(mplicit rules), j(obs), m(akefiles), p(rint), w(hy), n(one)"
+
+msgid "print why each recipe runs, and every recipe"
+msgstr "各レシピを実行する理由とレシピを表示"
+
+msgid "say when a variable has no value"
+msgstr "値のない変数を知らせる"
+
+msgid "print this help"
+msgstr "このヘルプを表示"
+
+msgid "print the version"
+msgstr "バージョンを表示"
+
+msgid "these have no effect"
+msgstr "次のものに効果はありません"
+
+msgid "not a directory"
+msgstr "ディレクトリではありません"
+
+msgid "%s value %s: %s"
+msgstr "値 %s、%s: %s"
+
+msgid "using default temporary directory '%s'"
+msgstr "既定の一時ディレクトリ「%s」を使います"
+
+msgid "default"
+msgstr "既定"
+
+msgid "environment"
+msgstr "環境"
+
+msgid "makefile"
+msgstr "makefile"
+
+msgid "environment under -e"
+msgstr "-e での環境"
+
+msgid "command line"
+msgstr "コマンドライン"
+
+msgid "'override' directive"
+msgstr "「override」指示"
+
+msgid "automatic"
+msgstr "自動"
+
+msgid " (from '%s', line %lu)"
+msgstr " (「%s」から、%lu 行)"
+
+msgid " (from '%s', line %lu):"
+msgstr " (「%s」から、%lu 行):"
+
+msgid " (built-in):"
+msgstr " (組み込み):"
+
+msgid "#  recipe to execute"
+msgstr "#  実行するレシピ"
+
+msgid "\n# Make data base, printed on %s"
+msgstr "\n# Make データベース、表示日時 %s"
+
+msgid "\n# Finished Make data base on %s"
+msgstr "\n# Make データベースの終わり、%s"
+
+msgid "\n# Variables\n"
+msgstr "\n# 変数\n"
+
+msgid "\n# Pattern-specific Variable Values"
+msgstr "\n# パターン固有の変数の値"
+
+msgid "\n# No pattern-specific variable values."
+msgstr "\n# パターン固有の変数の値はありません。"
+
+msgid "\n# %u pattern-specific variable values"
+msgstr "\n# パターン固有の変数の値は %u 個"
+
+msgid "\n# Directories\n"
+msgstr "\n# ディレクトリ\n"
+
+msgid "# No files, no impossibilities in %lu directories."
+msgstr "# ファイルなし、作れないものなし、ディレクトリ %lu 個。"
+
+msgid "# %u files, no impossibilities in %lu directories."
+msgstr "# ファイル %u 個、作れないものなし、ディレクトリ %lu 個。"
+
+msgid "\n# Implicit Rules"
+msgstr "\n# 暗黙のルール"
+
+msgid "\n# No implicit rules."
+msgstr "\n# 暗黙のルールはありません。"
+
+msgid "\n# %u implicit rules, %u (%.1f%%) terminal."
+msgstr "\n# 暗黙のルール %u 個、うち終端ルール %u 個 (%.1f%%)。"
+
+msgid "\n# Files"
+msgstr "\n# ファイル"
+
+msgid "#  Builtin rule"
+msgstr "#  組み込みのルール"
+
+msgid "#  Implicit rule search has not been done."
+msgstr "#  暗黙のルールは探していません。"
+
+msgid "#  Modification time never checked."
+msgstr "#  変更時刻は調べていません。"
+
+msgid "#  File has not been updated."
+msgstr "#  ファイルは更新されていません。"
+
+msgid "# Not a target:"
+msgstr "# ターゲットではありません:"
+
+msgid "#  Phony target (prerequisite of .PHONY)."
+msgstr "#  偽のターゲット (.PHONY の必要条件)。"
+
+msgid "#  Precious file (prerequisite of .PRECIOUS)."
+msgstr "#  貴重なファイル (.PRECIOUS の必要条件)。"
+
+msgid "#  Command line target."
+msgstr "#  コマンドラインのターゲット。"
+
+msgid "#  Implicit rule search has been done."
+msgstr "#  暗黙のルールを探しました。"
+
+msgid "#  Implicit/static pattern stem: '%s'"
+msgstr "#  暗黙または静的パターンの語幹: 「%s」"
+
+msgid "#  File is an intermediate prerequisite."
+msgstr "#  ファイルは中間の必要条件です。"
+
+msgid "#  File is secondary (prerequisite of .SECONDARY)."
+msgstr "#  ファイルは二次ファイルです (.SECONDARY の必要条件)。"
+
+msgid "#  Also makes:"
+msgstr "#  次のものも作ります:"
+
+msgid "#  File is very old."
+msgstr "#  ファイルはとても古いです。"
+
+msgid "#  Last modified %s"
+msgstr "#  最終変更 %s"
+
+msgid "#  File does not exist."
+msgstr "#  ファイルはありません。"
+
+msgid "#  File has been updated."
+msgstr "#  ファイルは更新されました。"
+
+msgid "#  Successfully updated."
+msgstr "#  正しく更新されました。"
+
+msgid "#  Needs to be updated (-q is set)."
+msgstr "#  更新が必要です (-q の指定あり)。"
+
+msgid "#  Failed to be updated."
+msgstr "#  更新できませんでした。"
+
+msgid "\n# VPATH Search Paths\n"
+msgstr "\n# VPATH の検索パス\n"
+
+msgid "# No 'vpath' search paths."
+msgstr "# 「vpath」の検索パスはありません。"
+
+msgid "\n# %u 'vpath' search paths."
+msgstr "\n# 「vpath」の検索パスは %u 個。"
+
+msgid "\n# No general ('VPATH' variable) search path."
+msgstr "\n# 全体の検索パスはありません (変数「VPATH」)。"
+
+msgid "\n# General ('VPATH' variable) search path:\n# "
+msgstr "\n# 全体の検索パス (変数「VPATH」):\n# "
+
+msgid "recipe commences before first target"
+msgstr "最初のターゲットより前にレシピがあります"
+
+msgid "missing 'endif'"
+msgstr "「endif」がありません"
+
+msgid "extraneous text after '%s' directive"
+msgstr "指示「%s」の後に余分な文字があります"
+
+msgid "extraneous '%s'"
+msgstr "余分な「%s」です"
+
+msgid "only one 'else' per conditional"
+msgstr "「else」は条件ごとに一つだけです"
+
+msgid "invalid syntax in conditional"
+msgstr "条件の構文が正しくありません"
+
+msgid "The 'load' operation is not supported on this platform"
+msgstr "「load」はこのシステムでは使えません"
+
+msgid "missing 'endef', unterminated 'define'"
+msgstr "「endef」がなく、「define」が閉じていません"
+
+msgid " (search path)"
+msgstr " (検索パス)"
+
+msgid " (don't care)"
+msgstr " (なくてもよい)"
+
+msgid " (no ~ expansion)"
+msgstr " (~ は展開しません)"
+
+msgid "makefiles include one another too deeply"
+msgstr "makefile の取り込みが深すぎます"
+
+msgid "missing rule before recipe"
+msgstr "レシピの前にルールがありません"
+
+msgid "missing separator (did you mean TAB instead of 8 spaces?)"
+msgstr "区切りがありません (空白 8 個ではなくタブのつもりでしたか?)"
+
+msgid "missing separator"
+msgstr "区切りがありません"
+
+msgid "missing target pattern"
+msgstr "ターゲットのパターンがありません"
+
+msgid "multiple target patterns"
+msgstr "ターゲットのパターンが複数あります"
+
+msgid "target pattern contains no '%%'"
+msgstr "ターゲットのパターンに「%%」がありません"
+
+msgid "grouped targets must provide a recipe"
+msgstr "グループ化したターゲットにはレシピが必要です"
+
+msgid "mixed implicit and static pattern rules"
+msgstr "暗黙のルールと静的パターンルールが混ざっています"
+
+msgid "mixed implicit and normal rules"
+msgstr "暗黙のルールと通常のルールが混ざっています"
+
+msgid "*** mixed implicit and normal rules: deprecated syntax"
+msgstr "*** 暗黙のルールと通常のルールが混ざっています: 古い構文です"
+
+msgid "prerequisites cannot be defined in recipes"
+msgstr "レシピの中で必要条件は定義できません"
+
+msgid "target '%s' doesn't match the target pattern"
+msgstr "ターゲット「%s」がターゲットのパターンに合いません"
+
+msgid "target file '%s' has both : and :: entries"
+msgstr "ターゲットファイル「%s」に : と :: の両方の項目があります"
+
+msgid "warning: overriding group membership for target '%s'"
+msgstr "警告: ターゲット「%s」のグループを置き換えます"
+
+msgid "target '%s' given more than once in the same rule"
+msgstr "ターゲット「%s」が同じルールに複数回あります"
+
+msgid "warning: overriding recipe for target '%s'"
+msgstr "警告: ターゲット「%s」のレシピを置き換えます"
+
+msgid "warning: ignoring old recipe for target '%s'"
+msgstr "警告: ターゲット「%s」の古いレシピを無視します"
+
+msgid ".WAIT should not have prerequisites"
+msgstr ".WAIT に必要条件は付けられません"
+
+msgid ".WAIT should not have commands"
+msgstr ".WAIT にコマンドは付けられません"
+
+msgid "warning: ignoring prerequisites on suffix rule definition"
+msgstr "警告: 接尾辞ルールの必要条件を無視します"
+
+msgid "Looking for an implicit rule for '%s'."
+msgstr "「%s」の暗黙のルールを探します。"
+
+msgid "No implicit rule found for '%s'."
+msgstr "「%s」の暗黙のルールは見つかりません。"
+
+msgid "Found implicit rule '%s' for '%s'."
+msgstr "暗黙のルール「%s」が「%s」に見つかりました。"
+
+msgid "Searching for a compatibility rule for '%s'."
+msgstr "「%s」の互換ルールを探します。"
+
+msgid "Avoiding implicit rule recursion for rule '%s'."
+msgstr "暗黙のルール「%s」の再帰を避けます。"
+
+msgid "Trying harder."
+msgstr "もっと詳しく試します。"
+
+msgid "Trying pattern rule '%s' with stem '%s'."
+msgstr "パターンルール「%s」を語幹「%s」で試します。"
+
+msgid "Rejecting rule '%s' due to impossible implicit prerequisite '%s'."
+msgstr "ルール「%s」は暗黙の必要条件「%s」を作れないので使いません。"
+
+msgid "Trying implicit prerequisite '%s'."
+msgstr "暗黙の必要条件「%s」を試します。"
+
+msgid "Trying rule prerequisite '%s'."
+msgstr "ルールの必要条件「%s」を試します。"
+
+msgid "'%s' ought to exist."
+msgstr "「%s」はあるはずです。"
+
+msgid "Found '%s'."
+msgstr "「%s」が見つかりました。"
+
+msgid "Using compatibility rule '%s' due to '%s'."
+msgstr "互換ルール「%s」を「%s」のために使います。"
+
+msgid "Prerequisite '%s' of rule '%s' does not qualify as ought to exist."
+msgstr "必要条件「%s」(ルール「%s」) はあるはずのものではありません。"
+
+msgid "Not found '%s'."
+msgstr "「%s」は見つかりません。"
+
+msgid "Looking for a rule with explicit file '%s'."
+msgstr "明示されたファイル「%s」のあるルールを探します。"
+
+msgid "Looking for a rule with intermediate file '%s'."
+msgstr "中間ファイル「%s」のあるルールを探します。"
+
+msgid "Rejecting rule '%s' due to impossible prerequisite '%s'."
+msgstr "ルール「%s」は必要条件「%s」を作れないので使いません。"
+
+msgid "cannot open jobserver %s: %s"
+msgstr "ジョブサーバー %s を開けません: %s"
+
+msgid "invalid --jobserver-auth string '%s'"
+msgstr "文字列「%s」は --jobserver-auth には使えません"
+
+msgid "Updating goal targets...."
+msgstr "最終ターゲットを更新します...."
+
+msgid "*** Target '%s' is not finished, and nothing is left to wait for.  Stop."
+msgstr "*** ターゲット「%s」は終わらず、待つものも残っていません。中止。"
+
+msgid "Nothing to be done for '%s'."
+msgstr "「%s」に対してすることはありません。"
+
+msgid "'%s' is up to date."
+msgstr "「%s」は最新です。"
+
+msgid "Target '%s' not remade because of errors."
+msgstr "ターゲット「%s」はエラーのため作り直しませんでした。"
+
+msgid "Updating makefiles...."
+msgstr "makefile を更新します...."
+
+msgid "Failed to remake makefile '%s'."
+msgstr "makefile「%s」を作り直せませんでした。"
+
+msgid "Considering target file '%s'."
+msgstr "ターゲットファイル「%s」を調べます。"
+
+msgid "File '%s' does not exist."
+msgstr "ファイル「%s」はありません。"
+
+msgid "Pruning file '%s'."
+msgstr "ファイル「%s」を枝刈りします。"
+
+msgid "Using default recipe for '%s'."
+msgstr "「%s」に既定のレシピを使います。"
+
+msgid "Circular %s <- %s dependency dropped."
+msgstr "循環する依存 %s <- %s を捨てました。"
+
+msgid "The prerequisites of '%s' are being made."
+msgstr "「%s」の必要条件を作っています。"
+
+msgid "*** Warning: .LOW_RESOLUTION_TIME file '%s' has a high resolution time stamp"
+msgstr "*** 警告: .LOW_RESOLUTION_TIME のファイル「%s」の時刻が高精度です"
+
+msgid "Finished prerequisites of target file '%s'."
+msgstr "ターゲットファイル「%s」の必要条件が終わりました。"
+
+msgid "No recipe for '%s' and no prerequisites actually changed."
+msgstr "「%s」にレシピはなく、実際に変わった必要条件もありません。"
+
+msgid "No need to remake target '%s'"
+msgstr "ターゲット「%s」を作り直す必要はありません"
+
+msgid "Prerequisite '%s' is order-only for target '%s'."
+msgstr "必要条件「%s」はターゲット「%s」に対して順序だけを決めます。"
+
+msgid "Prerequisite '%s' is newer than target '%s'."
+msgstr "必要条件「%s」はターゲット「%s」より新しいです。"
+
+msgid "Prerequisite '%s' of target '%s' does not exist."
+msgstr "必要条件「%s」(ターゲット「%s」) はありません。"
+
+msgid "Prerequisite '%s' is older than target '%s'."
+msgstr "必要条件「%s」はターゲット「%s」より古いです。"
+
+msgid "Giving up on target file '%s'."
+msgstr "ターゲットファイル「%s」をあきらめます。"
+
+msgid "Target '%s' is double-colon and has no prerequisites."
+msgstr "ターゲット「%s」は二重コロンで必要条件がありません。"
+
+msgid "Must remake target '%s'."
+msgstr "ターゲット「%s」を作り直す必要があります。"
+
+msgid "%sNo rule to make target '%s', needed by '%s'%s"
+msgstr "%sターゲット「%s」を作るルールがありません。「%s」に必要です%s"
+
+msgid "%sNo rule to make target '%s'%s"
+msgstr "%sターゲット「%s」を作るルールがありません%s"
+
+msgid "Successfully remade target file '%s'."
+msgstr "ターゲットファイル「%s」を正しく作り直しました。"
+
+msgid "Failed to remake target file '%s'."
+msgstr "ターゲットファイル「%s」を作り直せませんでした。"
+
+msgid "warning: pattern recipe did not update peer target '%s'."
+msgstr "警告: パターンのレシピは仲間のターゲット「%s」を更新しませんでした。"
+
+msgid "Warning: File '%s' has modification time %s s in the future"
+msgstr "警告: ファイル「%s」の変更時刻が %s 秒先の未来です"
+
+msgid "Removing intermediate files..."
+msgstr "中間ファイルを削除します..."
+
+msgid "TARGET"
+msgstr "ターゲット"
+
+msgid "VALUE"
+msgstr "値"
+
+msgid "DIRECTORY"
+msgstr "ディレクトリ"
+
+msgid "HOW"
+msgstr "方法"
+
+msgid "WHAT"
+msgstr "内容"

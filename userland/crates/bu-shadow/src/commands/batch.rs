@@ -196,7 +196,7 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
             return Err(format!("line {line_no}: homedir must be an absolute path").into());
         }
         if !shell.is_empty() {
-            absolute("shell", shell).map_err(|e| format!("line {line_no}: {e}"))?;
+            absolute(bad_shell, shell).map_err(|e| format!("line {line_no}: {e}"))?;
         }
         let i = if let Some(i) = old {
             // An account that exists keeps its IDs, and the fields that the
@@ -270,11 +270,11 @@ pub(super) fn homes(root: &Path, db: &Db, homes: Vec<(usize, usize)>) -> Result<
         if row[5] == b"/" {
             continue;
         }
-        let failed = |why: &str| format!("line {line}: mkdir {} failed: {why}", shown(&row[5]));
+        let failed = |why: Message| text!("line %s: mkdir %s failed: %s", line, shown(&row[5]), why);
         let home = path(&row[5]);
-        let place = ac::home_path(root, home).map_err(|e| failed(&e.to_string()))?;
+        let place = ac::home_path(root, home).map_err(failed)?;
         made.plain_home(root, home, place, (number(&row[2])?, number(&row[3])?))
-            .map_err(|e| failed(&bu_diag::file_error(&e)))?;
+            .map_err(|e| failed(ioerr(e)))?;
     }
     Ok(made)
 }

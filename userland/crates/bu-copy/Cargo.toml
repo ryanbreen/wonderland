@@ -9,6 +9,7 @@ publish.workspace = true
 bu-acl = { path = "../bu-acl" }
 bu-choice = { path = "../bu-choice" }
 bu-diag = { path = "../bu-diag" }
+bu-messages = { path = "../bu-messages" }
 bu-quote = { path = "../bu-quote" }
 bu-sys = { path = "../bu-sys" }
 bu-walk = { path = "../bu-walk" }

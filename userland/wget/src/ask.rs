@@ -6,8 +6,8 @@ use std::{os::fd::AsFd, process};
 /// input. None when there is none.
 pub(super) fn password(opt: &Options) -> Option<OsString> {
     let prompt = match &opt.user {
-        Some(user) => format!("Password for user {}: ", bu_quote::locale(user)),
-        None => "Password: ".into(),
+        Some(user) => tr!("Password for user %s: ", bu_quote::marked(user)),
+        None => tr!("Password: "),
     };
     let terminal = OpenOptions::new().read(true).write(true).open("/dev/tty");
     let secret = match &terminal {
@@ -16,7 +16,7 @@ pub(super) fn password(opt: &Options) -> Option<OsString> {
             secret.ok()?.0.clone()
         }
         Err(_) => {
-            bu_sys::eprint!("{prompt}");
+            prompt.tell();
             let mut line = Vec::new();
             io::stdin().lock().read_until(b'\n', &mut line).ok()?;
             line.pop_if(|end| *end == b'\n');
@@ -29,30 +29,31 @@ pub(super) fn password(opt: &Options) -> Option<OsString> {
 /// Put into a URL what it lacks of a login, which the program of --use-askpass
 /// tells.
 pub(super) fn login(program: &OsStr, url: &mut Url) -> Result<()> {
-    let start = scheme(url);
-    let host = line::bracketed(&url.host);
+    let start = text!("%s://", scheme(url));
+    let host = seen(line::bracketed(&url.host));
     let user = match &url.login {
         Some(login) if login.contains(&b':') => return Ok(()),
         Some(user) => url::decode(user),
-        None => ask(program, &format!("Username for '{start}://{host}': "))?,
+        None => ask(program, &tr!("Username for '%s%s': ", start, host))?,
     };
-    let shown = String::from_utf8_lossy(&user);
+    let shown = seen(&user);
     let secret = ask(
         program,
-        &format!("Password for '{start}://{shown}@{host}': "),
+        &tr!("Password for '%s%s@%s': ", start, shown, host),
     )?;
     url.login = Some([escape(&user), escape(&secret)].join(&b':'));
     Ok(())
 }
 /// The first line that the program writes.
-fn ask(program: &OsStr, prompt: &str) -> Result<Vec<u8>> {
-    let name = program.to_string_lossy();
+fn ask(program: &OsStr, prompt: &Message) -> Result<Vec<u8>> {
+    let name = seen(program.as_bytes());
     let child = process::Command::new(program)
-        .arg(prompt)
+        .arg(OsStr::from_bytes(prompt))
         .stdout(process::Stdio::piped())
         .spawn();
     let mut child = child.map_err(|e| {
-        bu_sys::eprintln!("Error spawning {name}: {}", e.raw_os_error().unwrap_or(0));
+        let code = e.raw_os_error().unwrap_or(0);
+        tr!("Error spawning %s: %d", name, code).tell_line();
         told(1)
     })?;
     let mut line = Vec::new();
@@ -61,9 +62,8 @@ fn ask(program: &OsStr, prompt: &str) -> Result<Vec<u8>> {
     }
     child.wait()?;
     if line.is_empty() {
-        bu_sys::eprintln!(
-            "Error reading response from command \"{name} {prompt}\": Function not implemented"
-        );
+        let why = bu_messages::system("Function not implemented");
+        tr!("Error reading response from command \"%s %s\": %s", name, prompt, why).tell_line();
         return Err(told(1));
     }
     line.pop_if(|end| *end == b'\n');

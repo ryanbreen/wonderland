@@ -1,0 +1,1383 @@
+# Turkish messages of Wonderland: wget.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: tr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Password for user %s: "
+msgstr "Kullanıcı %s için parola: "
+
+msgid "Password: "
+msgstr "Parola: "
+
+msgid "Username for '%s%s': "
+msgstr "“%s%s” için kullanıcı adı: "
+
+msgid "Password for '%s%s@%s': "
+msgstr "“%s%s@%s” için parola: "
+
+msgid "Error spawning %s: %d"
+msgstr "%s başlatılırken hata: %d"
+
+msgid "Error reading response from command \"%s %s\": %s"
+msgstr "\"%s %s\" komutunun yanıtı okunurken hata: %s"
+
+msgid "Converting links in %s... "
+msgstr "%s içindeki bağlar dönüştürülüyor... "
+
+msgid "nothing to do.\n"
+msgstr "yapılacak bir şey yok.\n"
+
+msgid "Error in server response. Closing.\n"
+msgstr "Sunucu yanıtında hata. Kapatılıyor.\n"
+
+msgid "Server does not like implicit FTPS connections.\n"
+msgstr "Sunucu örtük FTPS bağlantısı istemiyor.\n"
+
+msgid "Logging in as %s ... "
+msgstr "%s olarak giriliyor ... "
+
+msgid "The server refuses login.\n"
+msgstr "Sunucu girişi reddediyor.\n"
+
+msgid "Login incorrect.\n"
+msgstr "Giriş bilgileri yanlış.\n"
+
+msgid "Logged in!\n"
+msgstr "Giriş yapıldı!\n"
+
+msgid "done.    "
+msgstr "tamam.    "
+
+msgid "done.\n"
+msgstr "tamam.\n"
+
+msgid "Unknown type `%c', closing control connection.\n"
+msgstr "Bilinmeyen tür “%c”, denetim bağlantısı kapatılıyor.\n"
+
+msgid "done.  "
+msgstr "tamam.  "
+
+msgid "Resuming SSL session in data connection.\n"
+msgstr "SSL oturumu veri bağlantısında sürdürülüyor.\n"
+
+msgid "Server does not support AUTH TLS. Falling back to FTP.\n"
+msgstr "Sunucu AUTH TLS desteklemiyor. FTP'ye dönülüyor.\n"
+
+msgid "Server does not support AUTH TLS.\n"
+msgstr "Sunucu AUTH TLS desteklemiyor.\n"
+
+msgid " done.\n"
+msgstr " tamam.\n"
+
+msgid "Server did not accept the 'PBSZ 0' command.\n"
+msgstr "Sunucu “PBSZ 0” komutunu kabul etmedi.\n"
+
+msgid "Server did not accept the 'PROT %c' command.\n"
+msgstr "Sunucu “PROT %c” komutunu kabul etmedi.\n"
+
+msgid "Error in server response, closing control connection.\n"
+msgstr "Sunucu yanıtında hata, denetim bağlantısı kapatılıyor.\n"
+
+msgid "Control connection closed.\n"
+msgstr "Denetim bağlantısı kapandı.\n"
+
+msgid "%s: invalid FTP operand\n"
+msgstr "%s: geçersiz FTP argümanı\n"
+
+msgid "Write failed, closing control connection.\n"
+msgstr "Yazılamadı, denetim bağlantısı kapatılıyor.\n"
+
+msgid "==> CWD not required.\n"
+msgstr "==> CWD gerekmiyor.\n"
+
+msgid "==> CWD not needed.\n"
+msgstr "==> CWD gereksiz.\n"
+
+msgid "No such directory %s.\n\n"
+msgstr "Böyle bir dizin yok: %s.\n\n"
+
+msgid "Invalid PORT.\n"
+msgstr "Geçersiz PORT.\n"
+
+msgid "Cannot initiate %s transfer.\n"
+msgstr "%s aktarımı başlatılamıyor.\n"
+
+msgid "Cannot parse %s response.\n"
+msgstr "%s yanıtı anlaşılamıyor.\n"
+
+msgid "couldn't connect to %s port %d: %s\n"
+msgstr "bağlantı yok: %s, kapı %d: %s\n"
+
+msgid "(try:%2d)"
+msgstr "(deneme:%2d)"
+
+msgid "The TLS connection was non-properly terminated."
+msgstr "TLS bağlantısı düzgün kapanmadı."
+
+msgid "%s (%s) - Data connection: %s; "
+msgstr "%s (%s) - Veri bağlantısı: %s; "
+
+msgid "Data transfer aborted.\n"
+msgstr "Veri aktarımı kesildi.\n"
+
+msgid "Removed %s.\n"
+msgstr "%s silindi.\n"
+
+msgid "%s: the listing is too long\n"
+msgstr "%s: liste çok uzun\n"
+
+msgid "Unsupported listing type, trying Unix listing parser.\n"
+msgstr "Bilinmeyen liste türü, Unix çözümleyicisi deneniyor.\n"
+
+msgid "No such file or directory %s.\n\n"
+msgstr "Böyle bir dosya ya da dizin yok: %s.\n\n"
+
+msgid "%s (%s) - written to stdout [%s]\n\n"
+msgstr "%s (%s) - standart çıktıya yazıldı [%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s]\n\n"
+msgstr "%s (%s) - %s kaydedildi [%s]\n\n"
+
+msgid "Wrote HTML-ized index to %s [%s].\n"
+msgstr "HTML dizini %s dosyasına yazıldı [%s].\n"
+
+msgid "%s: the server lists files in an unknown form\n"
+msgstr "%s: sunucu dosyaları bilinmeyen bir biçimde listeliyor\n"
+
+msgid "No matches on pattern %s.\n"
+msgstr "%s kalıbına uyan yok.\n"
+
+msgid "Skipping directory %s.\n"
+msgstr "Dizin %s atlanıyor.\n"
+
+msgid "%s: unknown/unsupported file type.\n"
+msgstr "%s: bilinmeyen ya da desteklenmeyen dosya türü.\n"
+
+msgid "Not descending to %s as it is excluded/not-included.\n"
+msgstr "%s dizinine inilmiyor, çünkü dışlanmış ya da içerilmemiş.\n"
+
+msgid "Rejecting %s (Invalid Entry).\n"
+msgstr "%s reddediliyor (geçersiz girdi).\n"
+
+msgid "Rejecting %s.\n"
+msgstr "%s reddediliyor.\n"
+
+msgid "%s is excluded/not-included through regex.\n"
+msgstr "%s düzenli ifadeyle dışlanmış ya da içerilmemiş.\n"
+
+msgid "File %s already there; not retrieving.\n"
+msgstr "Dosya %s zaten burada; indirilmiyor.\n"
+
+msgid "Remote file no newer than local file %s -- not retrieving.\n"
+msgstr "Uzak dosya yerel dosya %s kadar yeni değil -- indirilmiyor.\n"
+
+msgid "Remote file is newer than local file %s -- retrieving.\n\n"
+msgstr "Uzak dosya yerel dosyadan yeni: %s -- indiriliyor.\n\n"
+
+msgid "The sizes do not match (local %s) -- retrieving.\n\n"
+msgstr "Boylar tutmuyor (yerel %s) -- indiriliyor.\n\n"
+
+msgid "Failed to set permissions for %s.\n"
+msgstr "%s erişim izinleri ayarlanamadı.\n"
+
+msgid "Removing %s.\n"
+msgstr "%s siliniyor.\n"
+
+msgid "No such file %s.\n\n"
+msgstr "Böyle bir dosya yok: %s.\n\n"
+
+msgid "done.\n\n"
+msgstr "tamam.\n\n"
+
+msgid "No such file %s.\n"
+msgstr "Böyle bir dosya yok: %s.\n"
+
+msgid "File %s exists.\n"
+msgstr "Dosya %s var.\n"
+
+msgid "File has already been retrieved.\n"
+msgstr "Dosya zaten indirildi.\n"
+
+msgid "done.    \n"
+msgstr "tamam.    \n"
+
+msgid "\nREST failed, starting from scratch.\n\n"
+msgstr "\nREST başarısız, baştan başlanıyor.\n\n"
+
+msgid ", %s remaining"
+msgstr ", kalan %s"
+
+msgid " (unauthoritative)\n"
+msgstr " (kesin değil)\n"
+
+msgid "Length: "
+msgstr "Uzunluk: "
+
+msgid "Will not apply HSTS. The HSTS database must be a regular and non-world-writable file.\nERROR: could not open HSTS store at '%s'. HSTS will be disabled.\n"
+msgstr "HSTS uygulanmayacak. HSTS veritabanı herkesin yazamadığı olağan bir dosya olmalı.\nHATA: HSTS deposu “%s” açılamadı. HSTS kapatılıyor.\n"
+
+msgid "Cannot write to %s (%s).\n"
+msgstr "%s yazılamıyor (%s).\n"
+
+msgid "Giving up.\n\n"
+msgstr "Vazgeçiliyor.\n\n"
+
+msgid "Retrying.\n\n"
+msgstr "Yeniden deneniyor.\n\n"
+
+msgid "nofollow attribute found in %s. Will not follow any links on this page\n"
+msgstr "%s içinde nofollow özniteliği bulundu. Bu sayfadaki hiçbir bağ izlenmeyecek\n"
+
+msgid "Loading robots.txt; please ignore errors.\n"
+msgstr "robots.txt yükleniyor; hataları önemsemeyin.\n"
+
+msgid "Removing %s since it should be rejected.\n"
+msgstr "%s siliniyor, çünkü reddedilmesi gerek.\n"
+
+msgid "%s: Cannot resolve incomplete link %s.\n"
+msgstr "%s: Eksik bağ %s çözülemiyor.\n"
+
+msgid "%s: Invalid URL %s: %s\n"
+msgstr "%s: Geçersiz URL %s: %s\n"
+
+msgid "No URLs found in %s.\n"
+msgstr "%s içinde URL bulunamadı.\n"
+
+msgid "-k or -r can be used together with -O only if outputting to a regular file."
+msgstr "-k ya da -r, -O ile ancak çıktı olağan bir dosyaysa kullanılabilir."
+
+msgid "Cannot open cookies file %s: %s\n"
+msgstr "Çerez dosyası %s açılamıyor: %s\n"
+
+msgid "Error closing %s: %s\n"
+msgstr "%s kapatılırken hata: %s\n"
+
+msgid "Converted links in %d files in %s seconds.\n"
+msgstr "%d dosyada bağlar dönüştürüldü, süre %s saniye.\n"
+
+msgid "Found no broken links.\n\n"
+msgstr "Kırık bağ bulunamadı.\n\n"
+
+msgid "Found %d broken link.\n\n"
+msgid_plural "Found %d broken links.\n\n"
+msgstr[0] "%d kırık bağ bulundu.\n\n"
+msgstr[1] "%d kırık bağ bulundu.\n\n"
+
+msgid "FINISHED --%s--\nTotal wall clock time: %s\nDownloaded: %d files, %s in %s (%s)\n"
+msgstr "BİTTİ --%s--\nGeçen toplam süre: %s\nİndirilen: %d dosya, %s, süre %s (%s)\n"
+
+msgid "Download quota of %s EXCEEDED!\n"
+msgstr "%s indirme kotası AŞILDI!\n"
+
+msgid "Continuing in background, pid %d.\n"
+msgstr "Arka planda sürüyor, PID %d.\n"
+
+msgid "Output will be written to %s.\n"
+msgstr "Çıktı %s dosyasına yazılacak.\n"
+
+msgid "Skipping key with wrong size (%d/32): %s\n"
+msgstr "Yanlış boydaki anahtar atlanıyor (%d/32): %s\n"
+
+msgid "ERROR: Cannot open directory %s.\n"
+msgstr "HATA: Dizin %s açılamıyor.\n"
+
+msgid "Loaded CA certificate '%s'\n"
+msgstr "CA sertifikası “%s” yüklendi\n"
+
+msgid "ERROR: Failed to open cert %s: (%d).\n"
+msgstr "HATA: Sertifika %s açılamadı: (%d).\n"
+
+msgid "cannot use the certificate in %s"
+msgstr "%s içindeki sertifika kullanılamaz"
+
+msgid "cannot use the private key in %s"
+msgstr "%s içindeki özel anahtar kullanılamaz"
+
+msgid "the private key in %s has a password"
+msgstr "%s içindeki özel anahtarın parolası var"
+
+msgid "the private key belongs to another certificate"
+msgstr "özel anahtar başka bir sertifikaya ait"
+
+msgid "ERROR: Failed to load CRL file '%s': (%d)\nDisabling SSL due to encountered errors.\n"
+msgstr "HATA: CRL dosyası “%s” yüklenemedi: (%d)\nHatalar yüzünden SSL kapatılıyor.\n"
+
+msgid "Loaded CRL file '%s'\n"
+msgstr "CRL dosyası “%s” yüklendi\n"
+
+msgid "Unable to establish SSL connection.\n"
+msgstr "SSL bağlantısı kurulamıyor.\n"
+
+msgid "No or insufficient priorities were set."
+msgstr "Öncelikler verilmedi ya da yetersiz."
+
+msgid "GnuTLS: %s"
+msgstr "GnuTLS: %s"
+
+msgid "--ciphers wants a check that is not supported"
+msgstr "--ciphers desteklenmeyen bir denetim istiyor"
+
+msgid "The request is invalid."
+msgstr "İstek geçersiz."
+
+msgid "An algorithm that is not enabled was negotiated."
+msgstr "Etkin olmayan bir algoritma üzerinde anlaşıldı."
+
+msgid "One of the involved algorithms has insufficient security level."
+msgstr "Algoritmalardan biri yeterince güvenli değil."
+
+msgid "GnuTLS: A TLS fatal alert has been received.\n"
+msgstr "GnuTLS: Ölümcül bir TLS uyarısı alındı.\n"
+
+msgid "received alert [%d]: %s"
+msgstr "uyarı [%d] alındı: %s"
+
+msgid "A packet with illegal or unsupported version was received."
+msgstr "Yasak ya da desteklenmeyen sürümde bir paket alındı."
+
+msgid "An unexpected TLS packet was received."
+msgstr "Beklenmeyen bir TLS paketi alındı."
+
+msgid "The public key does not match pinned public key!\n"
+msgstr "Açık anahtar sabitlenen anahtarla aynı değil!\n"
+
+msgid "WARNING"
+msgstr "UYARI"
+
+msgid "ERROR"
+msgstr "HATA"
+
+msgid "%s: The certificate of %s is not trusted.\n"
+msgstr "%s: %s sertifikası güvenilir değil.\n"
+
+msgid "%s: The certificate of %s has been revoked.\n"
+msgstr "%s: %s sertifikası iptal edilmiş.\n"
+
+msgid "%s: The certificate of %s doesn't have a known issuer.\n"
+msgstr "%s: %s sertifikasını vereni bilinmiyor.\n"
+
+msgid "%s: The certificate of %s is not yet activated.\n"
+msgstr "%s: %s sertifikası henüz geçerli değil.\n"
+
+msgid "The certificate has not yet been activated\n"
+msgstr "Sertifika henüz geçerli değil\n"
+
+msgid "%s: The certificate of %s has expired.\n"
+msgstr "%s: %s sertifikasının süresi dolmuş.\n"
+
+msgid "The certificate has expired\n"
+msgstr "Sertifikanın süresi dolmuş\n"
+
+msgid "The certificate's owner does not match hostname %s\n"
+msgstr "Sertifika sahibi makine adı %s ile uyuşmuyor\n"
+
+msgid "Close notify"
+msgstr "Kapatma bildirimi"
+
+msgid "Unexpected message"
+msgstr "Beklenmeyen ileti"
+
+msgid "Bad record MAC"
+msgstr "Kaydın MAC değeri hatalı"
+
+msgid "Decryption failed"
+msgstr "Şifre çözülemedi"
+
+msgid "Record overflow"
+msgstr "Kayıt çok uzun"
+
+msgid "Decompression failed"
+msgstr "Açılamadı"
+
+msgid "Handshake failed"
+msgstr "El sıkışma başarısız"
+
+msgid "No certificate (SSL 3.0)"
+msgstr "Sertifika yok (SSL 3.0)"
+
+msgid "Certificate is bad"
+msgstr "Sertifika hatalı"
+
+msgid "Certificate is not supported"
+msgstr "Sertifika desteklenmiyor"
+
+msgid "Certificate was revoked"
+msgstr "Sertifika iptal edilmiş"
+
+msgid "Certificate is expired"
+msgstr "Sertifikanın süresi dolmuş"
+
+msgid "Unknown certificate"
+msgstr "Bilinmeyen sertifika"
+
+msgid "Illegal parameter"
+msgstr "Yasak parametre"
+
+msgid "CA is unknown"
+msgstr "CA bilinmiyor"
+
+msgid "Access was denied"
+msgstr "Erişim engellendi"
+
+msgid "Decode error"
+msgstr "Kod çözme hatası"
+
+msgid "Decrypt error"
+msgstr "Şifre çözme hatası"
+
+msgid "Export restriction"
+msgstr "Dışsatım kısıtlaması"
+
+msgid "Error in protocol version"
+msgstr "Protokol sürümünde hata"
+
+msgid "Insufficient security"
+msgstr "Yetersiz güvenlik"
+
+msgid "Internal error"
+msgstr "İç hata"
+
+msgid "Inappropriate fallback"
+msgstr "Uygunsuz geri dönüş"
+
+msgid "User canceled"
+msgstr "Kullanıcı iptal etti"
+
+msgid "No renegotiation is allowed"
+msgstr "Yeniden uzlaşmaya izin yok"
+
+msgid "An extension was expected but was not seen"
+msgstr "Beklenen bir uzantı gelmedi"
+
+msgid "An unsupported extension was sent"
+msgstr "Desteklenmeyen bir uzantı gönderildi"
+
+msgid "Could not retrieve the specified certificate"
+msgstr "Belirtilen sertifika alınamadı"
+
+msgid "The server name sent was not recognized"
+msgstr "Gönderilen sunucu adı tanınmıyor"
+
+msgid "The SRP/PSK username is missing or not known"
+msgstr "SRP/PSK kullanıcı adı eksik ya da bilinmiyor"
+
+msgid "Certificate is required"
+msgstr "Sertifika gerekli"
+
+msgid "No supported application protocol could be negotiated"
+msgstr "Ortak uygulama protokolü yok"
+
+msgid "(unknown)"
+msgstr "(bilinmiyor)"
+
+msgid "Resolving %s... "
+msgstr "%s çözülüyor... "
+
+msgid "failed: %s.\n"
+msgstr "başarısız: %s.\n"
+
+msgid "%s: unable to resolve host address %s\n"
+msgstr "%s: makine adresi %s çözülemiyor\n"
+
+msgid "No IPv4/IPv6 addresses for host"
+msgstr "Makinenin IPv4/IPv6 adresi yok"
+
+msgid "%s: unable to resolve bind address %s\n"
+msgstr "%s: yerel adres %s çözülemiyor\n"
+
+msgid "Connecting to %s:%d... "
+msgstr "Bağlanılıyor: %s:%d... "
+
+msgid "Connecting to %s|%s|:%d... "
+msgstr "Bağlanılıyor: %s|%s|:%d... "
+
+msgid "connected.\n"
+msgstr "bağlandı.\n"
+
+msgid "no answer yet.\n"
+msgstr "henüz yanıt yok.\n"
+
+msgid "Error parsing proxy URL %s: %s.\n"
+msgstr "Vekil URL'si %s anlaşılamıyor: %s.\n"
+
+msgid "Error in proxy URL %s: Must be HTTP.\n"
+msgstr "Vekil URL'sinde hata %s: HTTP olmalı.\n"
+
+msgid "Reusing existing connection to %s:%d.\n"
+msgstr "Var olan bağlantı yeniden kullanılıyor: %s:%d.\n"
+
+msgid "Proxy tunneling failed: %s"
+msgstr "Vekil üzerinden tünel kurulamadı: %s"
+
+msgid "Failed writing HTTP request: %s.\n"
+msgstr "HTTP isteği yazılamadı: %s.\n"
+
+msgid "%s request sent, awaiting response... "
+msgstr "%s isteği gönderildi, yanıt bekleniyor... "
+
+msgid "No data received.\n"
+msgstr "Veri alınmadı.\n"
+
+msgid "Read error (%s) in headers.\n"
+msgstr "Başlıklarda okuma hatası (%s).\n"
+
+msgid "Malformed header.\n"
+msgstr "Bozuk başlık.\n"
+
+msgid "%s ERROR %d: %s.\n"
+msgstr "%s HATA %d: %s.\n"
+
+msgid "Malformed status line"
+msgstr "Bozuk durum satırı"
+
+msgid "%s received.\n"
+msgstr "%s alındı.\n"
+
+msgid "%s, so the log stays here.\n"
+msgstr "%s, bu yüzden günlük burada kalıyor.\n"
+
+msgid "Redirecting output to %s.\n"
+msgstr "Çıktı artık %s dosyasına gidiyor.\n"
+
+msgid "Warning: wildcards not supported in HTTP.\n"
+msgstr "Uyarı: HTTP'de joker karakterler desteklenmez.\n"
+
+msgid "The destination name is too long (%d), reducing to %d\n"
+msgstr "Hedef adı çok uzun (%d), %d uzunluğa kısaltılıyor\n"
+
+msgid "%s: %s:%d: unknown token \"%s\"\n"
+msgstr "%s: %s:%d: bilinmeyen sözcük \"%s\"\n"
+
+msgid "Usage: %s [OPTION]... [URL]...\n"
+msgstr "Kullanım: %s [SEÇENEK]... [URL]...\n"
+
+msgid "Try `%s --help' for more options.\n"
+msgstr "“%s --help” başka seçenekleri gösterir.\n"
+
+msgid "%s: %s: Invalid boolean %s; use `on' or `off'.\n"
+msgstr "%s: %s: Geçersiz değer %s; “on” ya da “off” kullanın.\n"
+
+msgid "%s: %s: Negative time period %s\n"
+msgstr "%s: %s: Eksi süre %s\n"
+
+msgid "%s: %s: Invalid time period %s\n"
+msgstr "%s: %s: Geçersiz süre %s\n"
+
+msgid "%s: %s: Invalid byte value %s\n"
+msgstr "%s: %s: Geçersiz bayt sayısı %s\n"
+
+msgid "%s: %s: Invalid number %s.\n"
+msgstr "%s: %s: Geçersiz sayı %s.\n"
+
+msgid "%s: %s: Invalid value %s.\n"
+msgstr "%s: %s: Geçersiz değer %s.\n"
+
+msgid "%s: %s: Invalid encoding %s.\n"
+msgstr "%s: %s: Geçersiz kodlama %s.\n"
+
+msgid "%s: %s: Invalid %s; use `on', `off' or `quiet'.\n"
+msgstr "%s: %s: Geçersiz %s; “on”, “off” ya da “quiet” kullanın.\n"
+
+msgid "%s: %s: Invalid header %s.\n"
+msgstr "%s: %s: Geçersiz başlık %s.\n"
+
+msgid "Invalid dot style specification %s; leaving unchanged."
+msgstr "Geçersiz nokta stili %s; değiştirilmiyor."
+
+msgid "%s: %s: Invalid progress type %s.\n"
+msgstr "%s: %s: Geçersiz ilerleme türü %s.\n"
+
+msgid "%s: %s: Invalid restriction %s,\n    use [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii].\n"
+msgstr "%s: %s: Geçersiz kısıtlama %s,\n    [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii] kullanın.\n"
+
+msgid "%s: %s: Invalid WARC header %s.\n"
+msgstr "%s: %s: Geçersiz WARC başlığı %s.\n"
+
+msgid "%s: Syntax error in %s at line %d.\n"
+msgstr "%s: %s içinde sözdizimi hatası, satır %d.\n"
+
+msgid "%s: Unknown command %s in %s at line %d.\n"
+msgstr "%s: Bilinmeyen komut %s, dosya %s, satır %d.\n"
+
+msgid "%s: Error in %s at line %d.\n"
+msgstr "%s: %s içinde hata, satır %d.\n"
+
+msgid "Exiting due to error in %s\n"
+msgstr "%s içindeki hata yüzünden çıkılıyor\n"
+
+msgid "%s: WGETRC points to %s, which couldn't be accessed because of error: %s.\n"
+msgstr "%s: WGETRC %s dosyasını gösteriyor, ona şu hata yüzünden erişilemedi: %s.\n"
+
+msgid "Can't be verbose and quiet at the same time.\n"
+msgstr "Hem ayrıntılı hem sessiz olunamaz.\n"
+
+msgid "Cannot specify both -k or --convert-file-only and -O if multiple URLs are given, or in combination\nwith -p or -r. See the manual for details.\n\n"
+msgstr "-k ya da --convert-file-only, birden çok URL verilirse -O ile ve ayrıca\n-p ya da -r ile kullanılamaz. Ayrıntılar kılavuzda.\n\n"
+
+msgid "You cannot specify both --post-data and --post-file.\n"
+msgstr "--post-data ve --post-file birlikte kullanılamaz.\n"
+
+msgid "You cannot use --post-data or --post-file along with --method. --method expects data through --body-data and --body-file options\n"
+msgstr "--post-data ve --post-file, --method ile kullanılamaz. --method verileri --body-data ya da --body-file ile bekler\n"
+
+msgid "You must specify a method through --method=HTTPMethod to use with --body-data or --body-file.\n"
+msgstr "--body-data ya da --body-file için --method=HTTPYöntemi ile bir yöntem verilmeli.\n"
+
+msgid "You cannot specify both --body-data and --body-file.\n"
+msgstr "--body-data ve --body-file birlikte kullanılamaz.\n"
+
+msgid "BODY data file %s missing: %s\n"
+msgstr "BODY dosyası %s eksik: %s\n"
+
+msgid "%s: illegal option -- `-n%c'\n"
+msgstr "%s: yasak seçenek -- “-n%c”\n"
+
+msgid "use-askpass requires a string or either environment variable WGET_ASKPASS or SSH_ASKPASS to be set.\n"
+msgstr "use-askpass bir değer ya da WGET_ASKPASS veya SSH_ASKPASS ortam değişkenini ister.\n"
+
+msgid "%s: missing URL\n"
+msgstr "%s: URL eksik\n"
+
+msgid "Both --no-clobber and --convert-links were specified, only --convert-links will be used."
+msgstr "--no-clobber ve --convert-links verildi, yalnız --convert-links geçerli."
+
+msgid "Both --no-clobber and --convert-file-only were specified, only --convert-file-only will be used."
+msgstr "--no-clobber ve --convert-file-only verildi, yalnız --convert-file-only geçerli."
+
+msgid "Can't timestamp and not clobber old files at the same time.\n"
+msgstr "Zaman karşılaştırma ve eski dosyaları koruma birlikte olamaz.\n"
+
+msgid "Cannot specify both --inet4-only and --inet6-only.\n"
+msgstr "--inet4-only ve --inet6-only birlikte kullanılamaz.\n"
+
+msgid "WARC output does not work with --no-clobber, --no-clobber will be disabled."
+msgstr "WARC çıktısı --no-clobber ile çalışmaz, --no-clobber kapatılıyor."
+
+msgid "WARC output does not work with timestamping, timestamping will be disabled."
+msgstr "WARC çıktısı zaman karşılaştırmayla çalışmaz, karşılaştırma kapatılıyor."
+
+msgid "WARC output does not work with --spider.\n"
+msgstr "WARC çıktısı --spider ile çalışmaz.\n"
+
+msgid "WARC output does not work with --continue or --start-pos, they will be disabled."
+msgstr "WARC çıktısı --continue ya da --start-pos ile çalışmaz, bunlar kapatılıyor."
+
+msgid "Cannot specify both --ask-password and --password.\n"
+msgstr "--ask-password ve --password birlikte kullanılamaz.\n"
+
+msgid "WARNING: No username set with --ask-password. This is usually not what you want."
+msgstr "UYARI: kullanıcı adı olmadan --ask-password. Çoğunlukla istenen bu değildir."
+
+msgid "%s: Invalid --execute command %s\n"
+msgstr "%s: Geçersiz --execute komutu %s\n"
+
+msgid "WARNING: combining -O with -r or -p will mean that all downloaded content\nwill be placed in the single file you specified.\n\n"
+msgstr "UYARI: -O ile -r ya da -p, indirilen her şeyin\nverilen tek dosyaya konacağı anlamına gelir.\n\n"
+
+msgid "WARNING: timestamping does nothing in combination with -O. See the manual\nfor details.\n\n"
+msgstr "UYARI: zaman karşılaştırma -O ile birlikte işe yaramaz. Ayrıntılar\nkılavuzda.\n\n"
+
+msgid "Invalid regular expression %s, %s\n"
+msgstr "Geçersiz düzenli ifade %s, %s\n"
+
+msgid "Specifying both --start-pos and --continue is not recommended; --continue will be disabled.\n"
+msgstr "--start-pos ile --continue önerilmez; --continue kapatılıyor.\n"
+
+msgid "Retrieve files over HTTP, HTTPS, FTP, or FTPS."
+msgstr "HTTP, HTTPS, FTP ya da FTPS ile dosya indirir."
+
+msgid "Starting and messages:"
+msgstr "Başlangıç ve iletiler:"
+
+msgid "go on without the terminal"
+msgstr "uçbirim olmadan sürdür"
+
+msgid "take LINE as one of a settings file"
+msgstr "SATIR'ı ayar dosyasından bir satır gibi al"
+
+msgid "read FILE in place of ~/.wgetrc"
+msgstr "~/.wgetrc yerine DOSYA'yı oku"
+
+msgid "read no settings file"
+msgstr "ayar dosyası okuma"
+
+msgid "write messages to FILE"
+msgstr "iletileri DOSYA'ya yaz"
+
+msgid "add them to the end of FILE"
+msgstr "onları DOSYA'nın sonuna ekle"
+
+msgid "also write requests, replies, and decisions"
+msgstr "istekleri, yanıtları ve kararları da yaz"
+
+msgid "silence progress and diagnostics"
+msgstr "ilerlemeyi ve iletileri gösterme"
+
+msgid "write all messages, as without -q and -nv"
+msgstr "-q ve -nv yokmuş gibi tüm iletileri yaz"
+
+msgid "print one line for each file"
+msgstr "her dosya için bir satır göster"
+
+msgid "show dots or a bar (dot:mega, bar:force)"
+msgstr "nokta ya da çubuk göster (dot:mega, bar:force)"
+
+msgid "show the progress even with -q or -nv"
+msgstr "-q ya da -nv ile de ilerlemeyi göster"
+
+msgid "give speeds in bits"
+msgstr "hızları bit olarak ver"
+
+msgid "read one URL per line (- for stdin)"
+msgstr "her satırdan bir URL oku (- standart girdidir)"
+
+msgid "read the input file as HTML"
+msgstr "girdi dosyasını HTML olarak oku"
+
+msgid "start the links of the input file from URL"
+msgstr "girdi dosyasındaki bağları URL'den başlat"
+
+msgid "print the version, or this text"
+msgstr "sürümü ya da bu metni göster"
+
+msgid "Files:"
+msgstr "Dosyalar:"
+
+msgid "combine downloads in FILE (- for stdout)"
+msgstr "indirilenleri DOSYA'da topla (- standart çıktıdır)"
+
+msgid "save files below DIR"
+msgstr "dosyaları DİZİN altına kaydet"
+
+msgid "resume a partial file"
+msgstr "eksik dosyayı sürdür"
+
+msgid "leave out the first SIZE bytes"
+msgstr "ilk BOY baytı atla"
+
+msgid "skip files that exist"
+msgstr "var olan dosyaları atla"
+
+msgid "rotate N copies of a file that exists"
+msgstr "var olan dosyanın N kopyasını tut"
+
+msgid "remove a file before writing it again"
+msgstr "dosyayı yeniden yazmadan önce sil"
+
+msgid "skip unchanged files"
+msgstr "değişmeyen dosyaları atla"
+
+msgid "compare times by a request of their own"
+msgstr "zamanları ayrı bir istekle karşılaştır"
+
+msgid "leave new files with the current time"
+msgstr "yeni dosyalara şimdiki zamanı bırak"
+
+msgid "make no directories"
+msgstr "dizin oluşturma"
+
+msgid "make them without -r too"
+msgstr "-r olmadan da oluştur"
+
+msgid "make none for the host"
+msgstr "makine için dizin oluşturma"
+
+msgid "leave out the first N of the others"
+msgstr "ötekilerin ilk N tanesini atla"
+
+msgid "start them with the name of the protocol"
+msgstr "onlara protokol adıyla başla"
+
+msgid "call the page of a directory NAME"
+msgstr "dizin sayfasına AD adını ver"
+
+msgid "end names of pages in .html or .css"
+msgstr "sayfa adlarını .html ya da .css ile bitir"
+
+msgid "limit names to unix, vms, windows, ascii, lowercase, uppercase, or nocontrol"
+msgstr "adları unix, vms, windows, ascii, lowercase, uppercase ya da nocontrol ile sınırla"
+
+msgid "take the file name that the server gives"
+msgstr "sunucunun verdiği dosya adını al"
+
+msgid "take the file name that a redirect ends at"
+msgstr "yönlendirmenin bittiği dosya adını al"
+
+msgid "read arguments and name files in this encoding"
+msgstr "argümanları bu kodlamada oku, dosyaları böyle adlandır"
+
+msgid "read links of servers in this encoding"
+msgstr "sunucuların bağlarını bu kodlamada oku"
+
+msgid "leave names and links outside ASCII alone"
+msgstr "ASCII dışındaki ad ve bağlara dokunma"
+
+msgid "note the URL in the attributes of the file"
+msgstr "URL'yi dosyanın özniteliklerine yaz"
+
+msgid "Connections:"
+msgstr "Bağlantılar:"
+
+msgid "try each file N times (0 or inf for no limit)"
+msgstr "her dosyayı N kez dene (0 ya da inf: sınırsız)"
+
+msgid "wait up to TIME before another try"
+msgstr "yeniden denemeden önce en çok SÜRE bekle"
+
+msgid "try again after those errors too"
+msgstr "bu hatalardan sonra da yeniden dene"
+
+msgid "try again after these HTTP statuses"
+msgstr "bu HTTP durumlarından sonra yeniden dene"
+
+msgid "limit each connection and each read to TIME"
+msgstr "her bağlantıyı ve okumayı SÜRE ile sınırla"
+
+msgid "limit one of them"
+msgstr "bunlardan birini sınırla"
+
+msgid "pause between files (--random-wait varies it)"
+msgstr "dosyalar arasında bekle (--random-wait bunu değiştirir)"
+
+msgid "receive at most SIZE bytes a second"
+msgstr "saniyede en çok BOY bayt al"
+
+msgid "stop -r and -i once SIZE bytes have arrived"
+msgstr "BOY bayt gelince -r ve -i işini durdur"
+
+msgid "connect only to IPv4 addresses"
+msgstr "yalnız IPv4 adreslerine bağlan"
+
+msgid "connect only to IPv6 addresses"
+msgstr "yalnız IPv6 adreslerine bağlan"
+
+msgid "try addresses of KIND first (IPv4, IPv6, or none)"
+msgstr "önce TÜR adreslerini dene (IPv4, IPv6 ya da none)"
+
+msgid "connect from this address of the machine"
+msgstr "makinenin bu adresinden bağlan"
+
+msgid "look a name up again for each connection"
+msgstr "her bağlantı için adı yeniden ara"
+
+msgid "ignore the proxies of the environment"
+msgstr "ortamdaki vekilleri yok say"
+
+msgid "log in to the proxy"
+msgstr "vekile giriş yap"
+
+msgid "log in to HTTP and FTP servers as NAME"
+msgstr "HTTP ve FTP sunucularına AD olarak gir"
+
+msgid "log in with WORD"
+msgstr "SÖZCÜK ile gir"
+
+msgid "ask for the password"
+msgstr "parolayı sor"
+
+msgid "let PROGRAM ask for the name and the password"
+msgstr "adı ve parolayı PROGRAM sorsun"
+
+msgid "leave ~/.netrc alone"
+msgstr "~/.netrc dosyasına dokunma"
+
+msgid "HTTP:"
+msgstr "HTTP:"
+
+msgid "use NAME instead of --user for HTTP"
+msgstr "HTTP için --user yerine AD kullan"
+
+msgid "use WORD instead of --password for HTTP"
+msgstr "HTTP için --password yerine SÖZCÜK kullan"
+
+msgid "send the login before the server asks"
+msgstr "giriş bilgisini sunucu sormadan gönder"
+
+msgid "send TEXT as a field of each HTTP request"
+msgstr "METİN'i her HTTP isteğinde başlık olarak gönder"
+
+msgid "identify as NAME (--referer=URL names a page)"
+msgstr "kendini AD olarak tanıt (--referer=URL bir sayfa belirtir)"
+
+msgid "ask caches for a new copy"
+msgstr "önbelleklerden yeni kopya iste"
+
+msgid "accept gzip (auto, gzip, or none)"
+msgstr "gzip kabul et (auto, gzip ya da none)"
+
+msgid "follow at most N redirects"
+msgstr "en çok N yönlendirmeyi izle"
+
+msgid "open a connection for each request"
+msgstr "her istek için bağlantı aç"
+
+msgid "read each file to the end of its connection"
+msgstr "her dosyayı bağlantısının sonuna dek oku"
+
+msgid "show server replies"
+msgstr "sunucu yanıtlarını göster"
+
+msgid "save the header of the reply before the file"
+msgstr "yanıtın başlığını dosyadan önce kaydet"
+
+msgid "save what comes with an error status"
+msgstr "hata durumuyla geleni kaydet"
+
+msgid "neither send nor take cookies"
+msgstr "çerez gönderme ve alma"
+
+msgid "start with the cookies in FILE"
+msgstr "DOSYA'daki çerezlerle başla"
+
+msgid "write the cookies to FILE at the end"
+msgstr "sonda çerezleri DOSYA'ya yaz"
+
+msgid "write those of the session too"
+msgstr "oturum çerezlerini de yaz"
+
+msgid "send DATA with POST to each HTTP URL"
+msgstr "VERİ'yi POST ile her HTTP URL'sine gönder"
+
+msgid "send the contents of FILE with POST instead"
+msgstr "onun yerine DOSYA içeriğini POST ile gönder"
+
+msgid "send VERB, with --body-data or --body-file"
+msgstr "EYLEM'i --body-data ya da --body-file ile gönder"
+
+msgid "check availability without saving files"
+msgstr "dosya kaydetmeden erişilebilirliği denetle"
+
+msgid "HTTPS:"
+msgstr "HTTPS:"
+
+msgid "take only this version of TLS (TLSv1_3, or auto)"
+msgstr "yalnız bu TLS sürümünü al (TLSv1_3 ya da auto)"
+
+msgid "follow only links with HTTPS"
+msgstr "yalnız HTTPS bağlarını izle"
+
+msgid "disable TLS identity checks (unsafe)"
+msgstr "TLS kimlik denetimini kapat (güvensiz)"
+
+msgid "trust the authorities in FILE"
+msgstr "DOSYA'daki yetkililere güven"
+
+msgid "trust the authorities in the files of DIR"
+msgstr "DİZİN dosyalarındaki yetkililere güven"
+
+msgid "refuse the certificates that a list in FILE has"
+msgstr "DOSYA'daki listede olan sertifikaları reddet"
+
+msgid "show the server the certificate in FILE"
+msgstr "sunucuya DOSYA'daki sertifikayı göster"
+
+msgid "prove it with the key in FILE"
+msgstr "onu DOSYA'daki anahtarla kanıtla"
+
+msgid "PEM or DER"
+msgstr "PEM ya da DER"
+
+msgid "accept only a server with this key, a file or sha256//HASH"
+msgstr "yalnız bu anahtarı olan sunucuyu kabul et, dosya ya da sha256//ÖZET"
+
+msgid "take only the ciphers of this GnuTLS string"
+msgstr "yalnız bu GnuTLS metnindeki şifreleri al"
+
+msgid "forget which hosts ask for HTTPS"
+msgstr "hangi makinelerin HTTPS istediğini unut"
+
+msgid "keep them in FILE, not ~/.wget-hsts"
+msgstr "onları ~/.wget-hsts yerine DOSYA'da tut"
+
+msgid "FTP:"
+msgstr "FTP:"
+
+msgid "use NAME instead of --user for FTP"
+msgstr "FTP için --user yerine AD kullan"
+
+msgid "use WORD instead of --password for FTP"
+msgstr "FTP için --password yerine SÖZCÜK kullan"
+
+msgid "let the server open the data connection"
+msgstr "veri bağlantısını sunucu açsın"
+
+msgid "take * and ? in a file name as they are"
+msgstr "dosya adındaki * ve ? olduğu gibi kalsın"
+
+msgid "keep the listings of directories"
+msgstr "dizin listelerini sakla"
+
+msgid "give files the permissions that they have there"
+msgstr "dosyalara oradaki izinlerini ver"
+
+msgid "get the files that links lead to"
+msgstr "bağların götürdüğü dosyaları indir"
+
+msgid "begin with TLS for an ftps URL (port 990)"
+msgstr "ftps URL'sinde TLS ile başla (kapı 990)"
+
+msgid "start a new TLS session for each data connection"
+msgstr "her veri bağlantısı için yeni TLS oturumu başlat"
+
+msgid "have TLS for the commands only"
+msgstr "TLS'yi yalnız komutlar için kullan"
+
+msgid "go on without TLS if the server has none (unsafe)"
+msgstr "sunucuda TLS yoksa onsuz sürdür (güvensiz)"
+
+msgid "Archives:"
+msgstr "Arşivler:"
+
+msgid "also write what came and went to NAME.warc.gz"
+msgstr "gelen ve gideni AD.warc.gz dosyasına da yaz"
+
+msgid "add TEXT to the record that describes it"
+msgstr "METİN'i onu anlatan kayda ekle"
+
+msgid "begin another file after SIZE bytes"
+msgstr "BOY bayttan sonra yeni dosyaya başla"
+
+msgid "write an index to NAME.cdx"
+msgstr "AD.cdx dosyasına dizin yaz"
+
+msgid "store nothing again that the index FILE has"
+msgstr "DOSYA dizininde olanı yeniden saklama"
+
+msgid "write NAME.warc without gzip"
+msgstr "AD.warc dosyasını gzip olmadan yaz"
+
+msgid "leave out the digests, or the messages"
+msgstr "özetleri ya da iletileri bırak"
+
+msgid "keep what arrives in DIR until it is complete"
+msgstr "geleni tamamlanana dek DİZİN'de tut"
+
+msgid "Recursive downloads:"
+msgstr "Özyineli indirme:"
+
+msgid "follow links to depth five"
+msgstr "bağları beş derinliğe dek izle"
+
+msgid "follow links to DEPTH (0 or inf for no limit)"
+msgstr "bağları DERİNLİK'e dek izle (0 ya da inf: sınırsız)"
+
+msgid "fetch the images and style sheets of a page"
+msgstr "sayfanın resimlerini ve biçem sayfalarını indir"
+
+msgid "recurse without a depth limit and timestamp files"
+msgstr "derinlik sınırı olmadan in ve zamanları karşılaştır"
+
+msgid "remove each file once it is read"
+msgstr "her dosyayı okuduktan sonra sil"
+
+msgid "make saved pages link to saved files"
+msgstr "kaydedilen sayfalar kaydedilen dosyalara bağlansın"
+
+msgid "change only the name in a link"
+msgstr "bağda yalnız adı değiştir"
+
+msgid "keep converted files as FILE.orig"
+msgstr "dönüştürülen dosyaları DOSYA.orig olarak sakla"
+
+msgid "save only files with these suffixes or patterns"
+msgstr "yalnız bu sonek ya da kalıplı dosyaları kaydet"
+
+msgid "save none with these"
+msgstr "bunlara uyanları kaydetme"
+
+msgid "take only, or never, URLs that match"
+msgstr "uyan URL'leri yalnız ya da hiç alma"
+
+msgid "posix or pcre"
+msgstr "posix ya da pcre"
+
+msgid "follow links only into these directories"
+msgstr "bağları yalnız bu dizinlere izle"
+
+msgid "follow none into these"
+msgstr "bunlara hiç izleme"
+
+msgid "follow links only to these domains"
+msgstr "bağları yalnız bu alanlara izle"
+
+msgid "follow none to these"
+msgstr "bunlara hiç izleme"
+
+msgid "follow links to other hosts"
+msgstr "başka makinelere giden bağları izle"
+
+msgid "follow relative links only"
+msgstr "yalnız göreli bağları izle"
+
+msgid "stay under the starting directory"
+msgstr "başlangıç dizininin altında kal"
+
+msgid "follow links to FTP servers"
+msgstr "FTP sunucularına giden bağları izle"
+
+msgid "take only, or never, links of these elements"
+msgstr "yalnız bu öğelerin bağlarını al ya da hiç alma"
+
+msgid "compare names without their case"
+msgstr "adlarda büyük küçük harf ayırma"
+
+msgid "end a comment of HTML as SGML does"
+msgstr "HTML yorumunu SGML gibi bitir"
+
+msgid "write why links were left out to FILE"
+msgstr "bağların neden atlandığını DOSYA'ya yaz"
+
+msgid "[ skipping %sK ]"
+msgstr "[ %sK atlanıyor ]"
+
+msgid "    in "
+msgstr "    süre "
+
+msgid "    eta %s"
+msgstr "    kalan %s"
+
+msgid "not enough memory to follow more links"
+msgstr "başka bağları izlemek için bellek yetmiyor"
+
+msgid "A symbolic link has this name, and only --unlink replaces it"
+msgstr "Bu ad bir sembolik bağın, onu yalnız --unlink değiştirir"
+
+msgid "the file changed between two tries"
+msgstr "dosya iki deneme arasında değişti"
+
+msgid "Not a regular file"
+msgstr "Olağan bir dosya değil"
+
+msgid "The file has other names too, and only --unlink replaces it"
+msgstr "Dosyanın başka adları da var, onu yalnız --unlink değiştirir"
+
+msgid "local file changed"
+msgstr "yerel dosya değişti"
+
+msgid "This run writes a file of its own there"
+msgstr "Bu çalışma oraya kendi dosyasını yazıyor"
+
+msgid "Skipping symlink %s.\n"
+msgstr "Sembolik bağ %s atlanıyor.\n"
+
+msgid "%s: no link takes the place of a file that this run writes\n\n"
+msgstr "%s: bu çalışmanın yazdığı dosyanın yerine bağ konmaz\n\n"
+
+msgid "Already have correct symlink %s -> %s\n\n"
+msgstr "Doğru sembolik bağ zaten var: %s -> %s\n\n"
+
+msgid "Creating symlink %s -> %s\n"
+msgstr "Sembolik bağ oluşturuluyor: %s -> %s\n"
+
+msgid "This run writes to a file with the name of a backup"
+msgstr "Bu çalışma yedek adını taşıyan bir dosyaya yazıyor"
+
+msgid "partial file changed during transfer"
+msgstr "eksik dosya aktarım sırasında değişti"
+
+msgid "Could not read CDX file %s for deduplication.\n"
+msgstr "Yinelenenleri bulmak için CDX dosyası %s okunamadı.\n"
+
+msgid "CDX file does not list original urls. (Missing column 'a'.)\n"
+msgstr "CDX dosyası özgün URL'leri listelemiyor. (“a” sütunu eksik.)\n"
+
+msgid "CDX file does not list checksums. (Missing column 'k'.)\n"
+msgstr "CDX dosyası sağlama toplamlarını listelemiyor. (“k” sütunu eksik.)\n"
+
+msgid "CDX file does not list record ids. (Missing column 'u'.)\n"
+msgstr "CDX dosyası kayıt kimliklerini listelemiyor. (“u” sütunu eksik.)\n"
+
+msgid "Loaded %d record from CDX.\n\n"
+msgid_plural "Loaded %d records from CDX.\n\n"
+msgstr[0] "CDX'ten %d kayıt yüklendi.\n\n"
+msgstr[1] "CDX'ten %d kayıt yüklendi.\n\n"
+
+msgid "Digests are disabled; WARC deduplication will not find duplicate records.\n"
+msgstr "Özetler kapalı; yinelenen WARC kayıtları bulunmayacak.\n"
+
+msgid "Could not open temporary WARC file: %s.\n"
+msgstr "Geçici WARC dosyası açılamadı: %s.\n"
+
+msgid "Could not open WARC file.\n"
+msgstr "WARC dosyası açılamadı.\n"
+
+msgid "Could not open CDX file for output.\n"
+msgstr "CDX dosyası yazmak için açılamadı.\n"
+
+msgid "Opening WARC file %s.\n\n"
+msgstr "WARC dosyası %s açılıyor.\n\n"
+
+msgid "Error opening WARC file %s.\n"
+msgstr "WARC dosyası %s açılırken hata.\n"
+
+msgid "Found exact match in CDX file. Saving revisit record to WARC.\n"
+msgstr "CDX dosyasında tam eşleşme. WARC'a bir başvuru kaydediliyor.\n"
+
+msgid "Prepended http:// to '%s'"
+msgstr "“%s” önüne http:// eklendi"
+
+msgid "Unsupported scheme"
+msgstr "Desteklenmeyen şema"
+
+msgid "Scheme missing"
+msgstr "Şema eksik"
+
+msgid "Unterminated IPv6 numeric address"
+msgstr "Bitmemiş sayısal IPv6 adresi"
+
+msgid "Invalid IPv6 numeric address"
+msgstr "Geçersiz sayısal IPv6 adresi"
+
+msgid "Invalid host name"
+msgstr "Geçersiz makine adı"
+
+msgid "Bad port number"
+msgstr "Hatalı kapı numarası"
+
+msgid "Cookie coming from %s attempted to set domain to %s\n"
+msgstr "%s çerezi alanı %s yapmaya çalıştı\n"
+
+msgid "Authentication selected: %s\n"
+msgstr "Seçilen kimlik doğrulama: %s\n"
+
+msgid "the server refused the login"
+msgstr "sunucu girişi reddetti"
+
+msgid "Unknown authentication scheme.\n"
+msgstr "Bilinmeyen kimlik doğrulama yöntemi.\n"
+
+msgid "Username/Password Authentication Failed.\n"
+msgstr "Kullanıcı adı ve parola doğrulanamadı.\n"
+
+msgid "File %s already there; not retrieving.\n\n"
+msgstr "Dosya %s zaten burada; indirilmiyor.\n\n"
+
+msgid "URL transformed to HTTPS due to an HSTS policy\n"
+msgstr "URL bir HSTS kuralı nedeniyle HTTPS yapıldı\n"
+
+msgid "Spider mode enabled. Check if remote file exists.\n"
+msgstr "Örümcek kipi. Uzak dosyanın var olup olmadığına bakılıyor.\n"
+
+msgid "File %s not modified on server. Omitting download.\n\n"
+msgstr "Dosya %s sunucuda değişmedi. İndirilmiyor.\n\n"
+
+msgid "Location: %s%s\n"
+msgstr "Konum: %s%s\n"
+
+msgid "unspecified"
+msgstr "belirtilmedi"
+
+msgid " [following]"
+msgstr " [izleniyor]"
+
+msgid "ERROR: Redirection (%d) without location.\n"
+msgstr "HATA: Konumu olmayan yönlendirme (%d).\n"
+
+msgid "%d redirections exceeded.\n"
+msgstr "%d yönlendirme aşıldı.\n"
+
+msgid "Remote file does not exist -- broken link!!!\n"
+msgstr "Uzak dosya yok -- kırık bağ!!!\n"
+
+msgid "(no description)"
+msgstr "(açıklama yok)"
+
+msgid "Remote file exists and could contain links to other resources -- retrieving.\n\n"
+msgstr "Uzak dosya var ve başka kaynaklara bağ içerebilir -- indiriliyor.\n\n"
+
+msgid "Remote file exists but does not contain any link -- not retrieving.\n\n"
+msgstr "Uzak dosya var ama bağ içermiyor -- indirilmiyor.\n\n"
+
+msgid "Remote file exists and could contain further links,\nbut recursion is disabled -- not retrieving.\n\n"
+msgstr "Uzak dosya var ve başka bağlar içerebilir,\nama özyineleme kapalı -- indirilmiyor.\n\n"
+
+msgid "Remote file exists.\n\n"
+msgstr "Uzak dosya var.\n\n"
+
+msgid "Last-modified header missing -- time-stamps turned off.\n"
+msgstr "Last-Modified başlığı eksik -- zaman damgaları kapatıldı.\n"
+
+msgid "Remote file is newer, retrieving.\n\n"
+msgstr "Uzak dosya daha yeni, indiriliyor.\n\n"
+
+msgid "Server file no newer than local file %s -- not retrieving.\n\n"
+msgstr "Sunucudaki dosya yerel dosya %s kadar yeni değil -- indirilmiyor.\n\n"
+
+msgid "\n    The file is already fully retrieved; nothing to do.\n\n"
+msgstr "\n    Dosya zaten tam; yapılacak bir şey yok.\n\n"
+
+msgid "ignored"
+msgstr "yok sayıldı"
+
+msgid "invalid partial content length"
+msgstr "kısmi içeriğin uzunluğu geçersiz"
+
+msgid "Server ignored If-Modified-Since header for file %s.\nYou might want to add --no-if-modified-since option.\n\n"
+msgstr "Sunucu %s dosyası için If-Modified-Since başlığını yok saydı.\n--no-if-modified-since seçeneği işe yarayabilir.\n\n"
+
+msgid "Last-modified header invalid -- time-stamp ignored.\n"
+msgstr "Last-Modified başlığı geçersiz -- zaman damgası yok sayıldı.\n"
+
+msgid "Saving to: %s\n"
+msgstr "Kaydedilen yer: %s\n"
+
+msgid "%s (%s) - Connection closed at byte %s. "
+msgstr "%s (%s) - Bağlantı %s. baytta kapandı. "
+
+msgid "%s (%s) - Read error at byte %s/%s (%s). "
+msgstr "%s (%s) - %s/%s. baytta okuma hatası (%s). "
+
+msgid "%s (%s) - Read error at byte %s (%s)."
+msgstr "%s (%s) - %s. baytta okuma hatası (%s)."
+
+msgid "%s (%s) - The server sent only a part, up to byte %d/%s. "
+msgstr "%s (%s) - Sunucu yalnız bir bölümü gönderdi, %d/%s. bayta dek. "
+
+msgid "%s (%s) - written to stdout %s[%s/%s]\n\n"
+msgstr "%s (%s) - standart çıktıya yazıldı %s[%s/%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s/%s]\n\n"
+msgstr "%s (%s) - %s kaydedildi [%s/%s]\n\n"
+
+msgid "cannot read links back from a combined output file"
+msgstr "birleşik çıktı dosyasından bağlar geri okunamaz"
+
+msgid "the part is longer than the server said"
+msgstr "bölüm sunucunun söylediğinden uzun"
+
+msgid "LINE"
+msgstr "SATIR"
+
+msgid "SIZE"
+msgstr "BOY"
+
+msgid "TIME"
+msgstr "SÜRE"
+
+msgid "KIND"
+msgstr "TÜR"
+
+msgid "ADDRESS"
+msgstr "ADRES"
+
+msgid "WORD"
+msgstr "SÖZCÜK"
+
+msgid "DATA"
+msgstr "VERİ"
+
+msgid "VERB"
+msgstr "EYLEM"
+
+msgid "KEY"
+msgstr "ANAHTAR"
+
+msgid "STRING"
+msgstr "METİN"
+
+msgid "DEPTH"
+msgstr "DERİNLİK"

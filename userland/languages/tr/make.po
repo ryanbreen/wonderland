@@ -1,0 +1,770 @@
+# Turkish messages of Wonderland: make.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: tr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "touch: Archive '%s' does not exist"
+msgstr "touch: Arşiv “%s” yok"
+
+msgid "touch: '%s' is not a valid archive"
+msgstr "touch: “%s” geçerli bir arşiv değil"
+
+msgid "touch: Member '%s' does not exist in '%s'"
+msgstr "touch: “%s” üyesi “%s” içinde yok"
+
+msgid "references are nested too deeply"
+msgstr "başvurular çok derin iç içe"
+
+msgid "unterminated variable reference"
+msgstr "bitmemiş değişken başvurusu"
+
+msgid "Recursive variable '%s' references itself (eventually)"
+msgstr "Özyineli değişken “%s” (sonunda) kendine başvuruyor"
+
+msgid "warning: undefined variable '%s'"
+msgstr "uyarı: değişken “%s” tanımlı değil"
+
+msgid "unterminated call to function '%s': missing '%c'"
+msgstr "“%s” işlevine bitmemiş çağrı: “%c” eksik"
+
+msgid "insufficient number of arguments (%u) to function '%s'"
+msgstr "yetersiz argüman sayısı (%u), işlev “%s”"
+
+msgid "non-numeric first argument to 'intcmp' function"
+msgstr "“intcmp” işlevinin ilk argümanı sayı değil"
+
+msgid "non-numeric second argument to 'intcmp' function"
+msgstr "“intcmp” işlevinin ikinci argümanı sayı değil"
+
+msgid "invalid first argument to 'word' function"
+msgstr "“word” işlevinin ilk argümanı geçersiz"
+
+msgid "first argument to 'word' function must be greater than 0"
+msgstr "“word” işlevinin ilk argümanı 0'dan büyük olmalı"
+
+msgid "invalid first argument to 'wordlist' function"
+msgstr "“wordlist” işlevinin ilk argümanı geçersiz"
+
+msgid "invalid second argument to 'wordlist' function"
+msgstr "“wordlist” işlevinin ikinci argümanı geçersiz"
+
+msgid "%s: '%s' out of range"
+msgstr "%s: “%s” aralık dışında"
+
+msgid "file: invalid file operation: %s"
+msgstr "file: geçersiz dosya işlemi: %s"
+
+msgid "file: missing filename"
+msgstr "file: dosya adı eksik"
+
+msgid "file: too many arguments"
+msgstr "file: çok fazla argüman"
+
+msgid "open: %s: %s"
+msgstr "açma: %s: %s"
+
+msgid "read: %s: %s"
+msgstr "okuma: %s: %s"
+
+msgid "write: %s: %s"
+msgstr "yazma: %s: %s"
+
+msgid ".  Stop."
+msgstr ".  Dur."
+
+msgid "%s: empty value"
+msgstr "%s: boş değer"
+
+msgid "target is .PHONY"
+msgstr "hedef .PHONY"
+
+msgid "target does not exist"
+msgstr "hedef yok"
+
+msgid "unknown reasons"
+msgstr "bilinmeyen nedenler"
+
+msgid "%s: update target '%s' due to: %s"
+msgstr "%s: hedef “%s” güncelleniyor, nedeni: %s"
+
+msgid "Putting child %p (%s) PID %s%s on the chain."
+msgstr "Alt süreç %p (%s) PID %s%s zincire ekleniyor."
+
+msgid "Live child %p (%s) PID %s %s"
+msgstr "Çalışan alt süreç %p (%s) PID %s %s"
+
+msgid "read jobs pipe"
+msgstr "iş borusunu okuma"
+
+msgid " (ignored)"
+msgstr " (yok sayıldı)"
+
+msgid " (core dumped)"
+msgstr " (bellek dökümü alındı)"
+
+msgid "%s[%s: %s] Error %d%s%s"
+msgstr "%s[%s: %s] Hata %d%s%s"
+
+msgid "*** Deleting file '%s'"
+msgstr "*** Dosya “%s” siliniyor"
+
+msgid "*** [%s] Deleting file '%s'"
+msgstr "*** [%s] Dosya “%s” siliniyor"
+
+msgid "Removing child %p PID %s%s from chain."
+msgstr "Alt süreç %p PID %s%s zincirden çıkarılıyor."
+
+msgid "*** Waiting for unfinished jobs...."
+msgstr "*** Bitmemiş işler bekleniyor...."
+
+msgid "Reaping winning child %p PID %s %s"
+msgstr "Başarılı alt süreç %p PID %s %s toplanıyor"
+
+msgid "Reaping losing child %p PID %s %s"
+msgstr "Başarısız alt süreç %p PID %s %s toplanıyor"
+
+msgid "cannot keep the makefile from standard input: %s"
+msgstr "standart girdideki makefile saklanamıyor: %s"
+
+msgid "%s: Entering directory '%s'"
+msgstr "%s: “%s” dizinine giriliyor"
+
+msgid "%s: Leaving directory '%s'"
+msgstr "%s: “%s” dizininden çıkılıyor"
+
+msgid "%s[%u]: Entering directory '%s'"
+msgstr "%s[%u]: “%s” dizinine giriliyor"
+
+msgid "%s[%u]: Leaving directory '%s'"
+msgstr "%s[%u]: “%s” dizininden çıkılıyor"
+
+msgid "cannot catch signals"
+msgstr "sinyaller yakalanamıyor"
+
+msgid "warning:  Clock skew detected.  Your build may be incomplete."
+msgstr "uyarı:  Saatler birbirini tutmuyor.  Derleme eksik olabilir."
+
+msgid "write error: stdout"
+msgstr "yazma hatası: standart çıktı"
+
+msgid "Makefile from standard input specified twice"
+msgstr "Standart girdideki makefile iki kez verildi"
+
+msgid "Reading makefile '%s'"
+msgstr "Makefile “%s” okunuyor"
+
+msgid ".NOTINTERMEDIATE and .SECONDARY are mutually exclusive"
+msgstr ".NOTINTERMEDIATE ve .SECONDARY birlikte kullanılamaz"
+
+msgid "%s cannot be both .NOTINTERMEDIATE and %s"
+msgstr "%s hem .NOTINTERMEDIATE hem %s olamaz"
+
+msgid "warning: -j%d forced in submake: resetting jobserver mode."
+msgstr "uyarı: -j%d alt make'te zorlandı: iş sunucusu sıfırlanıyor."
+
+msgid "warning: jobserver unavailable: using -j1.  Add '+' to parent make rule."
+msgstr "uyarı: iş sunucusu kullanılamıyor: -j1 kullanılıyor.  Üst make kuralına “+” ekleyin."
+
+msgid "creating jobs pipe"
+msgstr "iş borusunu oluşturma"
+
+msgid "Using jobserver controller %s"
+msgstr "İş sunucusu %s kullanılıyor"
+
+msgid "cannot open output sync mutex %s: %s"
+msgstr "çıktı muteksi %s açılamıyor: %s"
+
+msgid "invalid --sync-mutex string '%s'"
+msgstr "--sync-mutex için geçersiz metin “%s”"
+
+msgid "Re-executing[%u]:"
+msgstr "Yeniden çalıştırılıyor[%u]:"
+
+msgid ".DEFAULT_GOAL contains more than one target"
+msgstr ".DEFAULT_GOAL birden çok hedef içeriyor"
+
+msgid "No targets"
+msgstr "Hedef yok"
+
+msgid "No targets specified and no makefile found"
+msgstr "Hedef verilmedi ve makefile bulunamadı"
+
+msgid "the '-%c' option requires a positive integer argument"
+msgstr "“-%c” seçeneği pozitif bir tam sayı ister"
+
+msgid "unknown output-sync type '%s'"
+msgstr "output-sync için bilinmeyen tür “%s”"
+
+msgid "unknown jobserver auth style '%s'"
+msgstr "iş sunucusu için bilinmeyen stil “%s”"
+
+msgid "invalid shuffle mode: %s: '%s'"
+msgstr "geçersiz karıştırma biçimi: %s: “%s”"
+
+msgid "Invalid value"
+msgstr "Geçersiz değer"
+
+msgid "unknown debug level specification '%s'"
+msgstr "bilinmeyen hata ayıklama düzeyi “%s”"
+
+msgid "empty variable name"
+msgstr "boş değişken adı"
+
+msgid "%s: unrecognized option '%s%s'"
+msgstr "%s: bilinmeyen seçenek “%s%s”"
+
+msgid "%s: option '%s%s' is ambiguous; possibilities:"
+msgstr "%s: “%s%s” seçeneği belirsiz; olasılıklar:"
+
+msgid "%s: option '%s%s' doesn't allow an argument"
+msgstr "%s: “%s%s” seçeneği argüman almaz"
+
+msgid "%s: option '%s%s' requires an argument"
+msgstr "%s: “%s%s” seçeneği argüman ister"
+
+msgid "%s: invalid option -- '%c'"
+msgstr "%s: bilinmeyen seçenek “%c”"
+
+msgid "%s: option requires an argument -- '%c'"
+msgstr "%s: “%c” seçeneği argüman ister"
+
+msgid "Bring the TARGETs up to date by the rules of a makefile: GNUmakefile, makefile, or Makefile. Without a TARGET, that is the first one of the makefile."
+msgstr "HEDEFleri bir makefile'ın kurallarına göre günceller: GNUmakefile, makefile ya da Makefile. HEDEF yoksa makefile'daki ilk hedef kullanılır."
+
+msgid "What to do:"
+msgstr "Ne yapılacak:"
+
+msgid "make every target, whether it is old or not"
+msgstr "eski olsun olmasın her hedefi yap"
+
+msgid "print the recipes, and do not run them"
+msgstr "tarifleri göster, çalıştırma"
+
+msgid "run nothing: the exit status is 1 if a target is old"
+msgstr "hiçbir şey çalıştırma: bir hedef eskiyse durum 1 olur"
+
+msgid "set the time of the targets instead of making them"
+msgstr "hedefleri yapmak yerine zamanlarını değiştir"
+
+msgid "after an error, go on with what does not need it"
+msgstr "hatadan sonra ona bağlı olmayanlarla sürdür"
+
+msgid "stop at the first error (undoes -k)"
+msgstr "ilk hatada dur (-k'yi geri alır)"
+
+msgid "pass over every error of a recipe"
+msgstr "tariflerin tüm hatalarını geç"
+
+msgid "take FILE as very old, and do not make it"
+msgstr "DOSYA'yı çok eski say ve yapma"
+
+msgid "take FILE as changed just now"
+msgstr "DOSYA'yı az önce değişmiş say"
+
+msgid "a symbolic link counts with its own time too"
+msgstr "sembolik bağın kendi zamanını da hesaba kat"
+
+msgid "What to read:"
+msgstr "Ne okunacak:"
+
+msgid "read FILE as the makefile (- is standard input)"
+msgstr "DOSYA'yı makefile olarak oku (- standart girdidir)"
+
+msgid "go to DIRECTORY first"
+msgstr "önce DİZİN'e geç"
+
+msgid "look there for included makefiles"
+msgstr "eklenen makefile'ları orada ara"
+
+msgid "read TEXT as part of the makefile"
+msgstr "METİN'i makefile'ın parçası olarak oku"
+
+msgid "the environment wins over the makefile"
+msgstr "ortam makefile'dan önce gelir"
+
+msgid "do without the built-in rules"
+msgstr "yerleşik kuralları kullanma"
+
+msgid "do without the built-in variables, and rules"
+msgstr "yerleşik değişkenleri ve kuralları kullanma"
+
+msgid "Several jobs:"
+msgstr "Birden çok iş:"
+
+msgid "run N jobs at once, or as many as there are"
+msgstr "aynı anda N iş ya da var olanların tümünü çalıştır"
+
+msgid "start no further job while the load is N or more"
+msgstr "yük N ya da daha çokken yeni iş başlatma"
+
+msgid "keep the output of each job together: TYPE is none, line, target (as without one), or recurse"
+msgstr "her işin çıktısını bir arada tut: TÜR none, line, target (verilmezse bu) ya da recurse"
+
+msgid "share the jobs through a fifo or a pipe"
+msgstr "işleri bir fifo ya da boru ile paylaş"
+
+msgid "go through goals and prerequisites in another order: random, reverse, none, or the number of a random one"
+msgstr "hedefleri ve gerekleri başka sırayla dolaş: random, reverse, none ya da rastgele birinin numarası"
+
+msgid "What to say:"
+msgstr "Ne bildirilecek:"
+
+msgid "do not print the recipes"
+msgstr "tarifleri gösterme"
+
+msgid "print them (undoes -s)"
+msgstr "onları göster (-s'yi geri alır)"
+
+msgid "print the directory at the start and at the end"
+msgstr "başta ve sonda dizini göster"
+
+msgid "do not, also where that is the custom"
+msgstr "alışılmış olduğu yerde bile gösterme"
+
+msgid "print all rules and variables"
+msgstr "tüm kuralları ve değişkenleri göster"
+
+msgid "print why each file is made or not: --debug=a"
+msgstr "her dosyanın neden yapılıp yapılmadığını göster: --debug=a"
+
+msgid "print a part of that: a(ll), b(asic), v(erbose), i(mplicit rules), j(obs), m(akefiles), p(rint), w(hy), or n(one)"
+msgstr "bunun bir bölümünü göster: a(ll), b(asic), v(erbose), i(mplicit rules), j(obs), m(akefiles), p(rint), w(hy) ya da n(one)"
+
+msgid "print why each recipe runs, and every recipe"
+msgstr "her tarifin neden çalıştığını ve tarifi göster"
+
+msgid "say when a variable has no value"
+msgstr "değeri olmayan değişkenleri bildir"
+
+msgid "print this help"
+msgstr "bu yardımı göster"
+
+msgid "print the version"
+msgstr "sürümü göster"
+
+msgid "these have no effect"
+msgstr "bunların etkisi yoktur"
+
+msgid "not a directory"
+msgstr "dizin değil"
+
+msgid "%s value %s: %s"
+msgstr "%s değeri %s: %s"
+
+msgid "using default temporary directory '%s'"
+msgstr "varsayılan geçici dizin “%s” kullanılıyor"
+
+msgid "default"
+msgstr "varsayılan"
+
+msgid "environment"
+msgstr "ortam"
+
+msgid "makefile"
+msgstr "makefile"
+
+msgid "environment under -e"
+msgstr "-e ile ortam"
+
+msgid "command line"
+msgstr "komut satırı"
+
+msgid "'override' directive"
+msgstr "“override” yönergesi"
+
+msgid "automatic"
+msgstr "otomatik"
+
+msgid " (from '%s', line %lu)"
+msgstr " (“%s” içinden, satır %lu)"
+
+msgid " (from '%s', line %lu):"
+msgstr " (“%s” içinden, satır %lu):"
+
+msgid " (built-in):"
+msgstr " (yerleşik):"
+
+msgid "#  recipe to execute"
+msgstr "#  çalıştırılacak tarif"
+
+msgid "\n# Make data base, printed on %s"
+msgstr "\n# Make veritabanı, yazdırma zamanı %s"
+
+msgid "\n# Finished Make data base on %s"
+msgstr "\n# Make veritabanının sonu, %s"
+
+msgid "\n# Variables\n"
+msgstr "\n# Değişkenler\n"
+
+msgid "\n# Pattern-specific Variable Values"
+msgstr "\n# Kalıba özgü değişken değerleri"
+
+msgid "\n# No pattern-specific variable values."
+msgstr "\n# Kalıba özgü değişken değeri yok."
+
+msgid "\n# %u pattern-specific variable values"
+msgstr "\n# %u kalıba özgü değişken değeri"
+
+msgid "\n# Directories\n"
+msgstr "\n# Dizinler\n"
+
+msgid "# No files, no impossibilities in %lu directories."
+msgstr "# %lu dizinde dosya yok, olanaksız yok."
+
+msgid "# %u files, no impossibilities in %lu directories."
+msgstr "# %u dosya, olanaksız yok; %lu dizin."
+
+msgid "\n# Implicit Rules"
+msgstr "\n# Örtük kurallar"
+
+msgid "\n# No implicit rules."
+msgstr "\n# Örtük kural yok."
+
+msgid "\n# %u implicit rules, %u (%.1f%%) terminal."
+msgstr "\n# %u örtük kural, %u (%.1f%%) son kural."
+
+msgid "\n# Files"
+msgstr "\n# Dosyalar"
+
+msgid "#  Builtin rule"
+msgstr "#  Yerleşik kural"
+
+msgid "#  Implicit rule search has not been done."
+msgstr "#  Örtük kural aranmadı."
+
+msgid "#  Modification time never checked."
+msgstr "#  Değişim zamanına hiç bakılmadı."
+
+msgid "#  File has not been updated."
+msgstr "#  Dosya güncellenmedi."
+
+msgid "# Not a target:"
+msgstr "# Hedef değil:"
+
+msgid "#  Phony target (prerequisite of .PHONY)."
+msgstr "#  Sahte hedef (.PHONY gereği)."
+
+msgid "#  Precious file (prerequisite of .PRECIOUS)."
+msgstr "#  Değerli dosya (.PRECIOUS gereği)."
+
+msgid "#  Command line target."
+msgstr "#  Komut satırı hedefi."
+
+msgid "#  Implicit rule search has been done."
+msgstr "#  Örtük kural arandı."
+
+msgid "#  Implicit/static pattern stem: '%s'"
+msgstr "#  Örtük ya da durağan kalıbın gövdesi: “%s”"
+
+msgid "#  File is an intermediate prerequisite."
+msgstr "#  Dosya bir ara gerek."
+
+msgid "#  File is secondary (prerequisite of .SECONDARY)."
+msgstr "#  Dosya ikincil (.SECONDARY gereği)."
+
+msgid "#  Also makes:"
+msgstr "#  Şunları da yapar:"
+
+msgid "#  File is very old."
+msgstr "#  Dosya çok eski."
+
+msgid "#  Last modified %s"
+msgstr "#  Son değişim %s"
+
+msgid "#  File does not exist."
+msgstr "#  Dosya yok."
+
+msgid "#  File has been updated."
+msgstr "#  Dosya güncellendi."
+
+msgid "#  Successfully updated."
+msgstr "#  Başarıyla güncellendi."
+
+msgid "#  Needs to be updated (-q is set)."
+msgstr "#  Güncellenmesi gerek (-q verildi)."
+
+msgid "#  Failed to be updated."
+msgstr "#  Güncellenemedi."
+
+msgid "\n# VPATH Search Paths\n"
+msgstr "\n# VPATH arama yolları\n"
+
+msgid "# No 'vpath' search paths."
+msgstr "# “vpath” arama yolu yok."
+
+msgid "\n# %u 'vpath' search paths."
+msgstr "\n# %u “vpath” arama yolu."
+
+msgid "\n# No general ('VPATH' variable) search path."
+msgstr "\n# Genel arama yolu yok (“VPATH” değişkeni)."
+
+msgid "\n# General ('VPATH' variable) search path:\n# "
+msgstr "\n# Genel arama yolu (“VPATH” değişkeni):\n# "
+
+msgid "recipe commences before first target"
+msgstr "tarif ilk hedeften önce başlıyor"
+
+msgid "missing 'endif'"
+msgstr "“endif” eksik"
+
+msgid "extraneous text after '%s' directive"
+msgstr "“%s” yönergesinden sonra fazla metin"
+
+msgid "extraneous '%s'"
+msgstr "fazla “%s”"
+
+msgid "only one 'else' per conditional"
+msgstr "her koşul için tek “else”"
+
+msgid "invalid syntax in conditional"
+msgstr "koşulda geçersiz sözdizimi"
+
+msgid "The 'load' operation is not supported on this platform"
+msgstr "“load” bu sistemde desteklenmiyor"
+
+msgid "missing 'endef', unterminated 'define'"
+msgstr "“endef” eksik, “define” bitmemiş"
+
+msgid " (search path)"
+msgstr " (arama yolu)"
+
+msgid " (don't care)"
+msgstr " (önemli değil)"
+
+msgid " (no ~ expansion)"
+msgstr " (~ açılmaz)"
+
+msgid "makefiles include one another too deeply"
+msgstr "makefile'lar birbirini çok derin ekliyor"
+
+msgid "missing rule before recipe"
+msgstr "tariften önce kural eksik"
+
+msgid "missing separator (did you mean TAB instead of 8 spaces?)"
+msgstr "ayırıcı eksik (8 boşluk yerine SEKME mi olmalıydı?)"
+
+msgid "missing separator"
+msgstr "ayırıcı eksik"
+
+msgid "missing target pattern"
+msgstr "hedef kalıbı eksik"
+
+msgid "multiple target patterns"
+msgstr "birden çok hedef kalıbı"
+
+msgid "target pattern contains no '%%'"
+msgstr "hedef kalıbında “%%” yok"
+
+msgid "grouped targets must provide a recipe"
+msgstr "gruplanmış hedefler bir tarif ister"
+
+msgid "mixed implicit and static pattern rules"
+msgstr "örtük ve durağan kalıp kuralları karışık"
+
+msgid "mixed implicit and normal rules"
+msgstr "örtük ve olağan kurallar karışık"
+
+msgid "*** mixed implicit and normal rules: deprecated syntax"
+msgstr "*** örtük ve olağan kurallar karışık: eski sözdizimi"
+
+msgid "prerequisites cannot be defined in recipes"
+msgstr "tarifte gerek tanımlanamaz"
+
+msgid "target '%s' doesn't match the target pattern"
+msgstr "hedef “%s” hedef kalıbına uymuyor"
+
+msgid "target file '%s' has both : and :: entries"
+msgstr "hedef dosya “%s” hem : hem :: girdisi içeriyor"
+
+msgid "warning: overriding group membership for target '%s'"
+msgstr "uyarı: hedef “%s” için grup değiştiriliyor"
+
+msgid "target '%s' given more than once in the same rule"
+msgstr "hedef “%s” aynı kuralda birden çok kez verildi"
+
+msgid "warning: overriding recipe for target '%s'"
+msgstr "uyarı: hedef “%s” tarifi değiştiriliyor"
+
+msgid "warning: ignoring old recipe for target '%s'"
+msgstr "uyarı: hedef “%s” için eski tarif yok sayılıyor"
+
+msgid ".WAIT should not have prerequisites"
+msgstr ".WAIT gerek içermemeli"
+
+msgid ".WAIT should not have commands"
+msgstr ".WAIT komut içermemeli"
+
+msgid "warning: ignoring prerequisites on suffix rule definition"
+msgstr "uyarı: sonek kuralındaki gerekler yok sayılıyor"
+
+msgid "Looking for an implicit rule for '%s'."
+msgstr "“%s” için örtük kural aranıyor."
+
+msgid "No implicit rule found for '%s'."
+msgstr "“%s” için örtük kural bulunamadı."
+
+msgid "Found implicit rule '%s' for '%s'."
+msgstr "Örtük kural “%s” bulundu, hedef “%s”."
+
+msgid "Searching for a compatibility rule for '%s'."
+msgstr "“%s” için uyumluluk kuralı aranıyor."
+
+msgid "Avoiding implicit rule recursion for rule '%s'."
+msgstr "Örtük kural “%s” özyinelemesi önleniyor."
+
+msgid "Trying harder."
+msgstr "Daha ayrıntılı deneniyor."
+
+msgid "Trying pattern rule '%s' with stem '%s'."
+msgstr "Kalıp kuralı “%s” deneniyor, gövde “%s”."
+
+msgid "Rejecting rule '%s' due to impossible implicit prerequisite '%s'."
+msgstr "Kural “%s” olanaksız örtük gerek “%s” yüzünden reddedildi."
+
+msgid "Trying implicit prerequisite '%s'."
+msgstr "Örtük gerek “%s” deneniyor."
+
+msgid "Trying rule prerequisite '%s'."
+msgstr "Kuralın gereği “%s” deneniyor."
+
+msgid "'%s' ought to exist."
+msgstr "“%s” var olmalı."
+
+msgid "Found '%s'."
+msgstr "“%s” bulundu."
+
+msgid "Using compatibility rule '%s' due to '%s'."
+msgstr "Uyumluluk kuralı “%s” kullanılıyor, nedeni “%s”."
+
+msgid "Prerequisite '%s' of rule '%s' does not qualify as ought to exist."
+msgstr "Gerek “%s” (kural “%s”) var olması gerekenlerden sayılmaz."
+
+msgid "Not found '%s'."
+msgstr "“%s” bulunamadı."
+
+msgid "Looking for a rule with explicit file '%s'."
+msgstr "Açık dosya “%s” içeren kural aranıyor."
+
+msgid "Looking for a rule with intermediate file '%s'."
+msgstr "Ara dosya “%s” içeren kural aranıyor."
+
+msgid "Rejecting rule '%s' due to impossible prerequisite '%s'."
+msgstr "Kural “%s” olanaksız gerek “%s” yüzünden reddedildi."
+
+msgid "cannot open jobserver %s: %s"
+msgstr "iş sunucusu %s açılamıyor: %s"
+
+msgid "invalid --jobserver-auth string '%s'"
+msgstr "--jobserver-auth için geçersiz metin “%s”"
+
+msgid "Updating goal targets...."
+msgstr "Ana hedefler güncelleniyor...."
+
+msgid "*** Target '%s' is not finished, and nothing is left to wait for.  Stop."
+msgstr "*** Hedef “%s” bitmedi ve beklenecek bir şey kalmadı.  Dur."
+
+msgid "Nothing to be done for '%s'."
+msgstr "“%s” için yapılacak bir şey yok."
+
+msgid "'%s' is up to date."
+msgstr "“%s” güncel."
+
+msgid "Target '%s' not remade because of errors."
+msgstr "Hedef “%s” hatalar yüzünden yeniden yapılmadı."
+
+msgid "Updating makefiles...."
+msgstr "Makefile'lar güncelleniyor...."
+
+msgid "Failed to remake makefile '%s'."
+msgstr "Makefile “%s” yeniden yapılamadı."
+
+msgid "Considering target file '%s'."
+msgstr "Hedef dosya “%s” inceleniyor."
+
+msgid "File '%s' does not exist."
+msgstr "Dosya “%s” yok."
+
+msgid "Pruning file '%s'."
+msgstr "Dosya “%s” budanıyor."
+
+msgid "Using default recipe for '%s'."
+msgstr "“%s” için varsayılan tarif kullanılıyor."
+
+msgid "Circular %s <- %s dependency dropped."
+msgstr "Döngüsel bağımlılık %s <- %s bırakıldı."
+
+msgid "The prerequisites of '%s' are being made."
+msgstr "“%s” gerekleri yapılıyor."
+
+msgid "*** Warning: .LOW_RESOLUTION_TIME file '%s' has a high resolution time stamp"
+msgstr "*** Uyarı: .LOW_RESOLUTION_TIME dosyası “%s” yüksek çözünürlüklü zaman taşıyor"
+
+msgid "Finished prerequisites of target file '%s'."
+msgstr "Hedef dosya “%s” gerekleri bitti."
+
+msgid "No recipe for '%s' and no prerequisites actually changed."
+msgstr "“%s” için tarif yok ve gereklerden hiçbiri gerçekten değişmedi."
+
+msgid "No need to remake target '%s'"
+msgstr "Hedef “%s” yeniden yapılmamalı"
+
+msgid "Prerequisite '%s' is order-only for target '%s'."
+msgstr "Gerek “%s” hedef “%s” için yalnız sıra belirler."
+
+msgid "Prerequisite '%s' is newer than target '%s'."
+msgstr "Gerek “%s” hedef “%s” dosyasından yeni."
+
+msgid "Prerequisite '%s' of target '%s' does not exist."
+msgstr "Gerek “%s” (hedef “%s”) yok."
+
+msgid "Prerequisite '%s' is older than target '%s'."
+msgstr "Gerek “%s” hedef “%s” dosyasından eski."
+
+msgid "Giving up on target file '%s'."
+msgstr "Hedef dosya “%s” bırakılıyor."
+
+msgid "Target '%s' is double-colon and has no prerequisites."
+msgstr "Hedef “%s” çift iki noktalı ve gereği yok."
+
+msgid "Must remake target '%s'."
+msgstr "Hedef “%s” yeniden yapılmalı."
+
+msgid "%sNo rule to make target '%s', needed by '%s'%s"
+msgstr "%sHedef “%s” için kural yok, gereken yer “%s”%s"
+
+msgid "%sNo rule to make target '%s'%s"
+msgstr "%sHedef “%s” için kural yok%s"
+
+msgid "Successfully remade target file '%s'."
+msgstr "Hedef dosya “%s” başarıyla yeniden yapıldı."
+
+msgid "Failed to remake target file '%s'."
+msgstr "Hedef dosya “%s” yeniden yapılamadı."
+
+msgid "warning: pattern recipe did not update peer target '%s'."
+msgstr "uyarı: kalıp tarifi eş hedef “%s” dosyasını güncellemedi."
+
+msgid "Warning: File '%s' has modification time %s s in the future"
+msgstr "Uyarı: dosya “%s” değişim zamanı %s s ileride"
+
+msgid "Removing intermediate files..."
+msgstr "Ara dosyalar siliniyor..."
+
+msgid "TARGET"
+msgstr "HEDEF"
+
+msgid "VALUE"
+msgstr "DEĞER"
+
+msgid "DIRECTORY"
+msgstr "DİZİN"
+
+msgid "HOW"
+msgstr "NASIL"
+
+msgid "WHAT"
+msgstr "NE"

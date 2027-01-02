@@ -70,6 +70,11 @@ A back-reference to a group that a repetition with a bound took from an empty te
 
 The other limits of grep `-E` hold here too: see [Limits](#limits) in [grep(1)](grep.md).
 
+## Environment
+
+- **`LC_ALL`**, **`LC_MESSAGES`**, **`LANG`**, **`LANGUAGE`**\
+  The first of `LC_ALL`, `LC_MESSAGES`, and LANG that is not empty names the language of messages and of `--help`. LANGUAGE can then name several, as in de:fr, and they are tried in turn. Messages are in English in C, POSIX, C.UTF-8, and English, and where no translation is installed. `--version` and this page are always in English.
+
 ## Related
 
 [grep(1)](grep.md), [fgrep(1)](fgrep.md)

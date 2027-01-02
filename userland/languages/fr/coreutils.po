@@ -1,0 +1,599 @@
+# French messages of Wonderland: ls, cp, mv, and install.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: fr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "cannot access %s"
+msgstr "impossible d'accéder à %s"
+
+msgid "cannot read symbolic link %s"
+msgstr "impossible de lire le lien symbolique %s"
+
+msgid "cannot open directory %s"
+msgstr "impossible d'ouvrir le répertoire %s"
+
+msgid "reading directory %s"
+msgstr "lecture du répertoire %s"
+
+msgid "%s: not listing already-listed directory"
+msgstr "%s : répertoire déjà listé, il ne l'est pas à nouveau"
+
+msgid "invalid time style format %s"
+msgstr "format %s incorrect pour le style de date"
+
+msgid "unrecognized prefix: %s"
+msgstr "préfixe inconnu : %s"
+
+msgid "unparsable value for LS_COLORS environment variable"
+msgstr "valeur incompréhensible dans la variable d'environnement LS_COLORS"
+
+msgid "time out of range"
+msgstr "date hors limites"
+
+msgid "invalid line width"
+msgstr "largeur de ligne incorrecte"
+
+msgid "invalid tab size"
+msgstr "taille de tabulation incorrecte"
+
+msgid "ignoring invalid width in environment variable COLUMNS: %s"
+msgstr "largeur incorrecte ignorée dans la variable d'environnement COLUMNS : %s"
+
+msgid "ignoring invalid tab size in environment variable TABSIZE: %s"
+msgstr "taille de tabulation incorrecte ignorée dans la variable d'environnement TABSIZE : %s"
+
+msgid "ignoring invalid value of environment variable QUOTING_STYLE: %s"
+msgstr "valeur incorrecte ignorée dans la variable d'environnement QUOTING_STYLE : %s"
+
+msgid "--dired and --zero are incompatible"
+msgstr "--dired et --zero sont incompatibles"
+
+msgid "  - +FORMAT (e.g., +%H:%M) for a 'date'-style format"
+msgstr "  - +FORMAT (p. ex. +%H:%M) pour un format comme celui de « date »"
+
+msgid "Usage:"
+msgstr "Utilisation :"
+
+msgid "List files or the contents of directories. The default operand is ."
+msgstr "Lister des fichiers ou le contenu de répertoires. Sans opérande, c'est ."
+
+msgid "Include hidden entries, with or without . and .."
+msgstr "Montrer les entrées cachées, avec ou sans . et .."
+
+msgid "Show directory names only, or recurse into directories"
+msgstr "Montrer seulement les noms de répertoires, ou descendre dans les répertoires"
+
+msgid "Omit backup names or names matching GLOB"
+msgstr "Omettre les noms de sauvegardes ou ceux du motif GLOB"
+
+msgid "Follow operand links or all links"
+msgstr "Suivre les liens donnés en opérandes ou tous les liens"
+
+msgid "Choose lines, columns, rows or a comma list"
+msgstr "Choisir des lignes, des colonnes, des rangées ou une liste à virgules"
+
+msgid "Show details, numeric IDs, omit owner or omit group"
+msgstr "Montrer les détails ou les ID numériques, omettre le propriétaire ou le groupe"
+
+msgid "Show blocks, inode numbers, binary units or KiB blocks"
+msgstr "Montrer les blocs, les numéros d'inode, des unités binaires ou des blocs de 1 Kio"
+
+msgid "Select display units"
+msgstr "Choisir les unités affichées"
+
+msgid "Order by time, size, version, extension or disk order"
+msgstr "Trier par date, taille, version, extension ou ordre du disque"
+
+msgid "Reverse order or put directories first"
+msgstr "Inverser l'ordre ou mettre les répertoires en premier"
+
+msgid "Select access or change time and date format"
+msgstr "Choisir la date d'accès ou de changement et le format des dates"
+
+msgid "Mark types, directories or use LS_COLORS"
+msgstr "Marquer les types ou les répertoires, ou utiliser LS_COLORS"
+
+msgid "Escape, print literally, quote, or mask control characters"
+msgstr "Échapper, afficher tels quels, mettre entre guillemets ou masquer les caractères de contrôle"
+
+msgid "Emit editor offsets or terminal file links"
+msgstr "Donner des positions pour éditeur ou des liens de fichiers pour terminal"
+
+msgid "Set line width or tab spacing"
+msgstr "Fixer la largeur de ligne ou les tabulations"
+
+msgid "Show usage or release information"
+msgstr "Afficher l'utilisation ou la version"
+
+msgid "total"
+msgstr "total"
+
+msgid "%s%s argument '%s' too large"
+msgstr "argument « %3$s » de %1$s%2$s trop grand"
+
+msgid "invalid %s%s argument '%s'"
+msgstr "argument « %3$s » de %1$s%2$s incorrect"
+
+msgid "invalid suffix in %s%s argument '%s'"
+msgstr "suffixe incorrect dans l'argument « %3$s » de %1$s%2$s"
+
+msgid " (backup: %s)"
+msgstr " (sauvegarde : %s)"
+
+msgid "renamed %s -> %s"
+msgstr "%s renommé -> %s"
+
+msgid "exchanged %s <-> %s"
+msgstr "%s échangé <-> %s"
+
+msgid "copied %s -> %s"
+msgstr "%s copié -> %s"
+
+msgid "created directory %s"
+msgstr "répertoire %s créé"
+
+msgid "removed %s"
+msgstr "%s supprimé"
+
+msgid "removed directory %s"
+msgstr "répertoire %s supprimé"
+
+msgid "skipped %s"
+msgstr "%s omis"
+
+msgid "creating directory %s"
+msgstr "création du répertoire %s"
+
+msgid "cp files at DEST or use -t DIRECTORY before sources."
+msgstr "Copier des fichiers vers DEST, ou mettre -t RÉPERTOIRE avant les sources."
+
+msgid "install files at DEST or use -t DIRECTORY before sources."
+msgstr "Copier des fichiers vers DEST et fixer leurs attributs, ou mettre -t RÉPERTOIRE avant les sources."
+
+msgid "mv files at DEST or use -t DIRECTORY before sources."
+msgstr "Renommer des fichiers ou les déplacer vers DEST, ou mettre -t RÉPERTOIRE avant les sources."
+
+msgid "WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled"
+msgstr "ATTENTION : --preserve-context est ignoré ; ce noyau n'a pas SELinux"
+
+msgid "cannot make both hard and symbolic links"
+msgstr "impossible de créer à la fois des liens physiques et symboliques"
+
+msgid "multiple target directories specified"
+msgstr "plusieurs répertoires cibles indiqués"
+
+msgid "invalid mode %s"
+msgstr "mode %s incorrect"
+
+msgid "invalid user %s"
+msgstr "utilisateur %s incorrect"
+
+msgid "invalid group %s"
+msgstr "groupe %s incorrect"
+
+msgid "warning: ignoring --context; it requires an SELinux-enabled kernel"
+msgstr "attention : --context est ignoré ; il exige un noyau avec SELinux"
+
+msgid "--reflink can be used only with --sparse=auto"
+msgstr "--reflink ne va qu'avec --sparse=auto"
+
+msgid "cannot preserve security context without an SELinux-enabled kernel"
+msgstr "impossible de conserver le contexte de sécurité sans un noyau avec SELinux"
+
+msgid "missing file operand"
+msgstr "opérande fichier manquant"
+
+msgid "the strip option may not be used when installing a directory"
+msgstr "--strip est impossible à l'installation d'un répertoire"
+
+msgid "target directory not allowed when installing a directory"
+msgstr "pas de répertoire cible à l'installation d'un répertoire"
+
+msgid "extra operand %s"
+msgstr "opérande %s en trop"
+
+msgid "options --compare (-C) and --preserve-timestamps are mutually exclusive"
+msgstr "les options --compare (-C) et --preserve-timestamps s'excluent"
+
+msgid "options --compare (-C) and --strip are mutually exclusive"
+msgstr "les options --compare (-C) et --strip s'excluent"
+
+msgid "WARNING: ignoring --strip-program option as -s option was not specified"
+msgstr "ATTENTION : --strip-program est ignoré, car -s n'est pas indiqué"
+
+msgid "cannot combine --backup with --exchange, -n, or --update=none-fail"
+msgstr "--backup ne va pas avec --exchange, -n ou --update=none-fail"
+
+msgid "--backup is mutually exclusive with -n or --update=none-fail"
+msgstr "--backup exclut -n et --update=none-fail"
+
+msgid "the --compare (-C) option is ignored when you specify a mode with non-permission bits"
+msgstr "--compare (-C) est ignoré quand le mode a d'autres bits que les droits d'accès"
+
+msgid "cannot change owner and permissions of %s"
+msgstr "impossible de changer le propriétaire et les droits de %s"
+
+msgid "cannot create directory %s"
+msgstr "impossible de créer le répertoire %s"
+
+msgid "cannot combine --target-directory (-t) and --no-target-directory (-T)"
+msgstr "--target-directory (-t) et --no-target-directory (-T) ne vont pas ensemble"
+
+msgid "missing destination file operand after %s"
+msgstr "fichier de destination manquant après %s"
+
+msgid "failed to access %s"
+msgstr "échec de l'accès à %s"
+
+msgid "target directory %s"
+msgstr "répertoire cible %s"
+
+msgid "target %s"
+msgstr "cible %s"
+
+msgid "with --parents, the destination must be a directory"
+msgstr "avec --parents, la destination doit être un répertoire"
+
+msgid "%s: replace %s, overriding mode %04lo (%s)? "
+msgstr "%s : remplacer %s malgré le mode %04lo (%s) ? "
+
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s : %s n'est pas accessible en écriture (mode %04lo, %s) ; essayer quand même ? "
+
+msgid "%s: overwrite %s? "
+msgstr "%s : écraser %s ? "
+
+msgid "warning: source directory %s specified more than once"
+msgstr "attention : répertoire source %s indiqué plusieurs fois"
+
+msgid "warning: source file %s specified more than once"
+msgstr "attention : fichier source %s indiqué plusieurs fois"
+
+msgid "cannot change ownership of %s"
+msgstr "impossible de changer le propriétaire de %s"
+
+msgid "omitting directory %s"
+msgstr "répertoire %s omis"
+
+msgid "-r not specified; omitting directory %s"
+msgstr "-r non indiqué ; répertoire %s omis"
+
+msgid "cannot move %s to %s"
+msgstr "impossible de déplacer %s vers %s"
+
+msgid "cannot copy %s to %s"
+msgstr "impossible de copier %s vers %s"
+
+msgid "Save replaced files"
+msgstr "Sauvegarder les fichiers remplacés"
+
+msgid "Select the simple backup suffix"
+msgstr "Choisir le suffixe des sauvegardes simples"
+
+msgid "Put all outputs in DIR"
+msgstr "Mettre toutes les sorties dans RÉP"
+
+msgid "Use DEST literally"
+msgstr "Prendre DEST à la lettre"
+
+msgid "Report completed operations"
+msgstr "Signaler les opérations faites"
+
+msgid "Also report how files are copied"
+msgstr "Signaler aussi comment les fichiers sont copiés"
+
+msgid "Request security labeling (unavailable)"
+msgstr "Demander un contexte de sécurité (indisponible)"
+
+msgid "Show usage"
+msgstr "Afficher l'utilisation"
+
+msgid "Show release"
+msgstr "Afficher la version"
+
+msgid "Copy trees with links and attributes intact"
+msgstr "Copier des arborescences avec liens et attributs intacts"
+
+msgid "Descend into directories"
+msgstr "Descendre dans les répertoires"
+
+msgid "Create hard links"
+msgstr "Créer des liens physiques"
+
+msgid "Create symbolic links"
+msgstr "Créer des liens symboliques"
+
+msgid "Leave existing file contents intact"
+msgstr "Laisser intact le contenu des fichiers existants"
+
+msgid "Read special files when copying trees"
+msgstr "Lire les fichiers spéciaux en copiant des arborescences"
+
+msgid "Follow argument links, all links or no links"
+msgstr "Suivre les liens donnés en arguments, tous les liens ou aucun"
+
+msgid "Keep symbolic and hard links"
+msgstr "Conserver les liens symboliques et physiques"
+
+msgid "Exclude named attributes"
+msgstr "Exclure les attributs nommés"
+
+msgid "Append source paths to the target directory"
+msgstr "Ajouter les chemins des sources au répertoire cible"
+
+msgid "Seek over zeros (always, auto, never)"
+msgstr "Sauter les zéros (always, auto, never)"
+
+msgid "Let the two share their data where the system does so (auto) or not at all (never)"
+msgstr "Laisser les deux partager leurs données là où le système le fait (auto), ou jamais (never)"
+
+msgid "Unlink the old output before creating a file"
+msgstr "Supprimer l'ancienne sortie avant de créer un fichier"
+
+msgid "Stay on the source filesystem"
+msgstr "Rester sur le système de fichiers de la source"
+
+msgid "Create directories instead of copying"
+msgstr "Créer des répertoires au lieu de copier"
+
+msgid "Create missing leading directories"
+msgstr "Créer les répertoires parents manquants"
+
+msgid "Use the default copy behavior"
+msgstr "Copier de la façon habituelle"
+
+msgid "Request source labels (unavailable)"
+msgstr "Demander le contexte de la source (indisponible)"
+
+msgid "Set permissions (default 755)"
+msgstr "Fixer les droits d'accès (755 par défaut)"
+
+msgid "Set owner"
+msgstr "Fixer le propriétaire"
+
+msgid "Set group"
+msgstr "Fixer le groupe"
+
+msgid "Take the symbols out of installed programs"
+msgstr "Ôter les symboles des programmes installés"
+
+msgid "Use PROGRAM for that instead of strip"
+msgstr "Utiliser PROGRAMME pour cela au lieu de strip"
+
+msgid "Leave equivalent files alone"
+msgstr "Ne pas toucher aux fichiers identiques"
+
+msgid "Keep source times"
+msgstr "Garder les dates de la source"
+
+msgid "Require a rename"
+msgstr "Exiger un renommage"
+
+msgid "Give the two files each other's names"
+msgstr "Donner à chacun des deux fichiers le nom de l'autre"
+
+msgid "Ask before replacement"
+msgstr "Demander avant de remplacer"
+
+msgid "Force replacement"
+msgstr "Forcer le remplacement"
+
+msgid "Keep existing files"
+msgstr "Garder les fichiers existants"
+
+msgid "Replace only older files by default"
+msgstr "Sans QUAND, ne remplacer que les fichiers plus anciens"
+
+msgid "Trim source names"
+msgstr "Ôter les barres obliques à la fin des noms de sources"
+
+msgid "preserving times for %s"
+msgstr "conservation des dates de %s"
+
+msgid "failed to preserve ownership for %s"
+msgstr "impossible de conserver le propriétaire de %s"
+
+msgid "listing attributes of %s"
+msgstr "lecture de la liste des attributs de %s"
+
+msgid "getting attribute %s of %s"
+msgstr "lecture de l'attribut %s de %s"
+
+msgid "setting attribute %s for %s"
+msgstr "écriture de l'attribut %s de %s"
+
+msgid "the extended attributes of %s are lost"
+msgstr "les attributs étendus de %s sont perdus"
+
+msgid "setting attributes for %s"
+msgstr "écriture des attributs de %s"
+
+msgid "cannot change permissions of %s"
+msgstr "impossible de changer les droits de %s"
+
+msgid "preserving permissions for %s"
+msgstr "conservation des droits de %s"
+
+msgid "backup type"
+msgstr "type de sauvegarde"
+
+msgid "interrupted"
+msgstr "interrompu"
+
+msgid "will not overwrite just-created %s with %s"
+msgstr "%s, qui vient d'être créé, ne sera pas écrasé par %s"
+
+msgid "cannot stat %s"
+msgstr "impossible de lire l'état de %s"
+
+msgid "cannot remove %s"
+msgstr "impossible de supprimer %s"
+
+msgid "cannot backup %s"
+msgstr "impossible de sauvegarder %s"
+
+msgid "cannot open %s for reading"
+msgstr "impossible d'ouvrir %s en lecture"
+
+msgid "cannot overwrite non-directory %s with directory %s"
+msgstr "impossible d'écraser %s, qui n'est pas un répertoire, par le répertoire %s"
+
+msgid "cannot overwrite directory %s with non-directory %s"
+msgstr "impossible d'écraser le répertoire %s par %s, qui n'est pas un répertoire"
+
+msgid "%s and %s are the same file"
+msgstr "%s et %s sont le même fichier"
+
+msgid "cannot create hard link %s to %s"
+msgstr "impossible de créer le lien physique %s vers %s"
+
+msgid "cannot create symbolic link %s to %s"
+msgstr "impossible de créer le lien symbolique %s vers %s"
+
+msgid "cannot create symbolic link %s"
+msgstr "impossible de créer le lien symbolique %s"
+
+msgid "cannot create fifo %s"
+msgstr "impossible de créer le tube nommé %s"
+
+msgid "cannot create special file %s"
+msgstr "impossible de créer le fichier spécial %s"
+
+msgid "cannot create regular file %s"
+msgstr "impossible de créer le fichier ordinaire %s"
+
+msgid "failed to get attributes of %s"
+msgstr "impossible de lire les attributs de %s"
+
+msgid "cannot make directory %s"
+msgstr "impossible de créer le répertoire %s"
+
+msgid "will not create hard link %s to directory %s"
+msgstr "pas de lien physique %s vers le répertoire %s"
+
+msgid "failed to clone %s from %s"
+msgstr "impossible de cloner %s depuis %s"
+
+msgid "backing up %s might destroy source;  %s not moved"
+msgstr "sauvegarder %s pourrait détruire la source ;  %s non déplacé"
+
+msgid "backing up %s might destroy source;  %s not copied"
+msgstr "sauvegarder %s pourrait détruire la source ;  %s non copié"
+
+msgid "%s: can make relative symbolic links only in current directory"
+msgstr "%s : des liens symboliques relatifs ne sont possibles que dans le répertoire courant"
+
+msgid "not writing through dangling symlink %s"
+msgstr "pas d'écriture à travers le lien symbolique %s, qui ne mène à rien"
+
+msgid "not replacing %s"
+msgstr "%s n'est pas remplacé"
+
+msgid "cannot exchange %s and %s"
+msgstr "impossible d'échanger %s et %s"
+
+msgid "%s was replaced before it was copied"
+msgstr "%s a été remplacé avant d'être copié"
+
+msgid "error reading %s"
+msgstr "erreur de lecture de %s"
+
+msgid "error writing %s"
+msgstr "erreur d'écriture de %s"
+
+msgid "invalid destination"
+msgstr "destination incorrecte"
+
+msgid "strip process terminated abnormally"
+msgstr "strip s'est terminé anormalement"
+
+msgid "cannot run %s"
+msgstr "impossible d'exécuter %s"
+
+msgid "another file has taken its name"
+msgstr "un autre fichier a pris son nom"
+
+msgid "Another file has taken its name during the copy"
+msgstr "Un autre fichier a pris son nom pendant la copie"
+
+msgid "cannot move %s to a subdirectory of itself, %s"
+msgstr "impossible de déplacer %s dans son propre sous-répertoire %s"
+
+msgid "cannot copy a directory, %s, into itself, %s"
+msgstr "impossible de copier le répertoire %s dans lui-même, %s"
+
+msgid "will not copy %s through just-created symlink %s"
+msgstr "%s n'est pas copié à travers le lien symbolique %s qui vient d'être créé"
+
+msgid "cannot overwrite %s"
+msgstr "impossible d'écraser %s"
+
+msgid "inter-device move failed: %s to %s; unable to remove target"
+msgstr "échec du déplacement entre périphériques : %s vers %s ; impossible de supprimer la cible"
+
+msgid "another program made %s during the move, so the copy reported here is removed"
+msgstr "un autre programme a créé %s pendant le déplacement, la copie signalée ici est donc supprimée"
+
+msgid "Keep mode, ownership, and timestamps by default; LIST can also name links, xattr, or all"
+msgstr "Garder mode, propriétaire et dates par défaut ; LISTE peut aussi nommer links, xattr ou all"
+
+msgid "Copy a directory into the one that a link of its name leads to"
+msgstr "Copier un répertoire dans celui auquel mène un lien de même nom"
+
+msgid "NAME"
+msgstr "NOM"
+
+msgid "OPTION"
+msgstr "OPTION"
+
+msgid "FILE"
+msgstr "FICHIER"
+
+msgid "UNIT"
+msgstr "UNITÉ"
+
+msgid "STYLE"
+msgstr "STYLE"
+
+msgid "WHEN"
+msgstr "QUAND"
+
+msgid "COLS"
+msgstr "COLS"
+
+msgid "SOURCE"
+msgstr "SOURCE"
+
+msgid "DEST"
+msgstr "DEST"
+
+msgid "CONTROL"
+msgstr "MÉTHODE"
+
+msgid "TEXT"
+msgstr "TEXTE"
+
+msgid "DIR"
+msgstr "RÉP"
+
+msgid "LABEL"
+msgstr "CONTEXTE"
+
+msgid "LIST"
+msgstr "LISTE"
+
+msgid "MODE"
+msgstr "MODE"
+
+msgid "USER"
+msgstr "UTILISATEUR"
+
+msgid "GROUP"
+msgstr "GROUPE"
+
+msgid "PROGRAM"
+msgstr "PROGRAMME"

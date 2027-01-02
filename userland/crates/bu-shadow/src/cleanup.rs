@@ -61,11 +61,11 @@ fn with_cleaner(
     drop(writer);
     let (_, status) = shell::wait(pid, true, false)
         .map_err(ioerr)?
-        .ok_or("missing account cleanup status")?;
+        .ok_or_else(|| tr!("missing account cleanup status"))?;
     // After a failed operation, its own error says more.
     result?;
     if !status.success() {
-        return Err("account cleanup failed".into());
+        return Err(tr!("account cleanup failed").into());
     }
     Ok(())
 }

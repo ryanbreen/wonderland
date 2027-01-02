@@ -198,7 +198,7 @@ impl Walk {
             opt.trace(format_args!("Deciding whether to enqueue \"{shown}\".\n"));
             let mut reason = self.judge(&url, (link, mark), depth, opt);
             if reason.is_none() {
-                let full = |_| io::Error::other("not enough memory to follow more links");
+                let full = |_| io::Error::other(tr!("not enough memory to follow more links"));
                 self.seen.try_reserve(1).map_err(full)?;
                 self.pending.try_reserve(1).map_err(full)?;
                 self.visit(&url);
@@ -260,8 +260,8 @@ pub(super) fn begin_log(opt: &Options) {
 /// Say that the file of --rejected-log cannot be written. The files are worth more than it.
 fn unlogged(opt: &Options, error: &io::Error) {
     let name = opt.rejected_log.as_deref().unwrap_or_default();
-    let (name, why) = (Path::new(name).display(), bu_inet::reason(error));
-    opt.note(format_args!("{name}: {why}\n"));
+    let (name, why) = (seen(name.as_bytes()), bu_diag::reason(error));
+    opt.note(text!("%s: %s\n", name, why));
 }
 /// Add a line for a link that is not followed.
 fn reject(opt: &Options, reason: &str, url: &Url, link: &[u8], page: &Url) -> Result<()> {
@@ -307,6 +307,7 @@ impl Pattern {
     pub fn new(text: &[u8], perl: bool) -> std::result::Result<Self, String> {
         if perl {
             let regex = bu_pcre::Regex::new_bytes(text);
+            // Display: that library speaks English.
             return regex.map(Self::Perl).map_err(|e| e.to_string());
         }
         let options = bu_regex::Options {
@@ -314,6 +315,7 @@ impl Pattern {
             ..Default::default()
         };
         let regex = bu_regex::Regex::new_bytes(text, options);
+        // Display: as above.
         regex.map(Self::Posix).map_err(|e| e.to_string())
     }
     fn fits(&self, text: &[u8]) -> bool {

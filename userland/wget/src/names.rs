@@ -134,10 +134,7 @@ impl Options {
         if name.len() > LONGEST {
             // With --content-disposition the server can still give another.
             if !self.given_name {
-                self.note(format_args!(
-                    "The destination name is too long ({}), reducing to {LONGEST}\n",
-                    name.len()
-                ));
+                self.note(tr!("The destination name is too long (%d), reducing to %d\n", name.len(), LONGEST));
             }
             name.truncate(LONGEST);
         }

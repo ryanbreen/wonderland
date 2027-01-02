@@ -118,10 +118,8 @@ impl Options {
             };
             let text = std::fs::read(&path).unwrap_or_default();
             read(&text, |line, word| {
-                let (path, word) = (path.display(), String::from_utf8_lossy(word));
-                self.note(format_args!(
-                    "wget: {path}:{line}: unknown token \"{word}\"\n"
-                ));
+                let (path, word) = (seen(path.as_os_str().as_bytes()), seen(word));
+                self.note(tr!("%s: %s:%d: unknown token \"%s\"\n", "wget", path, line, word));
             })
         });
         let ftp = url.scheme.is_ftp();

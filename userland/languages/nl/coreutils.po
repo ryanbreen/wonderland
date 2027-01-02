@@ -1,0 +1,599 @@
+# Dutch messages of Wonderland: ls, cp, mv, and install.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: nl\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "cannot access %s"
+msgstr "geen toegang tot %s"
+
+msgid "cannot read symbolic link %s"
+msgstr "kan symbolische koppeling %s niet lezen"
+
+msgid "cannot open directory %s"
+msgstr "kan map %s niet openen"
+
+msgid "reading directory %s"
+msgstr "lezen van map %s"
+
+msgid "%s: not listing already-listed directory"
+msgstr "%s: al getoonde map wordt niet opnieuw getoond"
+
+msgid "invalid time style format %s"
+msgstr "ongeldige opmaak %s voor de tijdstijl"
+
+msgid "unrecognized prefix: %s"
+msgstr "onbekend voorvoegsel: %s"
+
+msgid "unparsable value for LS_COLORS environment variable"
+msgstr "onbegrijpelijke waarde in omgevingsvariabele LS_COLORS"
+
+msgid "time out of range"
+msgstr "tijd buiten bereik"
+
+msgid "invalid line width"
+msgstr "ongeldige regelbreedte"
+
+msgid "invalid tab size"
+msgstr "ongeldige tabgrootte"
+
+msgid "ignoring invalid width in environment variable COLUMNS: %s"
+msgstr "ongeldige breedte in omgevingsvariabele COLUMNS genegeerd: %s"
+
+msgid "ignoring invalid tab size in environment variable TABSIZE: %s"
+msgstr "ongeldige tabgrootte in omgevingsvariabele TABSIZE genegeerd: %s"
+
+msgid "ignoring invalid value of environment variable QUOTING_STYLE: %s"
+msgstr "ongeldige waarde van omgevingsvariabele QUOTING_STYLE genegeerd: %s"
+
+msgid "--dired and --zero are incompatible"
+msgstr "--dired en --zero gaan niet samen"
+
+msgid "  - +FORMAT (e.g., +%H:%M) for a 'date'-style format"
+msgstr "  - +OPMAAK (bijv. +%H:%M) voor een opmaak zoals bij ‘date’"
+
+msgid "Usage:"
+msgstr "Gebruik:"
+
+msgid "List files or the contents of directories. The default operand is ."
+msgstr "Bestanden of de inhoud van mappen tonen. Zonder operand is dat ."
+
+msgid "Include hidden entries, with or without . and .."
+msgstr "Verborgen items tonen, met of zonder . en .."
+
+msgid "Show directory names only, or recurse into directories"
+msgstr "Alleen mapnamen tonen, of in mappen afdalen"
+
+msgid "Omit backup names or names matching GLOB"
+msgstr "Namen van reservekopieën of die van patroon GLOB weglaten"
+
+msgid "Follow operand links or all links"
+msgstr "Koppelingen in de operanden volgen, of alle koppelingen"
+
+msgid "Choose lines, columns, rows or a comma list"
+msgstr "Regels, kolommen, rijen of een lijst met komma's kiezen"
+
+msgid "Show details, numeric IDs, omit owner or omit group"
+msgstr "Details of numerieke ID's tonen, eigenaar of groep weglaten"
+
+msgid "Show blocks, inode numbers, binary units or KiB blocks"
+msgstr "Blokken, inodenummers, binaire eenheden of KiB-blokken tonen"
+
+msgid "Select display units"
+msgstr "Getoonde eenheden kiezen"
+
+msgid "Order by time, size, version, extension or disk order"
+msgstr "Sorteren op tijd, grootte, versie, extensie of schijfvolgorde"
+
+msgid "Reverse order or put directories first"
+msgstr "Volgorde omkeren of mappen eerst tonen"
+
+msgid "Select access or change time and date format"
+msgstr "Toegangs- of wijzigingstijd en datumopmaak kiezen"
+
+msgid "Mark types, directories or use LS_COLORS"
+msgstr "Typen of mappen markeren, of LS_COLORS gebruiken"
+
+msgid "Escape, print literally, quote, or mask control characters"
+msgstr "Stuurtekens met escapes, letterlijk, tussen aanhalingstekens of verborgen tonen"
+
+msgid "Emit editor offsets or terminal file links"
+msgstr "Posities voor editors of bestandskoppelingen voor terminals geven"
+
+msgid "Set line width or tab spacing"
+msgstr "Regelbreedte of tabafstand instellen"
+
+msgid "Show usage or release information"
+msgstr "Gebruik of versie tonen"
+
+msgid "total"
+msgstr "totaal"
+
+msgid "%s%s argument '%s' too large"
+msgstr "%s%s-argument ‘%s’ is te groot"
+
+msgid "invalid %s%s argument '%s'"
+msgstr "ongeldig %s%s-argument ‘%s’"
+
+msgid "invalid suffix in %s%s argument '%s'"
+msgstr "ongeldig achtervoegsel in %s%s-argument ‘%s’"
+
+msgid " (backup: %s)"
+msgstr " (reservekopie: %s)"
+
+msgid "renamed %s -> %s"
+msgstr "hernoemd: %s -> %s"
+
+msgid "exchanged %s <-> %s"
+msgstr "verwisseld: %s <-> %s"
+
+msgid "copied %s -> %s"
+msgstr "gekopieerd: %s -> %s"
+
+msgid "created directory %s"
+msgstr "map %s gemaakt"
+
+msgid "removed %s"
+msgstr "%s verwijderd"
+
+msgid "removed directory %s"
+msgstr "map %s verwijderd"
+
+msgid "skipped %s"
+msgstr "%s overgeslagen"
+
+msgid "creating directory %s"
+msgstr "map %s wordt gemaakt"
+
+msgid "cp files at DEST or use -t DIRECTORY before sources."
+msgstr "Bestanden naar DOEL kopiëren, of -t MAP vóór de bronnen gebruiken."
+
+msgid "install files at DEST or use -t DIRECTORY before sources."
+msgstr "Bestanden naar DOEL kopiëren en hun eigenschappen instellen, of -t MAP vóór de bronnen gebruiken."
+
+msgid "mv files at DEST or use -t DIRECTORY before sources."
+msgstr "Bestanden hernoemen of naar DOEL verplaatsen, of -t MAP vóór de bronnen gebruiken."
+
+msgid "WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled"
+msgstr "WAARSCHUWING: --preserve-context genegeerd; deze kernel heeft geen SELinux"
+
+msgid "cannot make both hard and symbolic links"
+msgstr "kan niet zowel harde als symbolische koppelingen maken"
+
+msgid "multiple target directories specified"
+msgstr "meerdere doelmappen opgegeven"
+
+msgid "invalid mode %s"
+msgstr "ongeldige modus %s"
+
+msgid "invalid user %s"
+msgstr "ongeldige gebruiker %s"
+
+msgid "invalid group %s"
+msgstr "ongeldige groep %s"
+
+msgid "warning: ignoring --context; it requires an SELinux-enabled kernel"
+msgstr "waarschuwing: --context genegeerd; dat vereist een kernel met SELinux"
+
+msgid "--reflink can be used only with --sparse=auto"
+msgstr "--reflink gaat alleen samen met --sparse=auto"
+
+msgid "cannot preserve security context without an SELinux-enabled kernel"
+msgstr "kan de beveiligingscontext niet behouden zonder een kernel met SELinux"
+
+msgid "missing file operand"
+msgstr "bestandsoperand ontbreekt"
+
+msgid "the strip option may not be used when installing a directory"
+msgstr "--strip kan niet bij het installeren van een map"
+
+msgid "target directory not allowed when installing a directory"
+msgstr "een doelmap kan niet bij het installeren van een map"
+
+msgid "extra operand %s"
+msgstr "extra operand %s"
+
+msgid "options --compare (-C) and --preserve-timestamps are mutually exclusive"
+msgstr "de opties --compare (-C) en --preserve-timestamps sluiten elkaar uit"
+
+msgid "options --compare (-C) and --strip are mutually exclusive"
+msgstr "de opties --compare (-C) en --strip sluiten elkaar uit"
+
+msgid "WARNING: ignoring --strip-program option as -s option was not specified"
+msgstr "WAARSCHUWING: --strip-program genegeerd omdat -s niet is opgegeven"
+
+msgid "cannot combine --backup with --exchange, -n, or --update=none-fail"
+msgstr "--backup gaat niet samen met --exchange, -n of --update=none-fail"
+
+msgid "--backup is mutually exclusive with -n or --update=none-fail"
+msgstr "--backup sluit -n en --update=none-fail uit"
+
+msgid "the --compare (-C) option is ignored when you specify a mode with non-permission bits"
+msgstr "--compare (-C) wordt genegeerd als de modus andere bits dan toegangsrechten heeft"
+
+msgid "cannot change owner and permissions of %s"
+msgstr "kan eigenaar en toegangsrechten van %s niet wijzigen"
+
+msgid "cannot create directory %s"
+msgstr "kan map %s niet maken"
+
+msgid "cannot combine --target-directory (-t) and --no-target-directory (-T)"
+msgstr "--target-directory (-t) en --no-target-directory (-T) gaan niet samen"
+
+msgid "missing destination file operand after %s"
+msgstr "doelbestand ontbreekt na %s"
+
+msgid "failed to access %s"
+msgstr "toegang tot %s mislukt"
+
+msgid "target directory %s"
+msgstr "doelmap %s"
+
+msgid "target %s"
+msgstr "doel %s"
+
+msgid "with --parents, the destination must be a directory"
+msgstr "met --parents moet het doel een map zijn"
+
+msgid "%s: replace %s, overriding mode %04lo (%s)? "
+msgstr "%s: %s vervangen, ondanks modus %04lo (%s)? "
+
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s: %s is niet schrijfbaar (modus %04lo, %s); toch proberen? "
+
+msgid "%s: overwrite %s? "
+msgstr "%s: %s overschrijven? "
+
+msgid "warning: source directory %s specified more than once"
+msgstr "waarschuwing: bronmap %s is meermaals opgegeven"
+
+msgid "warning: source file %s specified more than once"
+msgstr "waarschuwing: bronbestand %s is meermaals opgegeven"
+
+msgid "cannot change ownership of %s"
+msgstr "kan eigenaar van %s niet wijzigen"
+
+msgid "omitting directory %s"
+msgstr "map %s wordt overgeslagen"
+
+msgid "-r not specified; omitting directory %s"
+msgstr "-r niet opgegeven; map %s wordt overgeslagen"
+
+msgid "cannot move %s to %s"
+msgstr "kan %s niet naar %s verplaatsen"
+
+msgid "cannot copy %s to %s"
+msgstr "kan %s niet naar %s kopiëren"
+
+msgid "Save replaced files"
+msgstr "Vervangen bestanden bewaren"
+
+msgid "Select the simple backup suffix"
+msgstr "Achtervoegsel voor eenvoudige reservekopieën kiezen"
+
+msgid "Put all outputs in DIR"
+msgstr "Alle uitvoer in MAP plaatsen"
+
+msgid "Use DEST literally"
+msgstr "DOEL letterlijk nemen"
+
+msgid "Report completed operations"
+msgstr "Uitgevoerde bewerkingen melden"
+
+msgid "Also report how files are copied"
+msgstr "Ook melden hoe bestanden worden gekopieerd"
+
+msgid "Request security labeling (unavailable)"
+msgstr "Om een beveiligingscontext vragen (niet beschikbaar)"
+
+msgid "Show usage"
+msgstr "Gebruik tonen"
+
+msgid "Show release"
+msgstr "Versie tonen"
+
+msgid "Copy trees with links and attributes intact"
+msgstr "Mappenbomen kopiëren met koppelingen en eigenschappen intact"
+
+msgid "Descend into directories"
+msgstr "In mappen afdalen"
+
+msgid "Create hard links"
+msgstr "Harde koppelingen maken"
+
+msgid "Create symbolic links"
+msgstr "Symbolische koppelingen maken"
+
+msgid "Leave existing file contents intact"
+msgstr "Inhoud van bestaande bestanden intact laten"
+
+msgid "Read special files when copying trees"
+msgstr "Speciale bestanden lezen bij het kopiëren van mappenbomen"
+
+msgid "Follow argument links, all links or no links"
+msgstr "Koppelingen in de argumenten, alle of geen koppelingen volgen"
+
+msgid "Keep symbolic and hard links"
+msgstr "Symbolische en harde koppelingen behouden"
+
+msgid "Exclude named attributes"
+msgstr "Genoemde eigenschappen uitsluiten"
+
+msgid "Append source paths to the target directory"
+msgstr "Bronpaden aan de doelmap toevoegen"
+
+msgid "Seek over zeros (always, auto, never)"
+msgstr "Nullen overslaan (always, auto, never)"
+
+msgid "Let the two share their data where the system does so (auto) or not at all (never)"
+msgstr "De twee hun gegevens laten delen waar het systeem dat doet (auto), of nooit (never)"
+
+msgid "Unlink the old output before creating a file"
+msgstr "De oude uitvoer verwijderen voordat een bestand wordt gemaakt"
+
+msgid "Stay on the source filesystem"
+msgstr "Op het bestandssysteem van de bron blijven"
+
+msgid "Create directories instead of copying"
+msgstr "Mappen maken in plaats van kopiëren"
+
+msgid "Create missing leading directories"
+msgstr "Ontbrekende bovenliggende mappen maken"
+
+msgid "Use the default copy behavior"
+msgstr "Op de gewone manier kopiëren"
+
+msgid "Request source labels (unavailable)"
+msgstr "Om de context van de bron vragen (niet beschikbaar)"
+
+msgid "Set permissions (default 755)"
+msgstr "Toegangsrechten instellen (standaard 755)"
+
+msgid "Set owner"
+msgstr "Eigenaar instellen"
+
+msgid "Set group"
+msgstr "Groep instellen"
+
+msgid "Take the symbols out of installed programs"
+msgstr "Symbolen uit geïnstalleerde programma's halen"
+
+msgid "Use PROGRAM for that instead of strip"
+msgstr "Daarvoor PROGRAMMA gebruiken in plaats van strip"
+
+msgid "Leave equivalent files alone"
+msgstr "Gelijke bestanden met rust laten"
+
+msgid "Keep source times"
+msgstr "Tijden van de bron behouden"
+
+msgid "Require a rename"
+msgstr "Hernoemen vereisen"
+
+msgid "Give the two files each other's names"
+msgstr "De twee bestanden elkaars naam geven"
+
+msgid "Ask before replacement"
+msgstr "Vragen vóór het vervangen"
+
+msgid "Force replacement"
+msgstr "Vervangen forceren"
+
+msgid "Keep existing files"
+msgstr "Bestaande bestanden behouden"
+
+msgid "Replace only older files by default"
+msgstr "Zonder WANNEER alleen oudere bestanden vervangen"
+
+msgid "Trim source names"
+msgstr "Schuine strepen aan het eind van bronnamen weghalen"
+
+msgid "preserving times for %s"
+msgstr "behouden van de tijden van %s"
+
+msgid "failed to preserve ownership for %s"
+msgstr "kan de eigenaar van %s niet behouden"
+
+msgid "listing attributes of %s"
+msgstr "lezen van de lijst met eigenschappen van %s"
+
+msgid "getting attribute %s of %s"
+msgstr "lezen van eigenschap %s van %s"
+
+msgid "setting attribute %s for %s"
+msgstr "schrijven van eigenschap %s voor %s"
+
+msgid "the extended attributes of %s are lost"
+msgstr "de uitgebreide eigenschappen van %s gaan verloren"
+
+msgid "setting attributes for %s"
+msgstr "schrijven van de eigenschappen van %s"
+
+msgid "cannot change permissions of %s"
+msgstr "kan toegangsrechten van %s niet wijzigen"
+
+msgid "preserving permissions for %s"
+msgstr "behouden van de toegangsrechten van %s"
+
+msgid "backup type"
+msgstr "soort reservekopie"
+
+msgid "interrupted"
+msgstr "onderbroken"
+
+msgid "will not overwrite just-created %s with %s"
+msgstr "het zojuist gemaakte %s wordt niet overschreven met %s"
+
+msgid "cannot stat %s"
+msgstr "kan de status van %s niet lezen"
+
+msgid "cannot remove %s"
+msgstr "kan %s niet verwijderen"
+
+msgid "cannot backup %s"
+msgstr "kan geen reservekopie van %s maken"
+
+msgid "cannot open %s for reading"
+msgstr "kan %s niet openen om te lezen"
+
+msgid "cannot overwrite non-directory %s with directory %s"
+msgstr "kan %s, dat geen map is, niet overschrijven met map %s"
+
+msgid "cannot overwrite directory %s with non-directory %s"
+msgstr "kan map %s niet overschrijven met %s, dat geen map is"
+
+msgid "%s and %s are the same file"
+msgstr "%s en %s zijn hetzelfde bestand"
+
+msgid "cannot create hard link %s to %s"
+msgstr "kan harde koppeling %s naar %s niet maken"
+
+msgid "cannot create symbolic link %s to %s"
+msgstr "kan symbolische koppeling %s naar %s niet maken"
+
+msgid "cannot create symbolic link %s"
+msgstr "kan symbolische koppeling %s niet maken"
+
+msgid "cannot create fifo %s"
+msgstr "kan fifo %s niet maken"
+
+msgid "cannot create special file %s"
+msgstr "kan speciaal bestand %s niet maken"
+
+msgid "cannot create regular file %s"
+msgstr "kan gewoon bestand %s niet maken"
+
+msgid "failed to get attributes of %s"
+msgstr "kan eigenschappen van %s niet lezen"
+
+msgid "cannot make directory %s"
+msgstr "kan map %s niet maken"
+
+msgid "will not create hard link %s to directory %s"
+msgstr "harde koppeling %s naar map %s wordt niet gemaakt"
+
+msgid "failed to clone %s from %s"
+msgstr "kan %s niet klonen van %s"
+
+msgid "backing up %s might destroy source;  %s not moved"
+msgstr "een reservekopie van %s zou de bron kunnen vernietigen;  %s niet verplaatst"
+
+msgid "backing up %s might destroy source;  %s not copied"
+msgstr "een reservekopie van %s zou de bron kunnen vernietigen;  %s niet gekopieerd"
+
+msgid "%s: can make relative symbolic links only in current directory"
+msgstr "%s: relatieve symbolische koppelingen kunnen alleen in de huidige map"
+
+msgid "not writing through dangling symlink %s"
+msgstr "er wordt niet geschreven via symbolische koppeling %s, die nergens heen leidt"
+
+msgid "not replacing %s"
+msgstr "%s wordt niet vervangen"
+
+msgid "cannot exchange %s and %s"
+msgstr "kan %s en %s niet verwisselen"
+
+msgid "%s was replaced before it was copied"
+msgstr "%s is vervangen voordat het werd gekopieerd"
+
+msgid "error reading %s"
+msgstr "fout bij het lezen van %s"
+
+msgid "error writing %s"
+msgstr "fout bij het schrijven van %s"
+
+msgid "invalid destination"
+msgstr "ongeldig doel"
+
+msgid "strip process terminated abnormally"
+msgstr "strip eindigde op een abnormale manier"
+
+msgid "cannot run %s"
+msgstr "kan %s niet uitvoeren"
+
+msgid "another file has taken its name"
+msgstr "een ander bestand heeft zijn naam overgenomen"
+
+msgid "Another file has taken its name during the copy"
+msgstr "Een ander bestand heeft zijn naam overgenomen tijdens het kopiëren"
+
+msgid "cannot move %s to a subdirectory of itself, %s"
+msgstr "kan %s niet naar zijn eigen submap %s verplaatsen"
+
+msgid "cannot copy a directory, %s, into itself, %s"
+msgstr "kan map %s niet in zichzelf, %s, kopiëren"
+
+msgid "will not copy %s through just-created symlink %s"
+msgstr "%s wordt niet gekopieerd via de zojuist gemaakte symbolische koppeling %s"
+
+msgid "cannot overwrite %s"
+msgstr "kan %s niet overschrijven"
+
+msgid "inter-device move failed: %s to %s; unable to remove target"
+msgstr "verplaatsen tussen apparaten mislukt: %s naar %s; kan het doel niet verwijderen"
+
+msgid "another program made %s during the move, so the copy reported here is removed"
+msgstr "een ander programma maakte %s tijdens het verplaatsen, dus de hier gemelde kopie is verwijderd"
+
+msgid "Keep mode, ownership, and timestamps by default; LIST can also name links, xattr, or all"
+msgstr "Zonder LIJST modus, eigenaar en tijden behouden; LIJST kan ook links, xattr of all noemen"
+
+msgid "Copy a directory into the one that a link of its name leads to"
+msgstr "Een map kopiëren in de map waarheen een koppeling met zijn naam leidt"
+
+msgid "NAME"
+msgstr "NAAM"
+
+msgid "OPTION"
+msgstr "OPTIE"
+
+msgid "FILE"
+msgstr "BESTAND"
+
+msgid "UNIT"
+msgstr "EENHEID"
+
+msgid "STYLE"
+msgstr "STIJL"
+
+msgid "WHEN"
+msgstr "WANNEER"
+
+msgid "COLS"
+msgstr "KOLOMMEN"
+
+msgid "SOURCE"
+msgstr "BRON"
+
+msgid "DEST"
+msgstr "DOEL"
+
+msgid "CONTROL"
+msgstr "METHODE"
+
+msgid "TEXT"
+msgstr "TEKST"
+
+msgid "DIR"
+msgstr "MAP"
+
+msgid "LABEL"
+msgstr "CONTEXT"
+
+msgid "LIST"
+msgstr "LIJST"
+
+msgid "MODE"
+msgstr "MODUS"
+
+msgid "USER"
+msgstr "GEBRUIKER"
+
+msgid "GROUP"
+msgstr "GROEP"
+
+msgid "PROGRAM"
+msgstr "PROGRAMMA"

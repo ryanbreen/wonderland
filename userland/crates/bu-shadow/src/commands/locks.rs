@@ -24,7 +24,7 @@ pub fn locked(root: &Path, op: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
     let result = opened.and_then(|dir| op(&dir));
     // This keeps a committed set, and puts back the files of any other.
     match (result, reclaim(root, &mut no_hook)) {
-        (Err(why), Err(kept)) => Err(why.said(|why| format!("{why}; {kept}"))),
+        (Err(why), Err(kept)) => Err(why.said(|why| text!("%s; %s", why, kept).into())),
         (result, ended) => result.and(ended.map_err(Failure::from)),
     }
 }

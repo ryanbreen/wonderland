@@ -200,7 +200,7 @@ impl Start<'_> {
             .envs(&self.env);
         command
     }
-    fn enter_root(&self) -> accounts::Result<()> {
+    fn enter_root(&self) -> Result<(), String> {
         let Some(root) = self.root else {
             return Ok(());
         };

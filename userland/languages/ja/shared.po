@@ -1,0 +1,320 @@
+# Japanese messages of Wonderland: what all commands have in common, and the C library.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: ja\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "write error"
+msgstr "書き込みエラー"
+
+msgid "Try '%s --help' for more information."
+msgstr "詳しくは「%s --help」を見てください。"
+
+msgid "invalid argument %s for %s"
+msgstr "引数 %s は %s に使えません"
+
+msgid "ambiguous argument %s for %s"
+msgstr "引数 %s は %s に対してあいまいです"
+
+msgid "Valid arguments are:"
+msgstr "使える引数:"
+
+msgid "`"
+msgstr "「"
+
+msgid "'"
+msgstr "」"
+
+msgid "Operation not permitted"
+msgstr "許可されていない操作です"
+
+msgid "No such file or directory"
+msgstr "そのようなファイルやディレクトリはありません"
+
+msgid "No such process"
+msgstr "そのようなプロセスはありません"
+
+msgid "Interrupted system call"
+msgstr "システムコールが中断されました"
+
+msgid "Input/output error"
+msgstr "入出力エラー"
+
+msgid "No such device or address"
+msgstr "そのようなデバイスやアドレスはありません"
+
+msgid "Argument list too long"
+msgstr "引数リストが長すぎます"
+
+msgid "Exec format error"
+msgstr "実行ファイルの形式が正しくありません"
+
+msgid "Bad file descriptor"
+msgstr "ファイル記述子が正しくありません"
+
+msgid "No child processes"
+msgstr "子プロセスがありません"
+
+msgid "Resource temporarily unavailable"
+msgstr "リソースが一時的に使えません"
+
+msgid "Cannot allocate memory"
+msgstr "メモリを確保できません"
+
+msgid "Permission denied"
+msgstr "アクセスが拒否されました"
+
+msgid "Bad address"
+msgstr "アドレスが正しくありません"
+
+msgid "Block device required"
+msgstr "ブロックデバイスが必要です"
+
+msgid "Device or resource busy"
+msgstr "デバイスまたはリソースが使用中です"
+
+msgid "File exists"
+msgstr "ファイルはすでにあります"
+
+msgid "Invalid cross-device link"
+msgstr "デバイスをまたぐリンクはできません"
+
+msgid "No such device"
+msgstr "そのようなデバイスはありません"
+
+msgid "Not a directory"
+msgstr "ディレクトリではありません"
+
+msgid "Is a directory"
+msgstr "ディレクトリです"
+
+msgid "Invalid argument"
+msgstr "引数が正しくありません"
+
+msgid "Too many open files in system"
+msgstr "システムで開いているファイルが多すぎます"
+
+msgid "Too many open files"
+msgstr "開いているファイルが多すぎます"
+
+msgid "Inappropriate ioctl for device"
+msgstr "このデバイスには使えない ioctl です"
+
+msgid "Text file busy"
+msgstr "プログラムのファイルは使用中です"
+
+msgid "File too large"
+msgstr "ファイルが大きすぎます"
+
+msgid "No space left on device"
+msgstr "デバイスに空き領域がありません"
+
+msgid "Illegal seek"
+msgstr "ファイル内の位置を変えられません"
+
+msgid "Read-only file system"
+msgstr "読み込み専用のファイルシステムです"
+
+msgid "Too many links"
+msgstr "リンクが多すぎます"
+
+msgid "Broken pipe"
+msgstr "パイプの読み手がいません"
+
+msgid "Numerical argument out of domain"
+msgstr "数値の引数が定義域の外です"
+
+msgid "Numerical result out of range"
+msgstr "数値の結果が範囲外です"
+
+msgid "Resource deadlock avoided"
+msgstr "デッドロックを避けました"
+
+msgid "File name too long"
+msgstr "ファイル名が長すぎます"
+
+msgid "No locks available"
+msgstr "使えるロックがありません"
+
+msgid "Function not implemented"
+msgstr "機能がありません"
+
+msgid "Directory not empty"
+msgstr "ディレクトリが空ではありません"
+
+msgid "Too many levels of symbolic links"
+msgstr "シンボリックリンクの段数が多すぎます"
+
+msgid "Device not a stream"
+msgstr "デバイスはストリームではありません"
+
+msgid "Protocol error"
+msgstr "プロトコルエラー"
+
+msgid "Value too large for defined data type"
+msgstr "値がデータ型に対して大きすぎます"
+
+msgid "Invalid or incomplete multibyte or wide character"
+msgstr "マルチバイト文字が正しくないか不完全です"
+
+msgid "Too many users"
+msgstr "ユーザーが多すぎます"
+
+msgid "Socket operation on non-socket"
+msgstr "ソケットではないものへのソケット操作です"
+
+msgid "Message too long"
+msgstr "メッセージが長すぎます"
+
+msgid "Protocol not available"
+msgstr "プロトコルを使えません"
+
+msgid "Protocol not supported"
+msgstr "対応していないプロトコルです"
+
+msgid "Socket type not supported"
+msgstr "対応していないソケットの種類です"
+
+msgid "Operation not supported"
+msgstr "対応していない操作です"
+
+msgid "Protocol family not supported"
+msgstr "対応していないプロトコルファミリーです"
+
+msgid "Address family not supported by protocol"
+msgstr "プロトコルが対応していないアドレスファミリーです"
+
+msgid "Address already in use"
+msgstr "アドレスはすでに使われています"
+
+msgid "Cannot assign requested address"
+msgstr "求められたアドレスを割り当てられません"
+
+msgid "Network is down"
+msgstr "ネットワークが停止しています"
+
+msgid "Network is unreachable"
+msgstr "ネットワークに届きません"
+
+msgid "Network dropped connection on reset"
+msgstr "ネットワークがリセットされ接続が切れました"
+
+msgid "Connection reset by peer"
+msgstr "接続が相手側にリセットされました"
+
+msgid "No buffer space available"
+msgstr "バッファの空きがありません"
+
+msgid "Transport endpoint is already connected"
+msgstr "ソケットはすでに接続されています"
+
+msgid "Transport endpoint is not connected"
+msgstr "ソケットは接続されていません"
+
+msgid "Connection timed out"
+msgstr "接続が時間切れになりました"
+
+msgid "Connection refused"
+msgstr "接続が拒否されました"
+
+msgid "Host is down"
+msgstr "ホストが停止しています"
+
+msgid "No route to host"
+msgstr "ホストへの経路がありません"
+
+msgid "Operation already in progress"
+msgstr "操作はすでに行われています"
+
+msgid "Operation now in progress"
+msgstr "操作は進行中です"
+
+msgid "Stale file handle"
+msgstr "ファイルハンドルが古くなっています"
+
+msgid "Disk quota exceeded"
+msgstr "ディスクの割り当てを超えました"
+
+msgid "No medium found"
+msgstr "メディアが見つかりません"
+
+msgid "Wrong medium type"
+msgstr "メディアの種類が正しくありません"
+
+msgid "Operation canceled"
+msgstr "操作が取り消されました"
+
+msgid "Hangup"
+msgstr "回線が切れました"
+
+msgid "Interrupt"
+msgstr "割り込み"
+
+msgid "Quit"
+msgstr "終了"
+
+msgid "Illegal instruction"
+msgstr "不正な命令"
+
+msgid "Trace/breakpoint trap"
+msgstr "ブレークポイント"
+
+msgid "Aborted"
+msgstr "中止しました"
+
+msgid "Bus error"
+msgstr "バスエラー"
+
+msgid "Floating point exception"
+msgstr "浮動小数点エラー"
+
+msgid "Killed"
+msgstr "強制終了"
+
+msgid "Segmentation fault"
+msgstr "セグメンテーション違反"
+
+msgid "Alarm clock"
+msgstr "アラーム"
+
+msgid "Terminated"
+msgstr "終了しました"
+
+msgid "User defined signal 1"
+msgstr "ユーザー定義シグナル 1"
+
+msgid "User defined signal 2"
+msgstr "ユーザー定義シグナル 2"
+
+msgid "Stack fault"
+msgstr "スタックエラー"
+
+msgid "CPU time limit exceeded"
+msgstr "CPU 時間を超えました"
+
+msgid "File size limit exceeded"
+msgstr "ファイルサイズを超えました"
+
+msgid "Virtual timer expired"
+msgstr "仮想タイマーが切れました"
+
+msgid "Profiling timer expired"
+msgstr "プロファイル用タイマーが切れました"
+
+msgid "I/O possible"
+msgstr "入出力ができます"
+
+msgid "Power failure"
+msgstr "電源障害"
+
+msgid "Bad system call"
+msgstr "不正なシステムコール"
+
+msgid "Unknown signal"
+msgstr "不明なシグナル"
+
+msgid "POLL"
+msgstr "POLL"
