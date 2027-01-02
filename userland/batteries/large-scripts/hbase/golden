@@ -1,0 +1,90 @@
+== status
+0
+== stdout
+== .case/1.sh
+Usage: hbase [<options>] <command> [<args>]
+Options:
+  --config DIR         Configuration direction to use. Default: ./conf
+  --hosts HOSTS        Override the list in 'regionservers' file
+  --auth-as-server     Authenticate to ZooKeeper using servers configuration
+  --internal-classpath Skip attempting to use client facing jars (WARNING: unstable results between versions)
+  --help or -h         Print this help message
+
+Commands:
+Some commands take arguments. Pass no args or -h for usage.
+  shell            Run the HBase shell
+  hbck             Run the HBase 'fsck' tool. Defaults read-only hbck1.
+                   Pass '-j /path/to/HBCK2.jar' to run hbase-2.x HBCK2.
+  snapshot         Tool for managing snapshots
+  jshell           Run a jshell with HBase on the classpath
+  classpath        Dump hbase CLASSPATH
+  mapredcp         Dump CLASSPATH entries required by mapreduce
+  pe               Run PerformanceEvaluation
+  ltt              Run LoadTestTool
+  canary           Run the Canary tool
+  version          Print the version
+  backup           Backup tables for recovery
+  restore          Restore tables from existing backup image
+  pitr             Restore tables to a specific point in time using backup and WAL replay
+  completebulkload Run BulkLoadHFiles tool
+  regionsplitter   Run RegionSplitter tool
+  rowcounter       Run RowCounter tool
+  cellcounter      Run CellCounter tool
+  pre-upgrade      Run Pre-Upgrade validator tool
+  hbtop            Run HBTop tool
+  credential       Run the Hadoop Credential Shell
+  copyreppeers     Run CopyReplicationPeers tool
+  CLASSNAME        Run the class named CLASSNAME
+  <path>.jsh       Run <path> as a JShell script non-interactively (args via HBASE_JSH_ARG_N)
+  <path>.java      Run <path> as a single-file .java source (JEP 330) with HBase on the classpath
+1
+Installation does not contain Hadoop, and HADOOP_HOME does not point to a Hadoop installation.
+Specify a compatible Hadoop installation via HADOOP_HOME, or use the HBase assembly variant
+that includes Hadoop.
+Installation does not contain Hadoop, and HADOOP_HOME does not point to a Hadoop installation.
+Specify a compatible Hadoop installation via HADOOP_HOME, or use the HBase assembly variant
+that includes Hadoop.
+Installation does not contain Hadoop, and HADOOP_HOME does not point to a Hadoop installation.
+Specify a compatible Hadoop installation via HADOOP_HOME, or use the HBase assembly variant
+that includes Hadoop.
+Installation does not contain Hadoop, and HADOOP_HOME does not point to a Hadoop installation.
+Specify a compatible Hadoop installation via HADOOP_HOME, or use the HBase assembly variant
+that includes Hadoop.
+Usage: hbase [<options>] <command> [<args>]
+Options:
+  --config DIR         Configuration direction to use. Default: ./conf
+Installation does not contain Hadoop, and HADOOP_HOME does not point to a Hadoop installation.
+Specify a compatible Hadoop installation via HADOOP_HOME, or use the HBase assembly variant
+that includes Hadoop.
+== exit: 1
+== .case/2.sh
+Usage: hbase-daemon.sh [--config <conf-dir>] [--autostart-window-size <window size in hours>] [--autostart-window-retry-limit <retry count limit for autostart>] (start|stop|restart|autostart|autorestart|foreground_start|status) <hbase-command> <args...>
+1
+Usage: hbase-daemon.sh [--config <conf-dir>] [--autostart-window-size <window size in hours>] [--autostart-window-retry-limit <retry count limit for autostart>] (start|stop|restart|autostart|autorestart|foreground_start|status) <hbase-command> <args...>
+
+stopping master, logging to /work/bin/../logs/hbase-user-master-{host}.out
+no master to stop because no pid file /tmp/hbase-user-master.pid
+0
+hbase-user-master-H.log
+hbase-user-master-H.out
+bash: bin/start-hbase.sh: No such file or directory
+bash: bin/region_mover.rb: No such file or directory
+== exit: 0
+
+== stderr
+/work/bin/hbase-config.sh: line 210: [: : integer expression expected
+/work/bin/hbase-config.sh: line 210: [: : integer expression expected
+/work/bin/hbase-config.sh: line 210: [: : integer expression expected
+/work/bin/hbase-config.sh: line 210: [: : integer expression expected
+/work/bin/hbase-config.sh: line 210: [: : integer expression expected
+/work/bin/hbase-config.sh: line 210: [: : integer expression expected
+/work/bin/hbase-config.sh: line 210: [: : integer expression expected
+bin/hbase-daemon.sh: line 92: kill: ({pid}) - No such process
+/work/bin/hbase-config.sh: line 210: [: : integer expression expected
+bin/hbase-config.sh: line 210: [: : integer expression expected
+
+== /work/.case 0755 directory now
+== /work/bin 0755 directory now
+== /work/conf 0755 directory now
+== /work/jdk 0755 directory now
+== /work/jdk/bin 0755 directory now
