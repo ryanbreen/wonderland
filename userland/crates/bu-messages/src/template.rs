@@ -15,7 +15,7 @@ pub enum Piece<'a> {
 pub struct Form {
     /// The letter: `s` or `c` for text, and another one for a number.
     pub(crate) kind: u8,
-    /// In columns of a terminal.
+    /// In bytes, as C counts it.
     pub(crate) width: usize,
     precision: Option<usize>,
     pub(crate) is_left: bool,
@@ -53,9 +53,10 @@ impl Form {
     /// A whole number as printf(3) writes it, but for the spaces around it. `bits` is it without a sign, in
     /// the size of its type, as C takes it for `%u`, `%o`, and `%x`.
     pub(crate) fn number(self, value: i128, bits: u128) -> String {
+        // To take it here would bring 40 KB for fractions into every program that writes a number.
+        debug_assert!(self.kind != b'f', "%f takes a fraction: make the number an f64");
         let (mark, digits) = match self.kind {
             b'c' => return u32::try_from(bits).ok().and_then(char::from_u32).map(character).unwrap_or_default(),
-            b'f' => return self.fraction(value as f64),
             b'u' => ("", bits.to_string()),
             b'o' => ("", format!("{bits:o}")),
             b'x' => ("0x", format!("{bits:x}")),
@@ -330,10 +331,9 @@ mod tests {
             "[%.1f%%]", 66.66 => "[66.7%]";
             "[%07.2f]", -1.5 => "[-001.50]";
             "[%.0f]", 9.6 => "[10]";
-            "[%.1f]", 3 => "[3.0]";
             "[%d]", 3.9 => "[3]";
-            // Text has a width too, in columns.
-            "[%6s]", "日本" => "[  日本]";
+            // Text has a width too, in bytes.
+            "[%8s]", "日本" => "[  日本]";
             "[%-6s]", "ab" => "[ab    ]";
             "[%2s]", "abc" => "[abc]";
             "[%s]", u64::MAX => "[18446744073709551615]";

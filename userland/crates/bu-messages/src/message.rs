@@ -213,11 +213,7 @@ impl<T: Part + ?Sized> Part for std::rc::Rc<T> {
 }
 impl Part for Message {
     fn put(&self, out: &mut Message, form: Form) {
-        let gap = match form.width {
-            0 => 0,
-            width => width.saturating_sub(self.columns()),
-        };
-        let spaces = std::iter::repeat_n(b' ', gap);
+        let spaces = std::iter::repeat_n(b' ', form.width.saturating_sub(self.bytes.len()));
         if !form.is_left {
             out.bytes.extend(spaces.clone());
         }

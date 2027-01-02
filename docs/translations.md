@@ -160,7 +160,8 @@ what the functions of `bu-quote` return. For `%c`, give the number of the charac
   places for one reason, one function of its own has the `raw`, as `seen` in `make` and `wget`.
 - A number obeys the English template as in C: `%d`, `%u`, `%o`, `%x`, `%c`, and `%f` with `0`, `-`, `+`, `#`, a width, and a precision. So give the number
   itself, never a text that you made of it. What C could not write here does not compile: an unknown letter, `'`, or a precision for text.
-  A width counts for text too, in columns. `%s` takes a number as well, as it is. A translation has a say in the order of the parts alone.
+  For `%f`, make a whole number an `f64` first.
+  A width counts for text too, in bytes as there. `%s` takes a number as well, as it is. A translation has a say in the order of the parts alone.
 - An `io::Error` can have a message inside. As text, by `{error}` or `to_string()`, it would be UTF-8 in every locale.
   `scripts/check.py` names each such place of a command that is brought over. Where an error can have no message, a comment
   `// Display: why` in the line above says so.
