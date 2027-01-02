@@ -38,7 +38,7 @@ A DATE is a number of days since 1970, a date such as 2031-01-31, 31 Jan 2031, o
 
 Next month, next year, next week, next day, and next Friday are one ahead, as [date(1)](date.md) and everybody else mean them. The original goes two ahead: on December 27, its next month is February 27. This difference is deliberate, because an account would otherwise stay open for longer than its administrator meant.
 
-The files of a new home come from `/etc/skel`, and then from `/usr/etc/skel` those that `/etc/skel` does not have. A link is copied as a link, and one that leads into the skeleton leads to the same place in the home.
+The files of a new home come from `/etc/skel`, and then from `/usr/etc/skel` those that `/etc/skel` does not have. They keep their times. A link is copied as a link, and one that leads into the skeleton leads to the same place in the home.
 
 An ordinary account gets a range of subordinate user IDs and one of group IDs if `/etc/subuid` and `/etc/subgid` exist. It is the first free range of `SUB_UID_COUNT` or `SUB_GID_COUNT` IDs, 65536 unless login.defs(5) has another number, and a count of 0 gives none. Without a free range, or with a wrong number in login.defs(5), there is no account, and the exit status is 16 for user IDs and 18 for group IDs.
 

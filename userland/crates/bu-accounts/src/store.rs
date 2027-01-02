@@ -164,7 +164,10 @@ impl Lock {
             .truncate(false)
             .mode(0o600)
             .open(&path))?;
-        let before = checked_as(&path, false, 0o600, ids)?;
+        // Nobody but its owner can open it, so its group does not count. It is the one
+        // of the first program that wrote here, and chage is often set-group-ID.
+        let group = io(fs::symlink_metadata(&path))?.gid();
+        let before = checked_as(&path, false, 0o600, (ids.0, group))?;
         let opened = io(file.metadata())?;
         if (before.dev(), before.ino()) != (opened.dev(), opened.ino()) {
             return Err(tr!("password lock changed during open"));
@@ -993,4 +996,31 @@ pub fn reconcile_system(root: &Path, checkpoint: &mut dyn FnMut() -> Result<()>)
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// chage(1) is often set-group-ID. When it makes the lock file, the file has that group.
+    #[test]
+    fn the_group_of_the_lock_does_not_count() {
+        let root = std::env::temp_dir().join(format!("accounts-lock-{}", std::process::id()));
+        fs::create_dir_all(root.join("etc")).unwrap();
+        fs::set_permissions(root.join("etc"), fs::Permissions::from_mode(0o755)).unwrap();
+        let own = fs::metadata(root.join("etc")).unwrap();
+        let path = root.join("etc/.pwd.lock");
+        fs::write(&path, "").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let groups = bu_sys::accounts::session::groups();
+        let other = groups.into_iter().find(|group| *group != own.gid()).or((own.uid() == 0).then_some(42));
+        if let Some(other) = other {
+            std::os::unix::fs::chown(&path, None, Some(other)).unwrap();
+            assert!(Lock::acquire_as(&root, (own.uid(), own.gid())).is_ok());
+        }
+        // Everybody who can open it can hold it, and then no account changes.
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+        assert!(Lock::acquire_as(&root, (own.uid(), own.gid())).is_err());
+        fs::remove_dir_all(&root).unwrap();
+    }
 }
