@@ -679,7 +679,28 @@ impl Editor {
     /// Run what is to be done at the end.
     pub fn leave(&mut self, out: &mut dyn Write) {
         let quit = std::mem::take(&mut self.quit);
-        for event in ["BufWinLeave", "BufUnload", "VimLeavePre", "VimLeave"] {
+        // The windows are still there, so that a session can be written.
+        for event in ["BufWinLeave", "BufUnload"] {
+            let mut files = match event {
+                _ if !self.awaits(event) => Vec::new(),
+                "BufUnload" => self.loaded(),
+                _ => {
+                    let mut all = self.windows_now(out).unwrap_or_default();
+                    all.sort_by_key(|shape| (shape.page, shape.number));
+                    all.iter().map(|shape| shape.file).collect()
+                }
+            };
+            let mut seen = std::collections::HashSet::new();
+            files.retain(|&file| seen.insert(file));
+            for file in files {
+                let name = self.name_of(file).unwrap_or_default().to_vec();
+                if let Err(error) = self.fire_of(event, &name, file, out) {
+                    // The editor ends all the same.
+                    let _ = self.report(error, out);
+                }
+            }
+        }
+        for event in ["VimLeavePre", "VimLeave"] {
             let name = self.name.clone();
             if let Err(error) = self.fire(event, &name, out) {
                 // The editor ends all the same.

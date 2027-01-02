@@ -97,12 +97,18 @@ impl Visual {
     /// Compare the texts of all windows of the first page: the option -d.
     pub(crate) fn compare_all(&mut self) {
         for place in self.places() {
+            // Measured: each cursor stays where its file has it until the first one moves.
             match place.id == self.windows.current {
-                true => self.editor.compare_from_start(),
-                false => drop(self.in_window(&place, |vi| vi.editor.compare_from_start())),
+                true => self.start_beside(),
+                false => drop(self.in_window(&place, Visual::start_beside)),
             }
         }
         self.compare_windows();
+    }
+
+    fn start_beside(&mut self) {
+        self.editor.compare_from_start();
+        self.leads = self.editor.flag("cursorbind");
     }
 
     /// A key after z about folds, which goes for the other windows of a comparison too: Vim's

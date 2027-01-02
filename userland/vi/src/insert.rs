@@ -4,13 +4,14 @@ use crate::digraph::{Pair, Taken};
 use crate::edit::{
     word, Result, Text, Visual, ESCAPE, EXPRESSION, LEAVE, NO_CHARACTER, NO_COMMAND,
 };
+use crate::format::ends_short;
 use crate::motion::{blank, next, prev, Keys, Pos, Shape};
 use crate::operate::{MOST_TEXT, TOO_LONG};
 use bu_bytes::ByteSlice;
 use bu_lines::{
     comments::{numbered, After, End},
     settings::pairs,
-    RegisterShape,
+    RegisterShape, Stops,
 };
 use bu_screen::Key;
 
@@ -1176,7 +1177,7 @@ impl Visual {
         }
         while end < line.len() && col < to {
             let after = next(line, end);
-            col = columns.width(&line[..after]);
+            col = columns.width_from(&line[end..after], col);
             if col > to && line[end] == b'\t' {
                 // A tab gets narrower, and what comes after it stays.
                 return (end, 0);
@@ -1189,26 +1190,22 @@ impl Visual {
     /// What a Tab adds at the cursor.
     fn tab(&self) -> Vec<u8> {
         let line = &self.line(self.pos.row)[..self.pos.col];
-        let step = self.tab_step(line);
+        let stops = self.tab_stops(line);
         let column = self.columns().width(line);
-        if step == self.editor.num("tabstop") && !self.editor.flag("expandtab") {
+        if stops == self.editor.stops() && !self.editor.flag("expandtab") {
             b"\t".to_vec()
         } else {
-            vec![b' '; step - column % step]
+            vec![b' '; stops.after(column) - column]
         }
     }
 
-    /// How far apart the places are that a Tab after this text goes to.
-    fn tab_step(&self, before: &[u8]) -> usize {
-        let soft = self.editor.num("softtabstop");
+    /// The places that a Tab after this text goes to.
+    fn tab_stops(&self, before: &[u8]) -> Stops {
         if self.editor.flag("smarttab") && before.iter().all(blank) {
-            self.editor.shift_width()
-        } else if soft > 0 {
-            soft
-        } else {
-            self.editor.num("tabstop")
+            return self.editor.shift_stops();
         }
-        .max(1)
+        let soft = self.editor.soft_stops();
+        soft.unwrap_or_else(|| self.editor.stops())
     }
 
     /// Without expandtab, use tabs for the blanks before the cursor.
@@ -1250,8 +1247,8 @@ impl Visual {
                 Some(open) => self.indent_after(self.line(open.row), false),
                 None => {
                     let width = self.columns().width(&line[..p.col]);
-                    let step = self.editor.shift_width();
-                    self.editor.gap(0, width.saturating_sub(1) / step * step)
+                    let steps = self.editor.shift_stops();
+                    self.editor.gap(0, steps.back(width.saturating_sub(1)))
                 }
             }
         };
@@ -1306,17 +1303,31 @@ impl Visual {
                 false => None,
             };
             let lone = self.editor.formats(b'1');
+            // Only a blank of this insertion counts.
+            let given = self.editor.formats(b'v');
+            let sentences = self.editor.formats(b'p');
             let mut found = None;
+            // The column of a place in the line, which is read once.
+            let (mut col, mut measured) = (0, 0);
             for (i, b) in line[..p.col].iter().enumerate().skip(item.unwrap_or(text)) {
                 if !blank(b) || i > 0 && blank(&line[i - 1]) {
                     continue;
                 }
+                let start = self.insertion.start;
+                if given && (p.row, i) < (start.row, start.col) {
+                    continue;
+                }
+                if sentences && ends_short(&line[..i], &line[i..p.col]) {
+                    continue;
+                }
                 let letter = prev(line, i);
-                if lone && found.is_some() && letter > 0 && blank(&line[letter - 1]) {
+                if lone && (letter <= text || blank(&line[letter - 1])) {
                     // A word of one letter goes with the word after it.
                     continue;
                 }
-                let fits = columns.width(&line[..i]) <= limit;
+                col = columns.width_from(&line[measured..i], col);
+                measured = i;
+                let fits = col <= limit;
                 if fits || found.is_none() {
                     found = Some(i);
                 }
@@ -1340,7 +1351,12 @@ impl Visual {
             }
             let line = self.line(p.row);
             let tail = [indent.as_slice(), &line[after..]].concat();
-            let head = Text::from(&line[..at]);
+            // A blank at the end of a line says that the paragraph goes on.
+            let ends = match self.editor.formats(b'w') {
+                true => after,
+                false => at,
+            };
+            let head = Text::from(&line[..ends]);
             let col = p.col.saturating_sub(after) + indent.len();
             self.editor
                 .buffer
@@ -1487,20 +1503,24 @@ impl Visual {
             }
         } else {
             let before = &line[..p.col];
-            let step = self.tab_step(before);
+            let places = self.tab_stops(before);
             let mut start = prev(line, p.col);
             let mut fill = 0;
             // A space that was typed goes alone.
             let typed = self.insertion.typed.last() == Some(&b' ');
-            let stops = self.editor.num("softtabstop") > 0 && !typed
+            let stops = self.editor.soft_stops().is_some() && !typed
                 || self.editor.flag("smarttab") && before.iter().all(blank);
             if stops && blank(&line[start]) {
                 // Back to the place before, which can be inside a tab.
                 let columns = self.columns();
-                let wanted = (columns.width(before) - 1) / step * step;
-                while start > 0 && blank(&line[start - 1]) && columns.width(&line[..start]) > wanted
-                {
-                    start -= 1;
+                let wanted = places.back(columns.width(before) - 1);
+                let blanks = line[..start].iter().rev().take_while(|b| blank(b)).count();
+                if columns.width(&line[..start]) > wanted {
+                    let near = columns
+                        .cells_of(&line[..start])
+                        .take_while(|(_, col, _)| *col <= wanted);
+                    let near = near.last().map_or(0, |(at, ..)| at);
+                    start = near.max(start - blanks);
                 }
                 fill = wanted.saturating_sub(columns.width(&line[..start]));
             }
@@ -1578,7 +1598,7 @@ impl Visual {
         let old = line.iter().take_while(|b| blank(b)).count();
         let columns = self.columns();
         let width = columns.width(&line[..old]);
-        let step = self.editor.shift_width();
+        let steps = self.editor.shift_stops();
         // "0" or "^" before Ctrl-D takes all of the indent.
         let mark = !right
             && p.col == old + 1
@@ -1586,9 +1606,9 @@ impl Visual {
             && self.insertion.typed.last() == Some(&line[old]);
         let kept = (mark && line[old] == b'^').then(|| line[..old].to_vec());
         let width = match right {
-            true => (width / step + 1) * step,
+            true => steps.after(width),
             false if mark || width == 0 => 0,
-            false => (width - 1) / step * step,
+            false => steps.back(width - 1),
         };
         let rest = old + usize::from(mark);
         let mut indent = self.editor.indent(line, width);
@@ -1657,7 +1677,7 @@ impl Visual {
         if text.len().saturating_mul(copies) > MOST_TEXT {
             return Err(TOO_LONG);
         }
-        let indents = self.indents() || self.editor.num("softtabstop") > 0;
+        let indents = self.indents() || self.editor.soft_stops().is_some();
         let wraps = self.editor.num("textwidth") + self.editor.num("wrapmargin") > 0;
         let plain = !indents && !wraps && !self.editor.flag("expandtab") && !self.insertion.replace;
         if copies > 0 && plain && turns.is_empty() && (!text.is_empty() || self.insertion.open) {
@@ -1698,7 +1718,8 @@ impl Visual {
                 let line = self.line(start.row).get(start.col..).unwrap_or_default();
                 text = line[..text.len().min(line.len())].to_vec();
             }
-            if !text.contains(&b'\n') {
+            // Without text the other lines stay as they are.
+            if !text.is_empty() && !text.contains(&b'\n') {
                 for row in rows.into_iter().skip(1) {
                     let Some(col) = self.edge(row, edge)? else {
                         continue;

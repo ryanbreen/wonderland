@@ -3,7 +3,8 @@
 
 It runs once, while the image is built, after apt has installed the packages with the originals.
 FOLDER is what scripts/install.sh makes: a program for each command, and a link for each second name.
-It goes to /usr/lib/wonderland/bin. For each command NAME of the repository's README:
+It goes to /usr/lib/wonderland/bin, but for its folder languages, which goes where the commands with more
+rights than their caller look for it too, /usr/share/wonderland. For each command NAME of the repository's README:
 
   /usr/bin/NAME               leads to our program there, or whatever the path of the original is
   /usr/lib/debian/bin/NAME    the original, moved there by dpkg-divert, which also makes dpkg put
@@ -175,7 +176,7 @@ def alternatives(names, target):
         if query.returncode:
             continue  # It follows another name, as updatedb follows locate.
         head, _, choices = query.stdout.partition("\n\n")
-        links = dict(re.findall(r"^ (\S+) (\S+)$", head.split("Slaves:")[1].split("Status:")[0], re.M))
+        links = dict(re.findall(r"^ (\S+) (\S+)$", head.partition("Slaves:")[2].split("Status:")[0], re.M))
         value = re.search(r"^Value: (.+)$", head, re.M)[1]
         chosen = next(part for part in choices.split("\n\n") if part.startswith(f"Alternative: {value}\n"))
         follows = re.findall(r"^ (\S+) (\S+)$", chosen.partition("Slaves:")[2], re.M)
@@ -314,6 +315,10 @@ def glob(name):
     return name.replace("[", "[[]")
 
 
+def languages(made, to="/usr/share/wonderland/languages"):
+    shutil.copytree(made, to, copy_function=shutil.copyfile)
+
+
 def program(built, path):
     shutil.copy2(built, path)
     os.chmod(path, 0o755)
@@ -327,7 +332,9 @@ def main():
     if missing:
         sys.exit(f"install.py: {sys.argv[1]} does not have {' '.join(sorted(missing))}")
     shutil.copytree(sys.argv[1], OURS + "/bin", symlinks=True, copy_function=program,
-                    ignore=lambda *_: LEFT_OUT)
+                    # The second is the list of scripts/install.sh.
+                    ignore=lambda *_: [*LEFT_OUT, ".wonderland", "languages"])
+    languages(sys.argv[1] + "/languages")
     for one in found:
         if one.name in ANSWERS:
             ours = ANSWERS[one.name]

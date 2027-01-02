@@ -18,12 +18,12 @@
     {
       "path": "run",
       "kind": "file",
-      "text": "screen -t loud /bin/sh loud\nsleep 0.3\nscreen -X at 1 monitor on\nsleep 1\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+      "text": "screen -t loud /bin/sh loud\nsleep 0.3\nscreen -X at 1 monitor on\n: > go\nsleep 1\nprintf '\\033[23;1H-- end --'\nread -r _\n"
     },
     {
       "path": "loud",
       "kind": "file",
-      "text": "sleep 0.5\necho text\nsleep 5\n"
+      "text": "until [ -e go ]; do sleep 0.1; done\necho text\nsleep 5\n"
     }
   ]
 }

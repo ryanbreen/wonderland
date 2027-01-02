@@ -1,0 +1,320 @@
+# Russian messages of Wonderland: what all commands have in common, and the C library.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: ru\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "write error"
+msgstr "ошибка записи"
+
+msgid "Try '%s --help' for more information."
+msgstr "«%s --help» выводит подробные сведения."
+
+msgid "invalid argument %s for %s"
+msgstr "неверный аргумент %s для %s"
+
+msgid "ambiguous argument %s for %s"
+msgstr "неоднозначный аргумент %s для %s"
+
+msgid "Valid arguments are:"
+msgstr "Допустимые аргументы:"
+
+msgid "`"
+msgstr "«"
+
+msgid "'"
+msgstr "»"
+
+msgid "Operation not permitted"
+msgstr "Операция не разрешена"
+
+msgid "No such file or directory"
+msgstr "Нет такого файла или каталога"
+
+msgid "No such process"
+msgstr "Нет такого процесса"
+
+msgid "Interrupted system call"
+msgstr "Системный вызов прерван"
+
+msgid "Input/output error"
+msgstr "Ошибка ввода-вывода"
+
+msgid "No such device or address"
+msgstr "Нет такого устройства или адреса"
+
+msgid "Argument list too long"
+msgstr "Слишком длинный список аргументов"
+
+msgid "Exec format error"
+msgstr "Неверный формат исполняемого файла"
+
+msgid "Bad file descriptor"
+msgstr "Неверный дескриптор файла"
+
+msgid "No child processes"
+msgstr "Нет дочерних процессов"
+
+msgid "Resource temporarily unavailable"
+msgstr "Ресурс временно недоступен"
+
+msgid "Cannot allocate memory"
+msgstr "Не удаётся выделить память"
+
+msgid "Permission denied"
+msgstr "Отказано в доступе"
+
+msgid "Bad address"
+msgstr "Неверный адрес"
+
+msgid "Block device required"
+msgstr "Требуется блочное устройство"
+
+msgid "Device or resource busy"
+msgstr "Устройство или ресурс занято"
+
+msgid "File exists"
+msgstr "Файл уже существует"
+
+msgid "Invalid cross-device link"
+msgstr "Неверная ссылка между устройствами"
+
+msgid "No such device"
+msgstr "Нет такого устройства"
+
+msgid "Not a directory"
+msgstr "Это не каталог"
+
+msgid "Is a directory"
+msgstr "Это каталог"
+
+msgid "Invalid argument"
+msgstr "Неверный аргумент"
+
+msgid "Too many open files in system"
+msgstr "Слишком много открытых файлов в системе"
+
+msgid "Too many open files"
+msgstr "Слишком много открытых файлов"
+
+msgid "Inappropriate ioctl for device"
+msgstr "ioctl не подходит для устройства"
+
+msgid "Text file busy"
+msgstr "Файл программы занят"
+
+msgid "File too large"
+msgstr "Файл слишком велик"
+
+msgid "No space left on device"
+msgstr "На устройстве нет места"
+
+msgid "Illegal seek"
+msgstr "Сдвиг в файле невозможен"
+
+msgid "Read-only file system"
+msgstr "Файловая система только для чтения"
+
+msgid "Too many links"
+msgstr "Слишком много ссылок"
+
+msgid "Broken pipe"
+msgstr "Канал без читателя"
+
+msgid "Numerical argument out of domain"
+msgstr "Числовой аргумент вне области определения"
+
+msgid "Numerical result out of range"
+msgstr "Числовой результат вне диапазона"
+
+msgid "Resource deadlock avoided"
+msgstr "Взаимная блокировка предотвращена"
+
+msgid "File name too long"
+msgstr "Слишком длинное имя файла"
+
+msgid "No locks available"
+msgstr "Нет доступных блокировок"
+
+msgid "Function not implemented"
+msgstr "Функция отсутствует"
+
+msgid "Directory not empty"
+msgstr "Каталог не пуст"
+
+msgid "Too many levels of symbolic links"
+msgstr "Слишком много уровней символьных ссылок"
+
+msgid "Device not a stream"
+msgstr "Устройство не является потоком"
+
+msgid "Protocol error"
+msgstr "Ошибка протокола"
+
+msgid "Value too large for defined data type"
+msgstr "Значение слишком велико для типа данных"
+
+msgid "Invalid or incomplete multibyte or wide character"
+msgstr "Неверный или неполный многобайтовый символ"
+
+msgid "Too many users"
+msgstr "Слишком много пользователей"
+
+msgid "Socket operation on non-socket"
+msgstr "Операция сокета не с сокетом"
+
+msgid "Message too long"
+msgstr "Слишком длинное сообщение"
+
+msgid "Protocol not available"
+msgstr "Протокол недоступен"
+
+msgid "Protocol not supported"
+msgstr "Протокол не поддерживается"
+
+msgid "Socket type not supported"
+msgstr "Тип сокета не поддерживается"
+
+msgid "Operation not supported"
+msgstr "Операция не поддерживается"
+
+msgid "Protocol family not supported"
+msgstr "Семейство протоколов не поддерживается"
+
+msgid "Address family not supported by protocol"
+msgstr "Семейство адресов не поддерживается протоколом"
+
+msgid "Address already in use"
+msgstr "Адрес уже используется"
+
+msgid "Cannot assign requested address"
+msgstr "Не удаётся назначить запрошенный адрес"
+
+msgid "Network is down"
+msgstr "Сеть выключена"
+
+msgid "Network is unreachable"
+msgstr "Сеть недоступна"
+
+msgid "Network dropped connection on reset"
+msgstr "Сеть разорвала соединение при сбросе"
+
+msgid "Connection reset by peer"
+msgstr "Соединение сброшено другой стороной"
+
+msgid "No buffer space available"
+msgstr "Нет места в буферах"
+
+msgid "Transport endpoint is already connected"
+msgstr "Сокет уже соединён"
+
+msgid "Transport endpoint is not connected"
+msgstr "Сокет не соединён"
+
+msgid "Connection timed out"
+msgstr "Истекло время ожидания соединения"
+
+msgid "Connection refused"
+msgstr "В соединении отказано"
+
+msgid "Host is down"
+msgstr "Узел выключен"
+
+msgid "No route to host"
+msgstr "Нет маршрута до узла"
+
+msgid "Operation already in progress"
+msgstr "Операция уже выполняется"
+
+msgid "Operation now in progress"
+msgstr "Операция сейчас выполняется"
+
+msgid "Stale file handle"
+msgstr "Устаревшая ссылка на файл"
+
+msgid "Disk quota exceeded"
+msgstr "Превышена дисковая квота"
+
+msgid "No medium found"
+msgstr "Носитель не найден"
+
+msgid "Wrong medium type"
+msgstr "Неверный тип носителя"
+
+msgid "Operation canceled"
+msgstr "Операция отменена"
+
+msgid "Hangup"
+msgstr "Обрыв линии"
+
+msgid "Interrupt"
+msgstr "Прерывание"
+
+msgid "Quit"
+msgstr "Выход"
+
+msgid "Illegal instruction"
+msgstr "Недопустимая инструкция"
+
+msgid "Trace/breakpoint trap"
+msgstr "Точка останова"
+
+msgid "Aborted"
+msgstr "Аварийное завершение"
+
+msgid "Bus error"
+msgstr "Ошибка шины"
+
+msgid "Floating point exception"
+msgstr "Ошибка вычислений с плавающей запятой"
+
+msgid "Killed"
+msgstr "Убит"
+
+msgid "Segmentation fault"
+msgstr "Ошибка сегментации"
+
+msgid "Alarm clock"
+msgstr "Будильник"
+
+msgid "Terminated"
+msgstr "Завершён"
+
+msgid "User defined signal 1"
+msgstr "Сигнал пользователя 1"
+
+msgid "User defined signal 2"
+msgstr "Сигнал пользователя 2"
+
+msgid "Stack fault"
+msgstr "Ошибка стека"
+
+msgid "CPU time limit exceeded"
+msgstr "Превышено время процессора"
+
+msgid "File size limit exceeded"
+msgstr "Превышен размер файла"
+
+msgid "Virtual timer expired"
+msgstr "Виртуальный таймер истёк"
+
+msgid "Profiling timer expired"
+msgstr "Таймер профилирования истёк"
+
+msgid "I/O possible"
+msgstr "Возможен ввод-вывод"
+
+msgid "Power failure"
+msgstr "Сбой питания"
+
+msgid "Bad system call"
+msgstr "Неверный системный вызов"
+
+msgid "Unknown signal"
+msgstr "Неизвестный сигнал"
+
+msgid "POLL"
+msgstr "POLL"

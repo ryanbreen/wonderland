@@ -1103,6 +1103,23 @@ fn a_normal_diff_without_blanks_on_empty_lines() {
         assert_eq!((text.as_str(), run.status.code()), (after, Some(0)), "{change}");
     }
 }
+/// With nothing to write, the run does not wait for a reader of the output.
+#[test]
+fn a_refused_file_waits_for_no_reader() {
+    let tree = Tree::new("no-reader", &[("text", "old\n")]);
+    std::os::unix::fs::symlink("text", tree.0.join("link")).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(tree.0.join("out")).status();
+    assert!(made.unwrap().success());
+    let hunk = "--- link\n+++ link\n@@ -1 +1 @@\n-old\n+new\n";
+    for text in ["", hunk] {
+        assert_eq!(tree.patch(text, &["-r", "-", "-o", "out", "link"]).0, Some(1));
+    }
+    // An empty result is one that nobody gets, which is an error.
+    std::fs::write(tree.0.join("empty"), "").unwrap();
+    assert_eq!(tree.patch("", &["-o", "out", "empty"]).0, Some(2));
+    let hunk = "--- text\n+++ text\n@@ -1 +0,0 @@\n-old\n";
+    assert_eq!(tree.patch(hunk, &["-o", "out", "text"]).0, Some(2));
+}
 
 /// Damaged names must not make a change disappear without a word.
 #[test]

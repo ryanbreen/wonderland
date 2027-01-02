@@ -1,0 +1,602 @@
+# Japanese messages of Wonderland: ls, cp, mv, and install.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: ja\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "cannot access %s"
+msgstr "%s にアクセスできません"
+
+msgid "cannot read symbolic link %s"
+msgstr "シンボリックリンク %s を読めません"
+
+msgid "cannot open directory %s"
+msgstr "ディレクトリ %s を開けません"
+
+msgid "reading directory %s"
+msgstr "ディレクトリ %s の読み込み"
+
+msgid "%s: not listing already-listed directory"
+msgstr "%s: すでに表示したディレクトリなので表示しません"
+
+msgid "invalid time style format %s"
+msgstr "時刻スタイルの形式 %s が正しくありません"
+
+msgid "unrecognized prefix: %s"
+msgstr "不明な接頭辞: %s"
+
+msgid "unparsable value for LS_COLORS environment variable"
+msgstr "環境変数 LS_COLORS の値を解釈できません"
+
+msgid "time out of range"
+msgstr "時刻が範囲外です"
+
+msgid "invalid line width"
+msgstr "行幅が正しくありません"
+
+msgid "invalid tab size"
+msgstr "タブ幅が正しくありません"
+
+msgid "ignoring invalid width in environment variable COLUMNS: %s"
+msgstr "環境変数 COLUMNS の正しくない幅を無視します: %s"
+
+msgid "ignoring invalid tab size in environment variable TABSIZE: %s"
+msgstr "環境変数 TABSIZE の正しくないタブ幅を無視します: %s"
+
+msgid "ignoring invalid value of environment variable QUOTING_STYLE: %s"
+msgstr "環境変数 QUOTING_STYLE の正しくない値を無視します: %s"
+
+msgid "--dired and --zero are incompatible"
+msgstr "--dired と --zero は同時に使えません"
+
+msgid "  - +FORMAT (e.g., +%H:%M) for a 'date'-style format"
+msgstr "  - +形式 (例: +%H:%M) は「date」と同じ形式"
+
+msgid "Usage:"
+msgstr "使い方:"
+
+msgid "List files or the contents of directories. The default operand is ."
+msgstr "ファイルやディレクトリの中身を一覧します。引数がなければ . です。"
+
+msgid "Include hidden entries, with or without . and .."
+msgstr "隠れた項目を表示 (. と .. を含む、または含まない)"
+
+msgid "Show directory names only, or recurse into directories"
+msgstr "ディレクトリ名だけを表示、または中もたどる"
+
+msgid "Omit backup names or names matching GLOB"
+msgstr "バックアップ名や GLOB に合う名前を省く"
+
+msgid "Follow operand links or all links"
+msgstr "引数のリンク、またはすべてのリンクをたどる"
+
+msgid "Choose lines, columns, rows or a comma list"
+msgstr "1 列、縦並び、横並び、またはコンマ区切りを選ぶ"
+
+msgid "Show details, numeric IDs, omit owner or omit group"
+msgstr "詳細や数値の ID を表示、または所有者やグループを省く"
+
+msgid "Show blocks, inode numbers, binary units or KiB blocks"
+msgstr "ブロック数、inode 番号、2 進の単位、KiB ブロックを表示"
+
+msgid "Select display units"
+msgstr "表示の単位を選ぶ"
+
+msgid "Order by time, size, version, extension or disk order"
+msgstr "時刻、サイズ、バージョン、拡張子、またはディスク上の順で並べる"
+
+msgid "Reverse order or put directories first"
+msgstr "逆順にする、またはディレクトリを先に表示"
+
+msgid "Select access or change time and date format"
+msgstr "アクセス時刻か変更時刻、および日付の形式を選ぶ"
+
+msgid "Mark types, directories or use LS_COLORS"
+msgstr "種類やディレクトリに印を付ける、または LS_COLORS を使う"
+
+msgid "Escape, print literally, quote, or mask control characters"
+msgstr "制御文字を符号、そのまま、引用で表示、または隠す"
+
+msgid "Emit editor offsets or terminal file links"
+msgstr "エディタ用の位置、または端末用のファイルリンクを出力"
+
+msgid "Set line width or tab spacing"
+msgstr "行幅またはタブ幅を設定"
+
+msgid "Show usage or release information"
+msgstr "使い方またはバージョンを表示"
+
+msgid "total"
+msgstr "合計"
+
+msgid "%s%s argument '%s' too large"
+msgstr "%s%s の引数「%s」が大きすぎます"
+
+msgid "invalid %s%s argument '%s'"
+msgstr "%s%s の引数「%s」が正しくありません"
+
+msgid "invalid suffix in %s%s argument '%s'"
+msgstr "%s%s の引数「%s」の接尾辞が正しくありません"
+
+msgid " (backup: %s)"
+msgstr " (バックアップ: %s)"
+
+msgid "renamed %s -> %s"
+msgstr "名前を変更しました: %s -> %s"
+
+msgid "exchanged %s <-> %s"
+msgstr "入れ替えました: %s <-> %s"
+
+msgid "copied %s -> %s"
+msgstr "コピーしました: %s -> %s"
+
+msgid "created directory %s"
+msgstr "ディレクトリ %s を作りました"
+
+msgid "removed %s"
+msgstr "%s を削除しました"
+
+msgid "removed directory %s"
+msgstr "ディレクトリ %s を削除しました"
+
+msgid "skipped %s"
+msgstr "%s を飛ばしました"
+
+msgid "creating directory %s"
+msgstr "ディレクトリ %s を作ります"
+
+msgid "cp files at DEST or use -t DIRECTORY before sources."
+msgstr "ファイルを「宛先」へコピーします。コピー元の前に -t ディレクトリ と書くこともできます。"
+
+msgid "install files at DEST or use -t DIRECTORY before sources."
+msgstr "ファイルを「宛先」へコピーして属性を設定します。コピー元の前に -t ディレクトリ と書くこともできます。"
+
+msgid "mv files at DEST or use -t DIRECTORY before sources."
+msgstr "ファイルの名前を変えるか「宛先」へ移動します。移動元の前に -t ディレクトリ と書くこともできます。"
+
+msgid "WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled"
+msgstr "警告: --preserve-context を無視します。このカーネルに SELinux はありません"
+
+msgid "cannot make both hard and symbolic links"
+msgstr "ハードリンクとシンボリックリンクを同時には作れません"
+
+msgid "multiple target directories specified"
+msgstr "宛先ディレクトリが複数指定されています"
+
+msgid "invalid mode %s"
+msgstr "モード %s が正しくありません"
+
+msgid "invalid user %s"
+msgstr "ユーザー %s が正しくありません"
+
+msgid "invalid group %s"
+msgstr "グループ %s が正しくありません"
+
+msgid "warning: ignoring --context; it requires an SELinux-enabled kernel"
+msgstr "警告: --context を無視します。SELinux のあるカーネルが必要です"
+
+msgid "--reflink can be used only with --sparse=auto"
+msgstr "--reflink は --sparse=auto とだけ使えます"
+
+msgid "cannot preserve security context without an SELinux-enabled kernel"
+msgstr "SELinux のあるカーネルでなければセキュリティコンテキストは保持できません"
+
+msgid "missing file operand"
+msgstr "ファイルの指定がありません"
+
+msgid "the strip option may not be used when installing a directory"
+msgstr "ディレクトリを作るときに --strip は使えません"
+
+msgid "target directory not allowed when installing a directory"
+msgstr "ディレクトリを作るときに宛先ディレクトリは指定できません"
+
+msgid "extra operand %s"
+msgstr "余分な引数 %s"
+
+msgid "options --compare (-C) and --preserve-timestamps are mutually exclusive"
+msgstr "--compare (-C) と --preserve-timestamps は同時に使えません"
+
+msgid "options --compare (-C) and --strip are mutually exclusive"
+msgstr "--compare (-C) と --strip は同時に使えません"
+
+msgid "WARNING: ignoring --strip-program option as -s option was not specified"
+msgstr "警告: -s がないので --strip-program を無視します"
+
+msgid "cannot combine --backup with --exchange, -n, or --update=none-fail"
+msgstr "--backup は --exchange、-n、--update=none-fail と同時に使えません"
+
+msgid "--backup is mutually exclusive with -n or --update=none-fail"
+msgstr "--backup は -n や --update=none-fail と同時に使えません"
+
+msgid "the --compare (-C) option is ignored when you specify a mode with non-permission bits"
+msgstr "モードにアクセス権以外のビットがあると --compare (-C) は無視されます"
+
+msgid "cannot change owner and permissions of %s"
+msgstr "%s の所有者とアクセス権を変更できません"
+
+msgid "cannot create directory %s"
+msgstr "ディレクトリ %s を作れません"
+
+msgid "cannot combine --target-directory (-t) and --no-target-directory (-T)"
+msgstr "--target-directory (-t) と --no-target-directory (-T) は同時に使えません"
+
+msgid "missing destination file operand after %s"
+msgstr "%s の後に宛先のファイルがありません"
+
+msgid "failed to access %s"
+msgstr "%s にアクセスできませんでした"
+
+msgid "target directory %s"
+msgstr "宛先ディレクトリ %s"
+
+msgid "target %s"
+msgstr "宛先 %s"
+
+msgid "with --parents, the destination must be a directory"
+msgstr "--parents では宛先はディレクトリでなければなりません"
+
+msgid "%s: replace %s, overriding mode %04lo (%s)? "
+msgstr "%s: %s を、モード %04lo (%s) ですが置き換えますか? "
+
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s: %s は書き込みできません (モード %04lo、%s)。それでも試しますか? "
+
+msgid "%s: overwrite %s? "
+msgstr "%s: %s を上書きしますか? "
+
+msgid "warning: source directory %s specified more than once"
+msgstr "警告: コピー元ディレクトリ %s が複数回指定されています"
+
+msgid "warning: source file %s specified more than once"
+msgstr "警告: コピー元ファイル %s が複数回指定されています"
+
+msgid "cannot change ownership of %s"
+msgstr "%s の所有者を変更できません"
+
+msgid "omitting directory %s"
+msgstr "ディレクトリ %s を省きます"
+
+msgid "-r not specified; omitting directory %s"
+msgstr "-r の指定がないのでディレクトリ %s を省きます"
+
+msgid "cannot move %s to %s"
+msgstr "%s を %s へ移動できません"
+
+msgid "cannot copy %s to %s"
+msgstr "%s を %s へコピーできません"
+
+msgid "Save replaced files"
+msgstr "置き換えるファイルを残す"
+
+msgid "Select the simple backup suffix"
+msgstr "単純なバックアップの接尾辞を選ぶ"
+
+msgid "Put all outputs in DIR"
+msgstr "出力をすべて「DIR」に置く"
+
+msgid "Use DEST literally"
+msgstr "「宛先」をそのままの名前として扱う"
+
+msgid "Report completed operations"
+msgstr "行った操作を表示"
+
+msgid "Also report how files are copied"
+msgstr "ファイルのコピー方法も表示"
+
+msgid "Request security labeling (unavailable)"
+msgstr "セキュリティコンテキストを求める (使えません)"
+
+msgid "Show usage"
+msgstr "使い方を表示"
+
+msgid "Show release"
+msgstr "バージョンを表示"
+
+msgid "Copy trees with links and attributes intact"
+msgstr "リンクと属性を保ってツリーをコピー"
+
+msgid "Descend into directories"
+msgstr "ディレクトリの中もたどる"
+
+msgid "Create hard links"
+msgstr "ハードリンクを作る"
+
+msgid "Create symbolic links"
+msgstr "シンボリックリンクを作る"
+
+msgid "Leave existing file contents intact"
+msgstr "既存のファイルの中身を変えない"
+
+msgid "Read special files when copying trees"
+msgstr "ツリーのコピーで特殊ファイルを読む"
+
+msgid "Follow argument links, all links or no links"
+msgstr "引数のリンク、すべてのリンクをたどる、またはどれもたどらない"
+
+msgid "Keep symbolic and hard links"
+msgstr "シンボリックリンクとハードリンクを保つ"
+
+msgid "Exclude named attributes"
+msgstr "指定した属性を除く"
+
+msgid "Append source paths to the target directory"
+msgstr "コピー元のパスを宛先ディレクトリの下に付ける"
+
+msgid "Seek over zeros (always, auto, never)"
+msgstr "ゼロを書かずに済ませる (always, auto, never)"
+
+msgid "Let the two share their data where the system does so (auto) or not at all (never)"
+msgstr "システムが可能ならデータを共有させる (auto)、または共有させない (never)"
+
+msgid "Unlink the old output before creating a file"
+msgstr "ファイルを作る前に古い出力を削除"
+
+msgid "Stay on the source filesystem"
+msgstr "コピー元のファイルシステムから出ない"
+
+msgid "Create directories instead of copying"
+msgstr "コピーせずディレクトリを作る"
+
+msgid "Create missing leading directories"
+msgstr "足りない親ディレクトリを作る"
+
+msgid "Use the default copy behavior"
+msgstr "普通の方法でコピー"
+
+msgid "Request source labels (unavailable)"
+msgstr "コピー元のコンテキストを求める (使えません)"
+
+msgid "Set permissions (default 755)"
+msgstr "アクセス権を設定 (既定は 755)"
+
+msgid "Set owner"
+msgstr "所有者を設定"
+
+msgid "Set group"
+msgstr "グループを設定"
+
+msgid "Take the symbols out of installed programs"
+msgstr "入れたプログラムからシンボルを除く"
+
+msgid "Use PROGRAM for that instead of strip"
+msgstr "そのために strip の代わりに「プログラム」を使う"
+
+msgid "Leave equivalent files alone"
+msgstr "同じファイルには触れない"
+
+msgid "Keep source times"
+msgstr "コピー元の時刻を保つ"
+
+msgid "Require a rename"
+msgstr "名前の変更だけで行うことを求める"
+
+msgid "Give the two files each other's names"
+msgstr "二つのファイルの名前を入れ替える"
+
+msgid "Ask before replacement"
+msgstr "置き換える前に尋ねる"
+
+msgid "Force replacement"
+msgstr "強制的に置き換える"
+
+msgid "Keep existing files"
+msgstr "既存のファイルを残す"
+
+msgid "Replace only older files by default"
+msgstr "「条件」がなければ古いファイルだけを置き換える"
+
+msgid "Trim source names"
+msgstr "元の名前の末尾のスラッシュを除く"
+
+msgid "preserving times for %s"
+msgstr "%s の時刻の保持"
+
+msgid "failed to preserve ownership for %s"
+msgstr "%s の所有者を保持できませんでした"
+
+msgid "listing attributes of %s"
+msgstr "%s の属性の一覧取得"
+
+msgid "getting attribute %s of %s"
+msgstr "属性 %s の読み込み: %s"
+
+msgid "setting attribute %s for %s"
+msgstr "属性 %s の設定: %s"
+
+msgid "the extended attributes of %s are lost"
+msgstr "%s の拡張属性が失われます"
+
+msgid "setting attributes for %s"
+msgstr "%s の属性の設定"
+
+msgid "cannot change permissions of %s"
+msgstr "%s のアクセス権を変更できません"
+
+msgid "preserving permissions for %s"
+msgstr "%s のアクセス権の保持"
+
+msgid "backup type"
+msgstr "バックアップの種類"
+
+msgid "interrupted"
+msgstr "中断されました"
+
+msgid "cannot tell whether %s is just-created"
+msgstr "%s が作ったばかりのものかどうか判断できません"
+
+msgid "will not overwrite just-created %s with %s"
+msgstr "作ったばかりの %s を %s で上書きしません"
+
+msgid "cannot stat %s"
+msgstr "%s の状態を読めません"
+
+msgid "cannot remove %s"
+msgstr "%s を削除できません"
+
+msgid "cannot backup %s"
+msgstr "%s をバックアップできません"
+
+msgid "cannot open %s for reading"
+msgstr "%s を読み込み用に開けません"
+
+msgid "cannot overwrite non-directory %s with directory %s"
+msgstr "ディレクトリではない %s をディレクトリ %s で上書きできません"
+
+msgid "cannot overwrite directory %s with non-directory %s"
+msgstr "ディレクトリ %s をディレクトリではない %s で上書きできません"
+
+msgid "%s and %s are the same file"
+msgstr "%s と %s は同じファイルです"
+
+msgid "cannot create hard link %s to %s"
+msgstr "ハードリンク %s -> %s を作れません"
+
+msgid "cannot create symbolic link %s to %s"
+msgstr "シンボリックリンク %s -> %s を作れません"
+
+msgid "cannot create symbolic link %s"
+msgstr "シンボリックリンク %s を作れません"
+
+msgid "cannot create fifo %s"
+msgstr "FIFO %s を作れません"
+
+msgid "cannot create special file %s"
+msgstr "特殊ファイル %s を作れません"
+
+msgid "cannot create regular file %s"
+msgstr "通常ファイル %s を作れません"
+
+msgid "failed to get attributes of %s"
+msgstr "%s の属性を読めませんでした"
+
+msgid "cannot make directory %s"
+msgstr "ディレクトリ %s を作れません"
+
+msgid "will not create hard link %s to directory %s"
+msgstr "ハードリンク %s をディレクトリ %s に対して作りません"
+
+msgid "failed to clone %s from %s"
+msgstr "%s を %s からクローンできませんでした"
+
+msgid "backing up %s might destroy source;  %s not moved"
+msgstr "%s をバックアップすると移動元が壊れるかもしれません。%s は移動しません"
+
+msgid "backing up %s might destroy source;  %s not copied"
+msgstr "%s をバックアップするとコピー元が壊れるかもしれません。%s はコピーしません"
+
+msgid "%s: can make relative symbolic links only in current directory"
+msgstr "%s: 相対シンボリックリンクは現在のディレクトリにだけ作れます"
+
+msgid "not writing through dangling symlink %s"
+msgstr "行き先のないシンボリックリンク %s を通しては書き込みません"
+
+msgid "not replacing %s"
+msgstr "%s を置き換えません"
+
+msgid "cannot exchange %s and %s"
+msgstr "%s と %s を入れ替えられません"
+
+msgid "%s was replaced before it was copied"
+msgstr "%s はコピーの前に置き換えられました"
+
+msgid "error reading %s"
+msgstr "%s の読み込みエラー"
+
+msgid "error writing %s"
+msgstr "%s の書き込みエラー"
+
+msgid "invalid destination"
+msgstr "宛先が正しくありません"
+
+msgid "strip process terminated abnormally"
+msgstr "strip が異常終了しました"
+
+msgid "cannot run %s"
+msgstr "%s を実行できません"
+
+msgid "another file has taken its name"
+msgstr "別のファイルがその名前を使っています"
+
+msgid "Another file has taken its name during the copy"
+msgstr "コピー中に別のファイルがその名前を取りました"
+
+msgid "cannot move %s to a subdirectory of itself, %s"
+msgstr "%s をその下のディレクトリ %s へは移動できません"
+
+msgid "cannot copy a directory, %s, into itself, %s"
+msgstr "ディレクトリ %s をそれ自身の中 %s へはコピーできません"
+
+msgid "will not copy %s through just-created symlink %s"
+msgstr "%s を作ったばかりのシンボリックリンク %s を通してはコピーしません"
+
+msgid "cannot overwrite %s"
+msgstr "%s を上書きできません"
+
+msgid "inter-device move failed: %s to %s; unable to remove target"
+msgstr "デバイス間の移動に失敗しました: %s から %s。宛先を削除できません"
+
+msgid "another program made %s during the move, so the copy reported here is removed"
+msgstr "移動中に別のプログラムが %s を作ったので、上で表示したコピーは削除しました"
+
+msgid "Keep mode, ownership, and timestamps by default; LIST can also name links, xattr, or all"
+msgstr "「一覧」がなければモード、所有者、時刻を保つ。「一覧」には links、xattr、all も書ける"
+
+msgid "Copy a directory into the one that a link of its name leads to"
+msgstr "ディレクトリを、同じ名前のリンクが指すディレクトリへコピー"
+
+msgid "NAME"
+msgstr "名前"
+
+msgid "OPTION"
+msgstr "オプション"
+
+msgid "FILE"
+msgstr "ファイル"
+
+msgid "UNIT"
+msgstr "単位"
+
+msgid "STYLE"
+msgstr "スタイル"
+
+msgid "WHEN"
+msgstr "条件"
+
+msgid "COLS"
+msgstr "桁数"
+
+msgid "SOURCE"
+msgstr "コピー元"
+
+msgid "DEST"
+msgstr "宛先"
+
+msgid "CONTROL"
+msgstr "方法"
+
+msgid "TEXT"
+msgstr "文字列"
+
+msgid "DIR"
+msgstr "DIR"
+
+msgid "LABEL"
+msgstr "コンテキスト"
+
+msgid "LIST"
+msgstr "一覧"
+
+msgid "MODE"
+msgstr "モード"
+
+msgid "USER"
+msgstr "ユーザー"
+
+msgid "GROUP"
+msgstr "グループ"
+
+msgid "PROGRAM"
+msgstr "プログラム"

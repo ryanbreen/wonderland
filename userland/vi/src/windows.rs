@@ -577,6 +577,12 @@ impl Visual {
             self.editor.show(next.file, force, hide, out)?;
             self.start_text();
         }
+        // The place before the latest jump is one of the window.
+        let last = self.editor.count_jumps().checked_sub(1);
+        let (file, row, col) = last.and_then(|at| self.editor.jump(at)).unwrap_or_default();
+        if file == self.editor.number() {
+            let _ = self.editor.buffer.mark(b'\'', row, col);
+        }
         self.take_place(next);
         self.editor.settle_folder();
         if self.windows.quiet {
@@ -1556,6 +1562,29 @@ impl Visual {
         }
         self.drawing = None;
         drawn
+    }
+
+    fn binds(&self) -> bool {
+        let bound = self.editor.flag("scrollbind") || self.editor.flag("cursorbind");
+        bound && self.windows.are_many()
+    }
+
+    /// The bound windows follow what the keys do from here on.
+    pub(crate) fn start_bound(&mut self) {
+        if self.binds() {
+            self.windows.leader = self.windows.current;
+            self.windows.bound_at = Some(self.pos);
+        }
+    }
+
+    /// Bring the bound windows along after the keys of :normal. Measured: a script finds them
+    /// there, before there is a new screen.
+    pub(crate) fn move_bound(&mut self) {
+        if self.binds() && !self.inserting && self.op.is_none() {
+            self.compare_windows();
+            let places = self.places();
+            self.bind_windows(self.pos, &places);
+        }
     }
 
     /// Bring the windows with scrollbind to where this one has scrolled, and the cursors of those

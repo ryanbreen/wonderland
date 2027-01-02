@@ -43,6 +43,13 @@ lines any more, as after a pipe to head(1), install completes the file that it i
 .B \-\-debug
 Report each operation as -v does, and add how the contents were copied. With --debug
 install copies with plain reads and writes, so that line always says no.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_MESSAGES ", " LANG ", " LANGUAGE
+The first of LC_ALL, LC_MESSAGES, and LANG that is not empty names the language of messages and of
+\-\-help. LANGUAGE can then name several, as in de:fr, and they are tried in turn. Messages are in English
+in C, POSIX, C.UTF\-8, and English, and where no translation is installed. \-\-version and this page are
+always in English.
 .SH LIMITS
 On FreeBSD and macOS a new directory always takes the group of its parent, and so does
 everything made in it. A set\-group\-ID bit of the parent has no meaning there, and a directory
@@ -50,10 +57,13 @@ that install makes does not get it.
 .PP
 The -C option conflicts with -p and with -s. When a directory cannot be made, the message says why. A
 link that leads to the source stays as it is, and so does a file at DEST when the source cannot be read.
-When strip fails and -b saved an earlier
-file, install puts that file back; the original leaves only the backup. A backup that would
+When install
+fails, as when strip does or the owner cannot be given, an earlier file at DEST stays as it was, also
+with -b. The original leaves the new file there with mode 600, or only the backup when strip
+fails. A backup that would
 replace a file that the same command just installed is refused, as in install -b x/f~ x/f DIR
-where DIR has an f; the original replaces it. When another program puts a file at DEST
+where DIR has an f; the original replaces it. Two names that the file system takes for one, such as
+Case and case, are as in cp(1). When another program puts a file at DEST
 during the copy with -b, install fails, and leaves that file and the backup, with the limits that cp(1)
 names for FreeBSD and NFS. Wonderland sets no security labels.
 With -s, the program works on the file's name. Afterward, install gives the owner and mode only to

@@ -14,6 +14,11 @@ thread_local! {
 }
 
 thread_local! {
+    /// The same of isfname.
+    static FILES: Cell<Option<Set>> = const { Cell::new(None) };
+}
+
+thread_local! {
     /// Whether a dash is a part of words, as the option lisp has it.
     static DASH: Cell<bool> = const { Cell::new(false) };
 }
@@ -85,6 +90,19 @@ pub(crate) fn swap_words(set: Option<Set>) -> Option<Set> {
 /// Use a value of iskeyword from now on.
 pub(crate) fn set_words(value: &[u8]) {
     WORDS.set(words(value));
+}
+/// Use a value of isfname from now on.
+pub(crate) fn set_files(value: &[u8]) {
+    FILES.set(words(value));
+}
+/// Whether a character can be in the name of a file in a text: Vim's reference manual,
+/// options.txt, isfname.
+pub fn in_name(b: &u8) -> bool {
+    match FILES.get() {
+        _ if !b.is_ascii() => true,
+        Some(set) => set[usize::from(b / 64)] >> (b % 64) & 1 == 1,
+        None => b.is_ascii_alphanumeric() || b"/.-_+,#$%~=".contains(b),
+    }
 }
 /// Whether a byte is a character of a word, or a part of one that ASCII does not have.
 pub fn is_word(b: u8) -> bool {

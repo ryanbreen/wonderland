@@ -81,7 +81,8 @@ pub fn history(bad: bool, version: &str, argv: impl Iterator<Item = OsString>) -
                 .filter(|o| o.name == "file")
                 .filter_map(|o| o.value)
                 .collect();
-            if files.is_empty() {
+            let none = files.is_empty();
+            if none {
                 if bad && cfg!(target_os = "freebsd") {
                     return Err(db::cli::fail("FreeBSD keeps no log of failed logins"));
                 }
@@ -92,6 +93,12 @@ pub fn history(bad: bool, version: &str, argv: impl Iterator<Item = OsString>) -
                 }));
             }
             let mut view = View::new(&p)?;
+            if none && cfg!(target_os = "macos") {
+                return Err(db::cli::fail(match bad {
+                    true => "macOS keeps no log of failed logins",
+                    false => "not supported on macOS, where /usr/bin/last shows the logins",
+                }));
+            }
             let mut out = io::BufWriter::with_capacity(1 << 16, bu_sys::stdout());
             let mut shown = Ok(());
             for path in files {

@@ -3,7 +3,8 @@
 use crate::carry::Copied;
 use crate::store::{io, owner, sync_dir};
 use crate::way::{Home, reach_home};
-use crate::{Result, home_path, parse};
+use crate::{Result, home_path, parse, shown_path};
+use bu_messages::{text, tr, Message, Part};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
@@ -42,7 +43,7 @@ impl Drop for Made {
 impl Made {
     /// Remove the old home of one that moved to another file system. That is for
     /// when the account has the new one. The answer is what had to stay there.
-    pub fn leave_old_home(&mut self, root: &Path) -> Vec<String> {
+    pub fn leave_old_home(&mut self, root: &Path) -> Vec<Message> {
         let Some(copied) = self.copied.take() else {
             return vec![];
         };
@@ -60,7 +61,7 @@ impl Made {
     /// Those that exist are held to the rules of `home_path`.
     pub fn create_parents(&mut self, root: &Path, home: &Path) -> Result<()> {
         if !parse::absolute(home.as_os_str().as_encoded_bytes()) {
-            return Err("invalid home".into());
+            return Err(tr!("invalid home"));
         }
         let inner = home.strip_prefix("/").map_err(|_| "invalid home")?;
         let mut above = PathBuf::from("/");
@@ -140,7 +141,7 @@ impl Made {
             }
             renamed => {
                 io(renamed).map_err(|why| {
-                    format!("cannot rename directory {} to {}: {why}", from.display(), to.display())
+                    text!("cannot rename directory %s to %s: %s", shown_path(&from), shown_path(&to), why)
                 })?;
                 self.moved = Some((from, to));
             }
@@ -196,12 +197,12 @@ struct Level {
 /// that comes in the place of one keeps its owner. A directory changes before it is
 /// listed. The loss of this process at any point leaves a home that opens, with
 /// some files that still have the old numbers.
-pub fn rehome(root: &Path, home: &Path, old: Ids, new: Ids) -> Result<Vec<String>> {
+pub fn rehome(root: &Path, home: &Path, old: Ids, new: Ids) -> Result<Vec<Message>> {
     let Some(found) = Home::find(root, home)?.filter(|found| found.uid == old.0) else {
         return Ok(vec![]);
     };
     let path = found.path();
-    let named = |why: &dyn std::fmt::Display| format!("{}: {why}", path.display());
+    let named = |why: &dyn Part| text!("%s: %s", shown_path(&path), why);
     if !found.is_dir {
         return Err(named(&"not a directory, so nothing changes there"));
     }
@@ -221,7 +222,7 @@ pub fn rehome(root: &Path, home: &Path, old: Ids, new: Ids) -> Result<Vec<String
         std::io::Result::Ok(Level { dir, path, names })
     };
     let mut failed = Vec::new();
-    let mut note = |path: &Path, why| failed.push(format!("{}: {}", path.display(), bu_sys::errno::reason(&why)));
+    let mut note = |path: &Path, why| failed.push(text!("%s: %s", shown_path(path), why));
     let mut open = Vec::new();
     match top.try_clone().and_then(|dir| level(dir, path.clone())) {
         Ok(dir) => open.push(dir),
@@ -267,15 +268,15 @@ pub fn mailbox(root: &Path, user: &Path) -> Result<PathBuf> {
         (parts.next(), parts.next()),
         (Some(Component::Normal(_)), None)
     ) {
-        return Err("invalid name".into());
+        return Err(tr!("invalid name"));
     }
     let mut dir = root.to_path_buf();
     for (part, open) in [("var", 0o022), ("mail", 0o002)] {
         dir.push(part);
-        let m = io(fs::symlink_metadata(&dir)).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let m = io(fs::symlink_metadata(&dir)).map_err(|e| text!("%s: %s", shown_path(&dir), e))?;
         let sticky = part == "mail" && m.mode() & 0o1000 != 0;
         if !m.is_dir() || m.uid() != owner() || m.mode() & open != 0 && !sticky {
-            return Err("unsafe mail directory".into());
+            return Err(tr!("unsafe mail directory"));
         }
     }
     Ok(dir.join(user))

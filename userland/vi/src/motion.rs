@@ -3,6 +3,7 @@
 //! Rows use ex addresses. Columns are byte offsets at scalar or malformed-byte boundaries.
 use crate::display::PLAIN;
 use crate::edit::{Result, Visual, LAST, NOT_HERE};
+use crate::operate::MOST_TEXT;
 use crate::pairs::partner;
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::{classes::class, Pattern, Way};
@@ -198,7 +199,87 @@ impl Visual {
     }
     /// Whether the cursor can be just past the end of a line: the option virtualedit.
     pub(crate) fn goes_past(&self) -> bool {
-        self.editor.value("virtualedit") == b"onemore"
+        self.edits_virtually(b"onemore")
+    }
+    /// Whether the option virtualedit has a word.
+    fn edits_virtually(&self, word: &[u8]) -> bool {
+        let words = self.editor.value("virtualedit");
+        words.split(|&b| b == b',').any(|part| part == word)
+    }
+    /// Whether the corners of a block can be where no text is.
+    pub(crate) fn frees_blocks(&self) -> bool {
+        self.edits_virtually(b"block")
+    }
+    /// Whether the cursor can go where no text is.
+    pub(crate) fn is_free(&self) -> bool {
+        matches!(self.anchor, Some((_, Shape::Block))) && self.frees_blocks()
+    }
+    /// The place of a column of a line, and how far the column is past it, in a tab or after the
+    /// end of the line.
+    pub(crate) fn place_at(&self, row: usize, column: usize) -> (Pos, usize) {
+        let (columns, line) = (self.columns(), self.line(row));
+        let width = columns.width(line);
+        if column >= width {
+            return (Pos::new(row, line.len()), column - width);
+        }
+        let col = columns.at_column(line, column);
+        let beyond = match line[col] {
+            b'\t' => column - columns.width(&line[..col]),
+            _ => 0,
+        };
+        (Pos::new(row, col), beyond)
+    }
+    /// How far the cursor is past its place.
+    pub(crate) fn past_place(&self) -> usize {
+        let here = self.outside[0].filter(|(p, _)| *p == self.pos && self.is_free());
+        here.map_or(0, |(_, beyond)| beyond)
+    }
+    /// Go to a column, whether or not there is text, and return the place that is there.
+    fn go_free(&mut self, row: usize, column: usize) -> Pos {
+        // Measured: a line that goes on in the next row ends with its last row.
+        let rows = self.rows();
+        let whole = self.columns().width(self.line(row)).max(1);
+        let last = match rows.wrap {
+            true => whole.div_ceil(rows.width.max(1)) * rows.width.max(1) - 1,
+            false => usize::MAX,
+        };
+        let place = self.place_at(row, column.min(last));
+        self.arrival = Some(place);
+        place.0
+    }
+    /// Go to the left or to the right by columns, and over a wide character at once.
+    fn step_free(&mut self, back: bool, n: usize) -> Pos {
+        let columns = self.columns();
+        let line = self.line(self.pos.row);
+        let here = columns.width(&line[..self.pos.col]) + self.past_place();
+        // The columns where the cursor can be: each of a tab, and the first of another character.
+        let stops = || {
+            columns.cells_of(line).map(|(i, start, cells)| match line[i] {
+                b'\t' => (start, cells),
+                _ => (start, cells.min(1)),
+            })
+        };
+        let (mut before, mut count) = (0, 0_usize);
+        for (start, cells) in stops() {
+            before += here.saturating_sub(start).min(cells);
+            count = count.saturating_add(cells);
+        }
+        let width = columns.width(line);
+        let at = before + here.saturating_sub(width);
+        let to = match back {
+            true => at.saturating_sub(n),
+            false => at.saturating_add(n).min(count.saturating_add(MOST_TEXT)),
+        };
+        let mut left = to;
+        let found = stops().find_map(|(start, cells)| match left < cells {
+            true => Some(start + left),
+            false => {
+                left -= cells;
+                None
+            }
+        });
+        let column = found.unwrap_or(width.saturating_add(left));
+        self.go_free(self.pos.row, column)
     }
     pub fn clamp(&self, p: Pos, insert: bool) -> Pos {
         let row = p.row.clamp(1, self.end());
@@ -231,7 +312,7 @@ impl Visual {
                 return Some(Pos::new(p.row, prev(self.line(p.row), p.col)));
             }
             if p.row > 1 {
-                return Some(self.clamp(Pos::new(p.row - 1, usize::MAX), false));
+                return Some(self.final_char(p.row - 1));
             }
         } else {
             let line = self.line(p.row);
@@ -245,9 +326,14 @@ impl Visual {
         }
         None
     }
+    /// The last character of a line, also where the cursor can be after it.
+    fn final_char(&self, row: usize) -> Pos {
+        let line = self.line(row);
+        Pos::new(row, prev(line, line.len()))
+    }
     /// The last character of the text.
     fn last(&self) -> Pos {
-        self.clamp(Pos::new(self.end(), usize::MAX), false)
+        self.final_char(self.end())
     }
     /// Whether a word starts here. An empty line is a word.
     fn starts_word(&self, p: Pos, big: bool) -> bool {
@@ -290,6 +376,10 @@ impl Visual {
         let back = k == b'b' || keys.0 == b'g';
         let ends = k == b'e';
         let mut p = self.pos;
+        if k == b'e' && !back && self.passed && self.anchor.is_some_and(|(anchor, _)| anchor < p) {
+            // Measured: the character before the cursor is where the selection ends.
+            p.col = prev(self.line(p.row), p.col);
+        }
         // "cw" on a word changes to its end, and leaves the blanks after it.
         if k == b'w' && op == Some(b'c') && !matches!(self.kind(p, big), EMPTY | BLANK) {
             let past = |p: Pos| match self.editor.closed_fold(p.row) {
@@ -354,7 +444,9 @@ impl Visual {
             }
             p = q;
         }
-        Ok((p, if ends { Inclusive } else { Exclusive }))
+        // Measured: a selection goes back to the end of a word, and never past it.
+        let takes = ends && !(back && op.is_none());
+        Ok((p, if takes { Inclusive } else { Exclusive }))
     }
 
     pub fn find_char(
@@ -577,7 +669,11 @@ impl Visual {
         let line = self.line(p.row);
         let mut shape = Exclusive;
         // Those that whichwrap lets go on in the next line, as Backspace and Space do.
-        let arrow = matches!(self.keys.last(), Some(Key::Left | Key::Right));
+        let typed = match self.keys.last() {
+            Some(Key::Modified(base, _)) => Some(&**base),
+            key => key,
+        };
+        let arrow = matches!(typed, Some(Key::Left | Key::Right));
         let keys = match keys {
             (0, b'h') if self.wraps(if arrow { b'<' } else { b'h' }) => (0, 8),
             (0, b'l') if self.wraps(if arrow { b'>' } else { b'l' }) => (0, b' '),
@@ -585,6 +681,19 @@ impl Visual {
             (0, b' ') if !self.wraps(b's') => (0, b'l'),
             keys => keys,
         };
+        if op.is_none() && self.is_free() {
+            match keys {
+                (0, b'h' | 8) if p.col > 0 || self.past_place() > 0 => {
+                    return Ok((self.step_free(true, n), shape));
+                }
+                (0, b'l' | b' ') => return Ok((self.step_free(false, n), shape)),
+                (0, b'|') => {
+                    self.goal = Some(n - 1);
+                    return Ok((self.go_free(p.row, n - 1), shape));
+                }
+                _ => {}
+            }
+        }
         match keys {
             (0, b'0') => p.col = 0,
             (b'g', b'0' | b'^' | b'm') => p = self.move_in_rows(keys.1, 1, false)?,
@@ -592,7 +701,7 @@ impl Visual {
                 p = self.move_in_rows(b'$', 1, false)?;
                 shape = Inclusive;
             }
-            (b'g', b'j' | b'k') if self.editor.flag("wrap") => {
+            (b'g', b'j' | b'k') if self.editor.flag("wrap") && !self.is_free() => {
                 p = self.move_in_rows(keys.1, n, op.is_some())?;
             }
             (0, b'^') => p.col = first(line),
@@ -753,10 +862,15 @@ impl Visual {
                 let goal = self.goal.unwrap_or_else(|| self.goal_here(&rows));
                 let (line, rows) = (self.line(p.row), self.rows_of(p.row));
                 p.col = rows.at_column(line, goal);
-                let past = self.anchor.is_some() || self.goes_past();
+                // Measured: after $ it stays on the last character.
+                let past = self.goes_past() && goal != usize::MAX;
+                let past = self.anchor.is_some() || past;
                 if past && rows.place(line, line.len()).start <= goal {
                     // A selection takes the end of a shorter line too.
                     p.col = line.len();
+                }
+                if op.is_none() && self.is_free() && goal != usize::MAX {
+                    p = self.go_free(p.row, goal);
                 }
                 self.goal = Some(goal);
                 if keys.0 == 0 {

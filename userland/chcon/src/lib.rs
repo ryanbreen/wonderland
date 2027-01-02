@@ -128,7 +128,7 @@ fn usage(err: &mut dyn Write, reason: impl std::fmt::Display) -> u8 {
     1
 }
 
-fn shown(path: &Path) -> String {
+fn shown(path: &Path) -> bu_quote::Quoted {
     diagnostic(path.as_os_str())
 }
 

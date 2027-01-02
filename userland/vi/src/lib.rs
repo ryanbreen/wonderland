@@ -1,4 +1,5 @@
-//! POSIX.1-2024 vi and ex. view starts vi with the readonly option set.
+//! POSIX.1-2024 vi and ex. view starts vi with the readonly option set, and vimdiff with its files
+//! beside each other and compared.
 //! Vim reference manual visual.txt and undo.txt define the extensions.
 #![forbid(unsafe_code)]
 mod again;
@@ -43,12 +44,15 @@ mod popups;
 mod prompt;
 mod prompt_text;
 #[cfg(test)]
+mod program_tests;
+#[cfg(test)]
 mod random;
 #[cfg(test)]
 mod random_calls;
 mod reindent;
 mod rows;
 mod scripted;
+mod scripts;
 mod select;
 mod spelling;
 mod status;
@@ -56,6 +60,9 @@ mod styles;
 mod terminal;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod text_tests;
+mod texts;
 mod typing;
 mod watch;
 mod windows;
@@ -91,7 +98,7 @@ const MANUAL: &[(&str, &str)] = &[
 ];
 const HELP: &str = "Use i to type, Escape to finish, :w to save and :q to quit.
 In ex, enter line commands or type visual to start screen editing.
-view starts read-only. Use :w! for an explicit write.
+view starts read-only. Use :w! for an explicit write. vimdiff is vi -d.
   -o[N]        open N windows, or one for each file, one above the other
                (vi, view)
   -O[N]        the same, side by side (vi, view)
@@ -303,7 +310,7 @@ pub fn run_with_args(
     let mut initial = Vec::new();
     let mut settings = Vec::new();
     let mut windows = None;
-    let mut compares = false;
+    let mut compares = name == "vimdiff";
     let mut kept = None;
     let mut errors = None;
     for opt in options {
@@ -357,7 +364,7 @@ pub fn run_with_args(
             "input" if input => return too_many(&diag, "-"),
             "input" => input = true,
             "line" => visual = false,
-            "nocopy" => settings.push("set noswapfile"),
+            "nocopy" => settings.push("set updatecount=0"),
             "usual" => opts.usual = true,
             "local" | "literal" | "nofork" | "not-a-term" | "window file" => {}
             "restricted" => opts.restricted = true,
@@ -731,9 +738,11 @@ pub fn run_with_args(
             Err(e) => return diag.error(e, 1),
         }
     }
-    vi.editor.typist = Some(Box::new(Visual::typist()));
     vi.locate();
-    vi.editor.leave(&mut io::stdout());
+    let _ = vi.run_command(|editor| {
+        editor.leave(&mut io::stdout());
+        Ok(())
+    });
     vi.remember();
     vi.editor.exit.unwrap_or(0).into()
 }

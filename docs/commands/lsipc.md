@@ -6,7 +6,7 @@ List IPC objects and the limits on them.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in 10 of its [13 test cases](../../userland/lsipc/suite).
 
-[Where it works](#where-it-works) says how the systems differ.
+**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: only System V objects · Breenix: yes
 
 > [!NOTE]
 > See [Differences](#differences) for what is missing or different.

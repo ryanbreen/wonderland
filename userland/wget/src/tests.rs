@@ -342,8 +342,8 @@ fn post_data_and_post_file_conflict() {
     let (opt, _) =
         Options::parse(words(&["--post-data=x", "--post-file", "f", "u"]).into_iter()).unwrap();
     assert_eq!(
-        opt.conflict().as_deref(),
-        Some("You cannot specify both --post-data and --post-file.\n")
+        opt.conflict(),
+        Some("You cannot specify both --post-data and --post-file.\n".into())
     );
     let (opt, _) = Options::parse(words(&["--post-f=f", "u"]).into_iter()).unwrap();
     assert_eq!(opt.post_file.as_deref(), Some(OsStr::new("f")));

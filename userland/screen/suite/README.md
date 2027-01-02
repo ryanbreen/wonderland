@@ -25,6 +25,10 @@ no prompt of a shell is in them, and the status line shows no clock.
 A screen is looked at only after the text that is drawn last is there, because
 the server draws when it can and not once for each key.
 
+`registers` and `own-size` have a limit of 20 seconds of their own. Their scripts give a session one
+command after another, each through a program that waits for its answer. That takes 4 seconds on a Mac
+with nothing else to do.
+
 The tests in [`../tests`](../tests) and in the server hold what a case cannot: how
 a terminal is after each end of a client, random output whose picture is
 compared with a full redraw, and what a second user sees and may do.

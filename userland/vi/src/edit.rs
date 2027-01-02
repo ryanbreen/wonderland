@@ -370,6 +370,11 @@ pub struct Visual {
     pub(crate) operated: Option<Size>,
     /// The columns of a block whose size is that of an earlier one.
     pub(crate) sized: Option<(usize, usize)>,
+    /// How far the cursor and the start of the selection are past their places, where no text is:
+    /// the option virtualedit. Each holds as long as the place is the same.
+    pub(crate) outside: [Option<(Pos, usize)>; 2],
+    /// The same of the place that a motion goes to.
+    pub(crate) arrival: Option<(Pos, usize)>,
     /// A block is copied or put without the blanks at the ends of its lines.
     pub(crate) trimmed: bool,
     /// Whether the motion ends where it says, also at the start of a line.
@@ -401,6 +406,9 @@ pub struct Visual {
     pub(crate) including: bool,
     /// Whether the operator that comes next has a selection.
     pub(crate) choosing: bool,
+    /// Whether the cursor of this selection went past a character that a motion ended on, as it
+    /// does with selection=exclusive.
+    pub(crate) passed: bool,
     /// How many lines the text had then.
     pub(crate) watched_lines: usize,
     /// Where the line of `watched` was then, which is probably where it still is.
@@ -727,8 +735,11 @@ impl Visual {
             Err(e) => self.fail(e),
             Ok(()) => {}
         }
-        if self.anchor.is_none() && !self.repeating {
-            self.sized = None;
+        if self.anchor.is_none() {
+            self.passed = false;
+            if !self.repeating {
+                self.sized = None;
+            }
         }
         // A selection can reach the end of its line, past the last character.
         let past = self.inserting || self.takes_end() || self.beyond || kept;
@@ -1616,10 +1627,11 @@ impl Visual {
                 return Ok(());
             }
             let ends_word = match key {
-                Key::Byte(b) => !word(b) && b >= b' ',
+                // Ctrl-] completes one, as it does in insert mode.
+                Key::Byte(b) => !word(b) && (b >= b' ' || b == 29),
                 _ => key == Key::Enter,
             };
-            if kind == b':' && ends_word {
+            if ends_word {
                 self.abbreviate_command();
             }
         }
@@ -1926,8 +1938,20 @@ impl Visual {
                 Some(place) => (place, Shape::Exclusive),
                 None => return Ok(()),
             },
-            _ => self.motion(keys, count, op)?,
+            _ => {
+                let found = self.motion(keys, count, op);
+                let words = matches!(keys, (0, b'w' | b'W' | b'b' | b'B' | b'e' | b'E'));
+                if found.is_err() && words && self.is_free() {
+                    // Measured: a word that is not there leaves the cursor at its character.
+                    self.outside[0] = Some((self.pos, 0));
+                }
+                found?
+            }
         };
+        if op.is_none() {
+            let free = self.is_free().then_some((p, 0));
+            self.outside[0] = self.arrival.take().or(free);
+        }
         // Vim's help, quote1: these motions always fill the numbered registers.
         let numbered = keys.0 == 0 && b"%(){}nN".contains(&k);
         let jumps = matches!(
@@ -1985,7 +2009,20 @@ impl Visual {
                     0 => self.select_as_for(b"cmd"),
                     _ => self.select = Select::Yes,
                 }
-                self.goal = Some(self.goal.unwrap_or_else(|| self.goal_here(&self.rows())));
+                self.outside = [None; 2];
+                let seen = self.goal_here(&self.rows());
+                let goal = self.goal.unwrap_or(seen);
+                self.goal = Some(goal);
+                if self.is_free() {
+                    self.outside = [Some((self.pos, 0)); 2];
+                }
+                if self.is_free() {
+                    // On a tab it starts where the cursor is seen.
+                    let place = self.place_at(self.pos.row, seen);
+                    if place.0 == self.pos {
+                        self.outside = [Some(place); 2];
+                    }
+                }
                 if let Some((first, last)) = self.editor.closed_fold(self.pos.row) {
                     // Measured: all of a closed fold is selected.
                     self.anchor = Some((Pos::new(first, 0), shape));
@@ -2658,14 +2695,19 @@ impl Visual {
             // The keys of :normal, or a function, have left the cursor there.
             let there = Pos::new(self.editor.buffer.current().max(1), self.editor.cursor);
             if there != self.pos {
-                self.pos = self.clamp(there, self.inserting);
+                self.pos = self.clamp(there, self.may_pass());
                 self.goal = None;
             }
         } else if self.editor.moved
             || old != (self.editor.buffer.current(), self.editor.buffer.revision())
         {
             let row = self.editor.buffer.current().clamp(1, self.end());
-            self.pos = Pos::new(row, self.landing(row));
+            let moved = self.editor.moved;
+            let col = match moved && !self.editor.flag("startofline") {
+                true => self.editor.cursor.min(self.line(row).len()),
+                false => first(self.line(row)),
+            };
+            self.pos = Pos::new(row, col);
             self.goal = None;
         }
         self.editor.take_visual();

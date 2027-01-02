@@ -99,7 +99,7 @@ impl Mounted {
         if cfg!(any(target_os = "linux", target_os = "breenix")) {
             let read = |place: &str| bu_mount::read(place.as_ref(), true);
             let own = read("/proc/self/mountinfo");
-            let own = own.map_err(|e| format!("cannot tell what is mounted: /proc/self/mountinfo: {}", ioerr(e)))?;
+            let own = own.map_err(|e| format!("cannot tell what is mounted: /proc/self/mountinfo: {}", bu_diag::file_error(&e)))?;
             let root = fs::canonicalize(root).map_err(ioerr)?;
             let inner = |path: &Path| path.strip_prefix(&root).map(Path::to_owned).ok();
             let mut same = |one: Option<PathBuf>, other: Option<PathBuf>| {
@@ -141,7 +141,7 @@ impl Mounted {
         }
         // Without lists, as on macOS and FreeBSD, the system says it.
         #[cfg(not(target_os = "breenix"))]
-        if let Some(kind) = bu_sys::statfs(at).map_err(ioerr)?.type_name() {
+        if let Some(kind) = bu_sys::statfs(at).map_err(|e| bu_diag::file_error(&e))?.type_name() {
             return Ok(Some(kind.to_owned()));
         }
         match self.whole {

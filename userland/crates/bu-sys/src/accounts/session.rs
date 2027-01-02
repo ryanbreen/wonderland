@@ -114,7 +114,7 @@ pub fn take_identity(name: &str, uid: u32, gid: u32, list: &[u32]) -> Result<(),
 
 /// Read a password from the terminal on `fd` with the echo off, after writing
 /// `prompt` there. Input ends at a newline; at most `MAX_PASSWORD` bytes.
-pub fn read_password(fd: BorrowedFd<'_>, prompt: &str) -> Result<Secret, String> {
+pub fn read_password(fd: BorrowedFd<'_>, prompt: impl AsRef<[u8]>) -> Result<Secret, String> {
     use crate::terminal::{lflag, TCSAFLUSH, TCSANOW};
     let failed = |e: io::Error| format!("terminal: {e}");
     let saved = crate::terminal_attributes(fd).map_err(failed)?;
@@ -124,7 +124,7 @@ pub fn read_password(fd: BorrowedFd<'_>, prompt: &str) -> Result<Secret, String>
     let mut hidden = saved;
     hidden.c_lflag &= !(lflag::ECHO | lflag::ECHONL);
     crate::set_terminal_attributes(fd, TCSAFLUSH, &hidden).map_err(failed)?;
-    let _ = file.write_all(prompt.as_bytes());
+    let _ = file.write_all(prompt.as_ref());
     // The whole buffer exists up front: growing it would leave a copy of the
     // password in freed memory.
     let mut secret = Secret(Vec::with_capacity(MAX_PASSWORD));

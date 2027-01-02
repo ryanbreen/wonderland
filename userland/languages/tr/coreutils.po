@@ -1,0 +1,602 @@
+# Turkish messages of Wonderland: ls, cp, mv, and install.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: tr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "cannot access %s"
+msgstr "%s erişilemiyor"
+
+msgid "cannot read symbolic link %s"
+msgstr "sembolik bağ %s okunamıyor"
+
+msgid "cannot open directory %s"
+msgstr "dizin %s açılamıyor"
+
+msgid "reading directory %s"
+msgstr "dizin %s okunuyor"
+
+msgid "%s: not listing already-listed directory"
+msgstr "%s: dizin zaten listelendi, yeniden listelenmiyor"
+
+msgid "invalid time style format %s"
+msgstr "saat stili için geçersiz biçim %s"
+
+msgid "unrecognized prefix: %s"
+msgstr "bilinmeyen önek: %s"
+
+msgid "unparsable value for LS_COLORS environment variable"
+msgstr "LS_COLORS ortam değişkeninin değeri anlaşılamıyor"
+
+msgid "time out of range"
+msgstr "zaman aralık dışında"
+
+msgid "invalid line width"
+msgstr "geçersiz satır genişliği"
+
+msgid "invalid tab size"
+msgstr "geçersiz sekme genişliği"
+
+msgid "ignoring invalid width in environment variable COLUMNS: %s"
+msgstr "COLUMNS ortam değişkenindeki geçersiz genişlik yok sayılıyor: %s"
+
+msgid "ignoring invalid tab size in environment variable TABSIZE: %s"
+msgstr "TABSIZE ortam değişkenindeki geçersiz sekme genişliği yok sayılıyor: %s"
+
+msgid "ignoring invalid value of environment variable QUOTING_STYLE: %s"
+msgstr "QUOTING_STYLE ortam değişkeninin geçersiz değeri yok sayılıyor: %s"
+
+msgid "--dired and --zero are incompatible"
+msgstr "--dired ve --zero birlikte kullanılamaz"
+
+msgid "  - +FORMAT (e.g., +%H:%M) for a 'date'-style format"
+msgstr "  - “date” gibi bir biçim için +BİÇİM (örn. +%H:%M)"
+
+msgid "Usage:"
+msgstr "Kullanım:"
+
+msgid "List files or the contents of directories. The default operand is ."
+msgstr "Dosyaları ya da dizinlerin içeriğini listeler. Argüman yoksa . kullanılır."
+
+msgid "Include hidden entries, with or without . and .."
+msgstr "Gizli girdileri . ve .. ile ya da onlarsız göster"
+
+msgid "Show directory names only, or recurse into directories"
+msgstr "Yalnız dizin adlarını göster ya da dizinlere in"
+
+msgid "Omit backup names or names matching GLOB"
+msgstr "Yedek adlarını ya da GLOB kalıbına uyanları atla"
+
+msgid "Follow operand links or all links"
+msgstr "Argümanlardaki bağları ya da tüm bağları izle"
+
+msgid "Choose lines, columns, rows or a comma list"
+msgstr "Satır, sütun, sıra ya da virgüllü liste seç"
+
+msgid "Show details, numeric IDs, omit owner or omit group"
+msgstr "Ayrıntıları ya da sayısal kimlikleri göster, sahibi ya da grubu atla"
+
+msgid "Show blocks, inode numbers, binary units or KiB blocks"
+msgstr "Blokları, inode numaralarını, ikili birimleri ya da KiB bloklarını göster"
+
+msgid "Select display units"
+msgstr "Gösterilen birimleri seç"
+
+msgid "Order by time, size, version, extension or disk order"
+msgstr "Zamana, boya, sürüme, uzantıya ya da disk sırasına göre sırala"
+
+msgid "Reverse order or put directories first"
+msgstr "Sırayı ters çevir ya da önce dizinleri göster"
+
+msgid "Select access or change time and date format"
+msgstr "Erişim ya da değişim zamanını ve tarih biçimini seç"
+
+msgid "Mark types, directories or use LS_COLORS"
+msgstr "Türleri ya da dizinleri imle ya da LS_COLORS kullan"
+
+msgid "Escape, print literally, quote, or mask control characters"
+msgstr "Denetim karakterlerini kodla, olduğu gibi, tırnak içinde göster ya da gizle"
+
+msgid "Emit editor offsets or terminal file links"
+msgstr "Düzenleyiciler için konum ya da uçbirimler için dosya bağı ver"
+
+msgid "Set line width or tab spacing"
+msgstr "Satır ya da sekme genişliğini ayarla"
+
+msgid "Show usage or release information"
+msgstr "Kullanımı ya da sürümü göster"
+
+msgid "total"
+msgstr "toplam"
+
+msgid "%s%s argument '%s' too large"
+msgstr "%s%s argümanı “%s” çok büyük"
+
+msgid "invalid %s%s argument '%s'"
+msgstr "geçersiz %s%s argümanı “%s”"
+
+msgid "invalid suffix in %s%s argument '%s'"
+msgstr "%s%s argümanı “%s” içinde geçersiz sonek"
+
+msgid " (backup: %s)"
+msgstr " (yedek: %s)"
+
+msgid "renamed %s -> %s"
+msgstr "yeniden adlandırıldı: %s -> %s"
+
+msgid "exchanged %s <-> %s"
+msgstr "değiş tokuş edildi: %s <-> %s"
+
+msgid "copied %s -> %s"
+msgstr "kopyalandı: %s -> %s"
+
+msgid "created directory %s"
+msgstr "dizin %s oluşturuldu"
+
+msgid "removed %s"
+msgstr "%s silindi"
+
+msgid "removed directory %s"
+msgstr "dizin %s silindi"
+
+msgid "skipped %s"
+msgstr "%s atlandı"
+
+msgid "creating directory %s"
+msgstr "dizin %s oluşturuluyor"
+
+msgid "cp files at DEST or use -t DIRECTORY before sources."
+msgstr "Dosyaları HEDEF'e kopyalar; ya da kaynaklardan önce -t DİZİN verin."
+
+msgid "install files at DEST or use -t DIRECTORY before sources."
+msgstr "Dosyaları HEDEF'e kopyalar ve özniteliklerini ayarlar; ya da kaynaklardan önce -t DİZİN verin."
+
+msgid "mv files at DEST or use -t DIRECTORY before sources."
+msgstr "Dosyaları yeniden adlandırır ya da HEDEF'e taşır; ya da kaynaklardan önce -t DİZİN verin."
+
+msgid "WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled"
+msgstr "UYARI: --preserve-context yok sayılıyor; bu çekirdekte SELinux yok"
+
+msgid "cannot make both hard and symbolic links"
+msgstr "sabit ve sembolik bağlar birlikte oluşturulamaz"
+
+msgid "multiple target directories specified"
+msgstr "birden çok hedef dizin verildi"
+
+msgid "invalid mode %s"
+msgstr "geçersiz kip %s"
+
+msgid "invalid user %s"
+msgstr "geçersiz kullanıcı %s"
+
+msgid "invalid group %s"
+msgstr "geçersiz grup %s"
+
+msgid "warning: ignoring --context; it requires an SELinux-enabled kernel"
+msgstr "uyarı: --context yok sayılıyor; SELinux'lu bir çekirdek gerekir"
+
+msgid "--reflink can be used only with --sparse=auto"
+msgstr "--reflink yalnız --sparse=auto ile kullanılabilir"
+
+msgid "cannot preserve security context without an SELinux-enabled kernel"
+msgstr "SELinux'lu bir çekirdek olmadan güvenlik bağlamı korunamaz"
+
+msgid "missing file operand"
+msgstr "dosya argümanı eksik"
+
+msgid "the strip option may not be used when installing a directory"
+msgstr "dizin kurarken --strip kullanılamaz"
+
+msgid "target directory not allowed when installing a directory"
+msgstr "dizin kurarken hedef dizin verilemez"
+
+msgid "extra operand %s"
+msgstr "fazladan argüman %s"
+
+msgid "options --compare (-C) and --preserve-timestamps are mutually exclusive"
+msgstr "--compare (-C) ve --preserve-timestamps birlikte kullanılamaz"
+
+msgid "options --compare (-C) and --strip are mutually exclusive"
+msgstr "--compare (-C) ve --strip birlikte kullanılamaz"
+
+msgid "WARNING: ignoring --strip-program option as -s option was not specified"
+msgstr "UYARI: -s verilmediği için --strip-program yok sayılıyor"
+
+msgid "cannot combine --backup with --exchange, -n, or --update=none-fail"
+msgstr "--backup; --exchange, -n ya da --update=none-fail ile kullanılamaz"
+
+msgid "--backup is mutually exclusive with -n or --update=none-fail"
+msgstr "--backup, -n ya da --update=none-fail ile birlikte kullanılamaz"
+
+msgid "the --compare (-C) option is ignored when you specify a mode with non-permission bits"
+msgstr "kipte erişim izinleri dışında bitler varsa --compare (-C) yok sayılır"
+
+msgid "cannot change owner and permissions of %s"
+msgstr "%s sahibi ve erişim izinleri değiştirilemiyor"
+
+msgid "cannot create directory %s"
+msgstr "dizin %s oluşturulamıyor"
+
+msgid "cannot combine --target-directory (-t) and --no-target-directory (-T)"
+msgstr "--target-directory (-t) ve --no-target-directory (-T) birlikte kullanılamaz"
+
+msgid "missing destination file operand after %s"
+msgstr "%s sonrasında hedef dosya eksik"
+
+msgid "failed to access %s"
+msgstr "%s erişimi başarısız"
+
+msgid "target directory %s"
+msgstr "hedef dizin %s"
+
+msgid "target %s"
+msgstr "hedef %s"
+
+msgid "with --parents, the destination must be a directory"
+msgstr "--parents ile hedef bir dizin olmalı"
+
+msgid "%s: replace %s, overriding mode %04lo (%s)? "
+msgstr "%s: %s, %04lo (%s) kipine karşın değiştirilsin mi? "
+
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s: %s yazılabilir değil (kip %04lo, %s); yine de denensin mi? "
+
+msgid "%s: overwrite %s? "
+msgstr "%s: %s üzerine yazılsın mı? "
+
+msgid "warning: source directory %s specified more than once"
+msgstr "uyarı: kaynak dizin %s birden çok kez verildi"
+
+msgid "warning: source file %s specified more than once"
+msgstr "uyarı: kaynak dosya %s birden çok kez verildi"
+
+msgid "cannot change ownership of %s"
+msgstr "%s sahibi değiştirilemiyor"
+
+msgid "omitting directory %s"
+msgstr "dizin %s atlanıyor"
+
+msgid "-r not specified; omitting directory %s"
+msgstr "-r verilmedi; dizin %s atlanıyor"
+
+msgid "cannot move %s to %s"
+msgstr "%s, %s konumuna taşınamıyor"
+
+msgid "cannot copy %s to %s"
+msgstr "%s, %s konumuna kopyalanamıyor"
+
+msgid "Save replaced files"
+msgstr "Değiştirilen dosyaları sakla"
+
+msgid "Select the simple backup suffix"
+msgstr "Basit yedeklerin sonekini seç"
+
+msgid "Put all outputs in DIR"
+msgstr "Tüm çıktıyı DİZİN'e koy"
+
+msgid "Use DEST literally"
+msgstr "HEDEF'i olduğu gibi al"
+
+msgid "Report completed operations"
+msgstr "Yapılan işlemleri bildir"
+
+msgid "Also report how files are copied"
+msgstr "Dosyaların nasıl kopyalandığını da bildir"
+
+msgid "Request security labeling (unavailable)"
+msgstr "Güvenlik bağlamı iste (kullanılamıyor)"
+
+msgid "Show usage"
+msgstr "Kullanımı göster"
+
+msgid "Show release"
+msgstr "Sürümü göster"
+
+msgid "Copy trees with links and attributes intact"
+msgstr "Ağaçları bağları ve öznitelikleriyle kopyala"
+
+msgid "Descend into directories"
+msgstr "Dizinlere in"
+
+msgid "Create hard links"
+msgstr "Sabit bağ oluştur"
+
+msgid "Create symbolic links"
+msgstr "Sembolik bağ oluştur"
+
+msgid "Leave existing file contents intact"
+msgstr "Var olan dosyaların içeriğini değiştirme"
+
+msgid "Read special files when copying trees"
+msgstr "Ağaç kopyalarken özel dosyaları oku"
+
+msgid "Follow argument links, all links or no links"
+msgstr "Argümanlardaki bağları, tüm bağları izle ya da hiçbirini izleme"
+
+msgid "Keep symbolic and hard links"
+msgstr "Sembolik ve sabit bağları koru"
+
+msgid "Exclude named attributes"
+msgstr "Adı verilen öznitelikleri dışarıda bırak"
+
+msgid "Append source paths to the target directory"
+msgstr "Kaynak yollarını hedef dizine ekle"
+
+msgid "Seek over zeros (always, auto, never)"
+msgstr "Sıfırları atla (always, auto, never)"
+
+msgid "Let the two share their data where the system does so (auto) or not at all (never)"
+msgstr "Sistem yapabiliyorsa ikisi verilerini paylaşsın (auto) ya da hiç (never)"
+
+msgid "Unlink the old output before creating a file"
+msgstr "Dosya oluşturmadan önce eski çıktıyı sil"
+
+msgid "Stay on the source filesystem"
+msgstr "Kaynağın dosya sisteminde kal"
+
+msgid "Create directories instead of copying"
+msgstr "Kopyalamak yerine dizin oluştur"
+
+msgid "Create missing leading directories"
+msgstr "Eksik üst dizinleri oluştur"
+
+msgid "Use the default copy behavior"
+msgstr "Olağan biçimde kopyala"
+
+msgid "Request source labels (unavailable)"
+msgstr "Kaynağın bağlamını iste (kullanılamıyor)"
+
+msgid "Set permissions (default 755)"
+msgstr "Erişim izinlerini ayarla (varsayılan 755)"
+
+msgid "Set owner"
+msgstr "Sahibi ayarla"
+
+msgid "Set group"
+msgstr "Grubu ayarla"
+
+msgid "Take the symbols out of installed programs"
+msgstr "Kurulan programlardan sembolleri çıkar"
+
+msgid "Use PROGRAM for that instead of strip"
+msgstr "Bunun için strip yerine PROGRAM kullan"
+
+msgid "Leave equivalent files alone"
+msgstr "Aynı olan dosyalara dokunma"
+
+msgid "Keep source times"
+msgstr "Kaynağın zamanlarını koru"
+
+msgid "Require a rename"
+msgstr "Yeniden adlandırmayı zorunlu kıl"
+
+msgid "Give the two files each other's names"
+msgstr "İki dosyanın adlarını değiş tokuş et"
+
+msgid "Ask before replacement"
+msgstr "Değiştirmeden önce sor"
+
+msgid "Force replacement"
+msgstr "Değiştirmeye zorla"
+
+msgid "Keep existing files"
+msgstr "Var olan dosyaları koru"
+
+msgid "Replace only older files by default"
+msgstr "ZAMAN verilmezse yalnız eski dosyaları değiştir"
+
+msgid "Trim source names"
+msgstr "Kaynak adlarının sonundaki eğik çizgileri at"
+
+msgid "preserving times for %s"
+msgstr "%s zamanları korunuyor"
+
+msgid "failed to preserve ownership for %s"
+msgstr "%s sahibi korunamadı"
+
+msgid "listing attributes of %s"
+msgstr "%s öznitelikleri listeleniyor"
+
+msgid "getting attribute %s of %s"
+msgstr "öznitelik %s okunuyor: %s"
+
+msgid "setting attribute %s for %s"
+msgstr "öznitelik %s ayarlanıyor: %s"
+
+msgid "the extended attributes of %s are lost"
+msgstr "%s genişletilmiş öznitelikleri kayboluyor"
+
+msgid "setting attributes for %s"
+msgstr "%s öznitelikleri ayarlanıyor"
+
+msgid "cannot change permissions of %s"
+msgstr "%s erişim izinleri değiştirilemiyor"
+
+msgid "preserving permissions for %s"
+msgstr "%s erişim izinleri korunuyor"
+
+msgid "backup type"
+msgstr "yedek türü"
+
+msgid "interrupted"
+msgstr "kesildi"
+
+msgid "cannot tell whether %s is just-created"
+msgstr "%s yeni mi oluşturuldu, belirlenemiyor"
+
+msgid "will not overwrite just-created %s with %s"
+msgstr "yeni oluşturulan %s üzerine %s yazılmayacak"
+
+msgid "cannot stat %s"
+msgstr "%s durumu okunamıyor"
+
+msgid "cannot remove %s"
+msgstr "%s silinemiyor"
+
+msgid "cannot backup %s"
+msgstr "%s yedeklenemiyor"
+
+msgid "cannot open %s for reading"
+msgstr "%s okumak için açılamıyor"
+
+msgid "cannot overwrite non-directory %s with directory %s"
+msgstr "dizin olmayan %s üzerine dizin %s yazılamaz"
+
+msgid "cannot overwrite directory %s with non-directory %s"
+msgstr "dizin %s üzerine dizin olmayan %s yazılamaz"
+
+msgid "%s and %s are the same file"
+msgstr "%s ve %s aynı dosya"
+
+msgid "cannot create hard link %s to %s"
+msgstr "sabit bağ %s -> %s oluşturulamıyor"
+
+msgid "cannot create symbolic link %s to %s"
+msgstr "sembolik bağ %s -> %s oluşturulamıyor"
+
+msgid "cannot create symbolic link %s"
+msgstr "sembolik bağ %s oluşturulamıyor"
+
+msgid "cannot create fifo %s"
+msgstr "fifo %s oluşturulamıyor"
+
+msgid "cannot create special file %s"
+msgstr "özel dosya %s oluşturulamıyor"
+
+msgid "cannot create regular file %s"
+msgstr "olağan dosya %s oluşturulamıyor"
+
+msgid "failed to get attributes of %s"
+msgstr "%s öznitelikleri okunamadı"
+
+msgid "cannot make directory %s"
+msgstr "dizin %s oluşturulamıyor"
+
+msgid "will not create hard link %s to directory %s"
+msgstr "dizine sabit bağ oluşturulmuyor: %s -> %s"
+
+msgid "failed to clone %s from %s"
+msgstr "%s, %s dosyasından klonlanamadı"
+
+msgid "backing up %s might destroy source;  %s not moved"
+msgstr "%s yedeklenirse kaynak yok olabilir;  %s taşınmadı"
+
+msgid "backing up %s might destroy source;  %s not copied"
+msgstr "%s yedeklenirse kaynak yok olabilir;  %s kopyalanmadı"
+
+msgid "%s: can make relative symbolic links only in current directory"
+msgstr "%s: göreli sembolik bağlar yalnız geçerli dizinde oluşturulabilir"
+
+msgid "not writing through dangling symlink %s"
+msgstr "hiçbir yere gitmeyen sembolik bağ %s üzerinden yazılmıyor"
+
+msgid "not replacing %s"
+msgstr "%s değiştirilmiyor"
+
+msgid "cannot exchange %s and %s"
+msgstr "%s ve %s değiş tokuş edilemiyor"
+
+msgid "%s was replaced before it was copied"
+msgstr "%s kopyalanmadan önce değiştirildi"
+
+msgid "error reading %s"
+msgstr "%s okunurken hata"
+
+msgid "error writing %s"
+msgstr "%s yazılırken hata"
+
+msgid "invalid destination"
+msgstr "geçersiz hedef"
+
+msgid "strip process terminated abnormally"
+msgstr "strip olağandışı biçimde sonlandı"
+
+msgid "cannot run %s"
+msgstr "%s çalıştırılamıyor"
+
+msgid "another file has taken its name"
+msgstr "başka bir dosya adını aldı"
+
+msgid "Another file has taken its name during the copy"
+msgstr "Kopyalama sırasında başka bir dosya adını aldı"
+
+msgid "cannot move %s to a subdirectory of itself, %s"
+msgstr "%s kendi alt dizini %s içine taşınamaz"
+
+msgid "cannot copy a directory, %s, into itself, %s"
+msgstr "dizin %s kendi içine, %s, kopyalanamaz"
+
+msgid "will not copy %s through just-created symlink %s"
+msgstr "%s yeni oluşturulan sembolik bağ %s üzerinden kopyalanmayacak"
+
+msgid "cannot overwrite %s"
+msgstr "%s üzerine yazılamıyor"
+
+msgid "inter-device move failed: %s to %s; unable to remove target"
+msgstr "aygıtlar arası taşıma başarısız: %s -> %s; hedef silinemiyor"
+
+msgid "another program made %s during the move, so the copy reported here is removed"
+msgstr "taşıma sırasında başka bir program %s oluşturdu, bu yüzden burada bildirilen kopya silindi"
+
+msgid "Keep mode, ownership, and timestamps by default; LIST can also name links, xattr, or all"
+msgstr "LİSTE yoksa kipi, sahibi ve zamanları koru; LİSTE links, xattr ya da all da içerebilir"
+
+msgid "Copy a directory into the one that a link of its name leads to"
+msgstr "Dizini, kendi adındaki bir bağın götürdüğü dizine kopyala"
+
+msgid "NAME"
+msgstr "AD"
+
+msgid "OPTION"
+msgstr "SEÇENEK"
+
+msgid "FILE"
+msgstr "DOSYA"
+
+msgid "UNIT"
+msgstr "BİRİM"
+
+msgid "STYLE"
+msgstr "STİL"
+
+msgid "WHEN"
+msgstr "ZAMAN"
+
+msgid "COLS"
+msgstr "SÜTUN"
+
+msgid "SOURCE"
+msgstr "KAYNAK"
+
+msgid "DEST"
+msgstr "HEDEF"
+
+msgid "CONTROL"
+msgstr "YÖNTEM"
+
+msgid "TEXT"
+msgstr "METİN"
+
+msgid "DIR"
+msgstr "DİZİN"
+
+msgid "LABEL"
+msgstr "BAĞLAM"
+
+msgid "LIST"
+msgstr "LİSTE"
+
+msgid "MODE"
+msgstr "KİP"
+
+msgid "USER"
+msgstr "KULLANICI"
+
+msgid "GROUP"
+msgstr "GRUP"
+
+msgid "PROGRAM"
+msgstr "PROGRAM"

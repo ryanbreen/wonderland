@@ -43,12 +43,14 @@ pub fn get(path: &Path, default: bool, follow: bool) -> io::Result<Option<Vec<u8
     value(|buf| attr::get(path, !follow, name(default), buf))
 }
 
-/// Whether a file has an access or default ACL, which is not read. Hosts with
-/// other lists have none of these.
+/// Whether a file has an access or default ACL, which is not read. macOS has one list
+/// of its own kind for each file, which counts as the access ACL. FreeBSD has others.
 pub fn is_present(path: &Path, default: bool) -> bool {
     #[cfg(any(target_os = "linux", target_os = "breenix"))]
     return attr::get(path, false, name(default), &mut []).is_ok();
-    #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+    #[cfg(target_os = "macos")]
+    return !default && matches!(extended::List::of_path(path), Ok(Some(list)) if list.has_entry());
+    #[cfg(not(any(target_os = "linux", target_os = "breenix", target_os = "macos")))]
     {
         let _ = (path, default);
         false
@@ -238,6 +240,12 @@ mod extended {
             let written = unsafe { acl_copy_ext_native(bytes.as_mut_ptr(), self.0, size) };
             bytes.truncate(usize::try_from(written).map_err(error)?);
             Ok(bytes)
+        }
+
+        pub fn has_entry(&self) -> bool {
+            let mut entry = std::ptr::null_mut();
+            // SAFETY: the list is alive. The call writes one pointer, and fails without an entry.
+            unsafe { acl_get_entry(self.0, 0, &mut entry) == 0 }
         }
 
         /// Take out each entry that allows something.

@@ -561,7 +561,7 @@ case("ls", "cve-2003-0853-width", "the line width is the largest possible number
 case("ls", "cve-2003-0854-width-memory", "a line of two billion columns must not cost memory",
      ["-x", "-w", "2147483647", "d"], files={b"d": D(), b"d/a": F(), b"d/b": F()}, out=b"a  b\n")
 case("cp", "cve-2007-4998-same-name", "the second source writes through a link from the first",
-     ["-a", "one/victim", "two/victim", "dest"], err=b"{prog}: will not overwrite just-created 'dest/victim' with 'two/victim'\n", status=1,
+     ["-a", "one/victim", "two/victim", "dest"], err=b"{prog}: will not copy 'two/victim' through just-created symlink 'dest/victim'\n", status=1,
      files={**PEN, b"one": D(), b"one/victim": L(b"../outside/victim"), b"two": D(),
             b"two/victim": F(BAIT)},
      tree=KEPT)

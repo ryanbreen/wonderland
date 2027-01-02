@@ -73,6 +73,22 @@ Debian's `ssh-copy-id` is a shell script. When ours was finished and was compare
 shell's trace on, and saw many of its steps. Ours was written before that, without a look at the
 script. The checker wrote no code, passed on none of what the trace showed, and works on `ssh-copy-id` no more.
 
+## Translations
+
+The translations of an original command are works of their translators, under that program's license. So:
+
+- Nobody who works here opens, copies, or quotes them, neither the files nor what a command prints from them, and nothing that we
+  publish contains any.
+- When one of our commands runs, it may look its messages up in the catalogs that the user's system has installed.
+- Our own translations, in `userland/languages`, are written from our own English messages, without a look at the original's.
+- To see whether a catalog has a message, only a tool of ours is asked (`scripts/installed-catalogs.py`), which
+  answers yes or no, and shows no message that is not ours. Whether a command says the same as the original in another
+  language is asked in the same way (`scripts/compare-languages.py`).
+- In the locales C, POSIX, and C.UTF-8, and in English, no catalog is opened.
+
+When the translations were finished, a run of our commands in German showed the agent that wrote them about six
+messages out of the original's catalogs. It has changed none of ours since because of them.
+
 ## Two functions that live outside
 
 The function that turns the passphrase of an OpenSSH key into its secret, bcrypt_pbkdf, has
@@ -129,25 +145,25 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 22,101 cases. bcapture records the 19,912 marked
+The suites' manifests hold 22,136 cases. bcapture records the 19,947 marked
 `"source":"gnu"`, and the 2,189 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 21,404 rows, for 644 commands.
+The ORACLE files hold 21,439 rows, for 645 commands.
 
-- 21,262 rows name a pinned reference program:
-  - 21,261 by a container image's SHA-256 ID (`sha256:...`);
+- 21,297 rows name a pinned reference program:
+  - 21,296 by a container image's SHA-256 ID (`sha256:...`);
   - 1 by a Homebrew package.
 
   1,401 of these rows carry a `manual:` note: bcapture did not record the case, and
-  the note says why. The other 19,861 name the reference without a note.
+  the note says why. The other 19,896 name the reference without a note.
 - 116 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 26 of 21,404 rows, in 10 commands (`bits`, `cal`, `colcrt`, `crond`, `dircolors`,
+- 26 of 21,439 rows, in 10 commands (`bits`, `cal`, `colcrt`, `crond`, `dircolors`,
   `ed`, `funzip`, `unzip`, `vi`, and `zip`), name the reference `none`. They are
   Breenix-only cases with no reference golden, so their goldens are not a reference's
   output. 26 of 26 say why after `manual:`.
 
-733 of 22,101 cases have no ORACLE row (733 of the 2,189 marked `manual`).
+733 of 22,136 cases have no ORACLE row (733 of the 2,189 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

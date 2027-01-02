@@ -1,0 +1,320 @@
+# Brazilian Portuguese messages of Wonderland: what all commands have in common, and the C library.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: pt_BR\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "write error"
+msgstr "erro de escrita"
+
+msgid "Try '%s --help' for more information."
+msgstr "“%s --help” mostra mais informações."
+
+msgid "invalid argument %s for %s"
+msgstr "argumento %s inválido para %s"
+
+msgid "ambiguous argument %s for %s"
+msgstr "argumento %s ambíguo para %s"
+
+msgid "Valid arguments are:"
+msgstr "Os argumentos válidos são:"
+
+msgid "`"
+msgstr "“"
+
+msgid "'"
+msgstr "”"
+
+msgid "Operation not permitted"
+msgstr "Operação não permitida"
+
+msgid "No such file or directory"
+msgstr "Arquivo ou diretório não encontrado"
+
+msgid "No such process"
+msgstr "Processo não encontrado"
+
+msgid "Interrupted system call"
+msgstr "Chamada de sistema interrompida"
+
+msgid "Input/output error"
+msgstr "Erro de entrada/saída"
+
+msgid "No such device or address"
+msgstr "Dispositivo ou endereço não encontrado"
+
+msgid "Argument list too long"
+msgstr "Lista de argumentos longa demais"
+
+msgid "Exec format error"
+msgstr "Formato de executável incorreto"
+
+msgid "Bad file descriptor"
+msgstr "Descritor de arquivo inválido"
+
+msgid "No child processes"
+msgstr "Nenhum processo filho"
+
+msgid "Resource temporarily unavailable"
+msgstr "Recurso indisponível no momento"
+
+msgid "Cannot allocate memory"
+msgstr "Não foi possível alocar memória"
+
+msgid "Permission denied"
+msgstr "Permissão negada"
+
+msgid "Bad address"
+msgstr "Endereço inválido"
+
+msgid "Block device required"
+msgstr "É preciso um dispositivo de blocos"
+
+msgid "Device or resource busy"
+msgstr "Dispositivo ou recurso ocupado"
+
+msgid "File exists"
+msgstr "O arquivo já existe"
+
+msgid "Invalid cross-device link"
+msgstr "Link inválido entre dispositivos"
+
+msgid "No such device"
+msgstr "Dispositivo não encontrado"
+
+msgid "Not a directory"
+msgstr "Não é um diretório"
+
+msgid "Is a directory"
+msgstr "É um diretório"
+
+msgid "Invalid argument"
+msgstr "Argumento inválido"
+
+msgid "Too many open files in system"
+msgstr "Arquivos abertos demais no sistema"
+
+msgid "Too many open files"
+msgstr "Arquivos abertos demais"
+
+msgid "Inappropriate ioctl for device"
+msgstr "ioctl inadequado para o dispositivo"
+
+msgid "Text file busy"
+msgstr "Arquivo de programa em uso"
+
+msgid "File too large"
+msgstr "Arquivo grande demais"
+
+msgid "No space left on device"
+msgstr "Não há mais espaço no dispositivo"
+
+msgid "Illegal seek"
+msgstr "Não é possível mudar a posição no arquivo"
+
+msgid "Read-only file system"
+msgstr "Sistema de arquivos somente leitura"
+
+msgid "Too many links"
+msgstr "Links demais"
+
+msgid "Broken pipe"
+msgstr "Pipe sem leitor"
+
+msgid "Numerical argument out of domain"
+msgstr "Argumento numérico fora do domínio"
+
+msgid "Numerical result out of range"
+msgstr "Resultado numérico fora do intervalo"
+
+msgid "Resource deadlock avoided"
+msgstr "Impasse de recursos evitado"
+
+msgid "File name too long"
+msgstr "Nome de arquivo longo demais"
+
+msgid "No locks available"
+msgstr "Nenhuma trava disponível"
+
+msgid "Function not implemented"
+msgstr "Função não disponível"
+
+msgid "Directory not empty"
+msgstr "Diretório não vazio"
+
+msgid "Too many levels of symbolic links"
+msgstr "Níveis demais de links simbólicos"
+
+msgid "Device not a stream"
+msgstr "O dispositivo não é um fluxo"
+
+msgid "Protocol error"
+msgstr "Erro de protocolo"
+
+msgid "Value too large for defined data type"
+msgstr "Valor grande demais para o tipo de dados"
+
+msgid "Invalid or incomplete multibyte or wide character"
+msgstr "Caractere multibyte inválido ou incompleto"
+
+msgid "Too many users"
+msgstr "Usuários demais"
+
+msgid "Socket operation on non-socket"
+msgstr "Operação de socket em algo que não é socket"
+
+msgid "Message too long"
+msgstr "Mensagem longa demais"
+
+msgid "Protocol not available"
+msgstr "Protocolo indisponível"
+
+msgid "Protocol not supported"
+msgstr "Protocolo sem suporte"
+
+msgid "Socket type not supported"
+msgstr "Tipo de socket sem suporte"
+
+msgid "Operation not supported"
+msgstr "Operação sem suporte"
+
+msgid "Protocol family not supported"
+msgstr "Família de protocolos sem suporte"
+
+msgid "Address family not supported by protocol"
+msgstr "Família de endereços sem suporte no protocolo"
+
+msgid "Address already in use"
+msgstr "Endereço já em uso"
+
+msgid "Cannot assign requested address"
+msgstr "Não é possível atribuir o endereço pedido"
+
+msgid "Network is down"
+msgstr "A rede está desligada"
+
+msgid "Network is unreachable"
+msgstr "A rede está inacessível"
+
+msgid "Network dropped connection on reset"
+msgstr "A rede cortou a conexão ao reiniciar"
+
+msgid "Connection reset by peer"
+msgstr "Conexão encerrada pelo outro lado"
+
+msgid "No buffer space available"
+msgstr "Não há mais espaço de buffer"
+
+msgid "Transport endpoint is already connected"
+msgstr "O socket já está conectado"
+
+msgid "Transport endpoint is not connected"
+msgstr "O socket não está conectado"
+
+msgid "Connection timed out"
+msgstr "Tempo de conexão esgotado"
+
+msgid "Connection refused"
+msgstr "Conexão recusada"
+
+msgid "Host is down"
+msgstr "O host está desligado"
+
+msgid "No route to host"
+msgstr "Nenhuma rota para o host"
+
+msgid "Operation already in progress"
+msgstr "Operação já em andamento"
+
+msgid "Operation now in progress"
+msgstr "Operação agora em andamento"
+
+msgid "Stale file handle"
+msgstr "Referência de arquivo vencida"
+
+msgid "Disk quota exceeded"
+msgstr "Cota de disco excedida"
+
+msgid "No medium found"
+msgstr "Nenhuma mídia encontrada"
+
+msgid "Wrong medium type"
+msgstr "Tipo de mídia errado"
+
+msgid "Operation canceled"
+msgstr "Operação cancelada"
+
+msgid "Hangup"
+msgstr "Conexão terminada"
+
+msgid "Interrupt"
+msgstr "Interrupção"
+
+msgid "Quit"
+msgstr "Saída"
+
+msgid "Illegal instruction"
+msgstr "Instrução inválida"
+
+msgid "Trace/breakpoint trap"
+msgstr "Ponto de parada atingido"
+
+msgid "Aborted"
+msgstr "Abortado"
+
+msgid "Bus error"
+msgstr "Erro de barramento"
+
+msgid "Floating point exception"
+msgstr "Erro de ponto flutuante"
+
+msgid "Killed"
+msgstr "Morto"
+
+msgid "Segmentation fault"
+msgstr "Falha de segmentação"
+
+msgid "Alarm clock"
+msgstr "Alarme"
+
+msgid "Terminated"
+msgstr "Terminado"
+
+msgid "User defined signal 1"
+msgstr "Sinal de usuário 1"
+
+msgid "User defined signal 2"
+msgstr "Sinal de usuário 2"
+
+msgid "Stack fault"
+msgstr "Erro de pilha"
+
+msgid "CPU time limit exceeded"
+msgstr "Tempo de CPU excedido"
+
+msgid "File size limit exceeded"
+msgstr "Tamanho de arquivo excedido"
+
+msgid "Virtual timer expired"
+msgstr "Temporizador virtual esgotado"
+
+msgid "Profiling timer expired"
+msgstr "Temporizador de perfil esgotado"
+
+msgid "I/O possible"
+msgstr "Entrada/saída possível"
+
+msgid "Power failure"
+msgstr "Falha de energia"
+
+msgid "Bad system call"
+msgstr "Chamada de sistema inválida"
+
+msgid "Unknown signal"
+msgstr "Sinal desconhecido"
+
+msgid "POLL"
+msgstr "POLL"

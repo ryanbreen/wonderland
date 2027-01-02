@@ -107,10 +107,13 @@ A name in a directory that cannot be looked at, such as a link that leads nowher
   The first one that is not empty names the locale whose order names have, also with `-X`. In that of a language, such as `en_US.UTF-8`, they come as a, B, c. In C, POSIX, and C.UTF-8 the bytes decide, so capital letters come before small ones and accented letters after both: B, a, c. The locale also says what is in a range in a pattern of `-I` or `--hide`, as in [find(1)](find.md).
 
 - **`LC_ALL`**, **`LC_TIME`**, **`LANG`**\
-  The first one that is not empty names the locale, and its language is that of the names of months and days in a long listing. Under C, POSIX, or a locale that is not installed, they are in English. [locale(1)](locale.md) says where the files of a locale are.
+  The first one that is not empty names the locale, and its language is that of the names of months and days in a long listing. The form of a date is that of the language too, where a translation of it is installed. LANGUAGE can name another language for the form, but not for the names. Under C and POSIX, and if any variable names a locale that is not installed, dates are as in English. [locale(1)](locale.md) says where the files of a locale are.
 
 - **`LC_ALL`**, **`LC_NUMERIC`**, **`LANG`**\
   The first one that is not empty names the locale. A decimal mark in a size of `-h` is that of the locale. `--block-size='1` also puts its marks between groups of digits. [locale(1)](locale.md) says where the files of a locale are. If they are not installed, numbers are those of the C locale.
+
+- **`LC_ALL`**, **`LC_MESSAGES`**, **`LANG`**, **`LANGUAGE`**\
+  The first of `LC_ALL`, `LC_MESSAGES`, and LANG that is not empty names the language of messages and of `--help`. LANGUAGE can then name several, as in de:fr, and they are tried in turn. Messages are in English in C, POSIX, C.UTF-8, and English, and where no translation is installed. `--version` and this page are always in English.
 
 ## Limits
 
@@ -123,6 +126,8 @@ Where names with control characters or invalid bytes are written as they are, as
 The offsets of `-D` are those of the names in what is written, also with `--color` and `--hyperlink`. Those of the GNU program leave the bytes of colors and links out. `-D` with `--zero` is an error.
 
 An owner or a group whose name cannot be found is shown as its number. [id(1)](id.md) says which sources of names there are on Linux.
+
+On macOS, the + stands for a list of macOS's own kind, which [getfacl(1)](getfacl.md) does not read. The system's own `/bin/ls` `-le` shows it, and puts an @ where a file has extended attributes, which this ls does not mark. [getfattr(1)](getfattr.md) lists them with `-m` `-`.
 
 ## Related
 

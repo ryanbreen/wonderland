@@ -61,7 +61,10 @@ pub struct Block {
 /// The blocks under `root`'s `devices/system/memory`, and its block size.
 fn read_blocks(root: &Path) -> Result<(u64, Vec<Block>), String> {
     let memory = root.join(MEMORY.trim_start_matches('/'));
-    let entries = fs::read_dir(&memory).map_err(|e| format!("cannot open {MEMORY}: {}", bu_diag::file_error(&e)))?;
+    let entries = fs::read_dir(&memory).map_err(|e| match cfg!(target_os = "macos") && root == Path::new("/") {
+        true => "not supported on macOS".into(),
+        false => format!("cannot open {MEMORY}: {}", bu_diag::file_error(&e)),
+    })?;
     let size = match fs::read(memory.join("block_size_bytes")) {
         Ok(text) => hex(&text),
         Err(_) => return Err("This system does not support memory blocks".into()),

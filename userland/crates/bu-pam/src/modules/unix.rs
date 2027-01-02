@@ -378,7 +378,7 @@ pub fn password(call: &mut Call) -> Code {
             Code::Success
         }
         Err(error) => {
-            call.log(CRITICAL, &error);
+            call.log(CRITICAL, &error.lossy());
             Code::AuthtokErr
         }
     }

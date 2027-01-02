@@ -1,0 +1,602 @@
+# Simplified Chinese messages of Wonderland: ls, cp, mv, and install.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: zh_CN\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "cannot access %s"
+msgstr "无法访问 %s"
+
+msgid "cannot read symbolic link %s"
+msgstr "无法读取符号链接 %s"
+
+msgid "cannot open directory %s"
+msgstr "无法打开目录 %s"
+
+msgid "reading directory %s"
+msgstr "读取目录 %s"
+
+msgid "%s: not listing already-listed directory"
+msgstr "%s: 目录已列出，不再列出"
+
+msgid "invalid time style format %s"
+msgstr "时间样式的格式 %s 无效"
+
+msgid "unrecognized prefix: %s"
+msgstr "未知前缀: %s"
+
+msgid "unparsable value for LS_COLORS environment variable"
+msgstr "无法解析环境变量 LS_COLORS 的值"
+
+msgid "time out of range"
+msgstr "时间超出范围"
+
+msgid "invalid line width"
+msgstr "行宽无效"
+
+msgid "invalid tab size"
+msgstr "制表符宽度无效"
+
+msgid "ignoring invalid width in environment variable COLUMNS: %s"
+msgstr "忽略环境变量 COLUMNS 中无效的宽度: %s"
+
+msgid "ignoring invalid tab size in environment variable TABSIZE: %s"
+msgstr "忽略环境变量 TABSIZE 中无效的制表符宽度: %s"
+
+msgid "ignoring invalid value of environment variable QUOTING_STYLE: %s"
+msgstr "忽略环境变量 QUOTING_STYLE 的无效值: %s"
+
+msgid "--dired and --zero are incompatible"
+msgstr "--dired 和 --zero 不能同时使用"
+
+msgid "  - +FORMAT (e.g., +%H:%M) for a 'date'-style format"
+msgstr "  - +格式 (例如 +%H:%M) 表示与“date”相同的格式"
+
+msgid "Usage:"
+msgstr "用法:"
+
+msgid "List files or the contents of directories. The default operand is ."
+msgstr "列出文件或目录的内容。没有参数时为 ."
+
+msgid "Include hidden entries, with or without . and .."
+msgstr "显示隐藏项，含或不含 . 和 .."
+
+msgid "Show directory names only, or recurse into directories"
+msgstr "只显示目录名，或进入目录"
+
+msgid "Omit backup names or names matching GLOB"
+msgstr "略去备份名或与 GLOB 匹配的名称"
+
+msgid "Follow operand links or all links"
+msgstr "跟随参数中的链接或所有链接"
+
+msgid "Choose lines, columns, rows or a comma list"
+msgstr "选择单列、多列、横排或逗号列表"
+
+msgid "Show details, numeric IDs, omit owner or omit group"
+msgstr "显示详情或数字 ID，略去所有者或组"
+
+msgid "Show blocks, inode numbers, binary units or KiB blocks"
+msgstr "显示块数、inode 号、二进制单位或 KiB 块"
+
+msgid "Select display units"
+msgstr "选择显示单位"
+
+msgid "Order by time, size, version, extension or disk order"
+msgstr "按时间、大小、版本、扩展名或磁盘顺序排序"
+
+msgid "Reverse order or put directories first"
+msgstr "反转顺序，或先显示目录"
+
+msgid "Select access or change time and date format"
+msgstr "选择访问时间或更改时间，以及日期格式"
+
+msgid "Mark types, directories or use LS_COLORS"
+msgstr "标出类型或目录，或使用 LS_COLORS"
+
+msgid "Escape, print literally, quote, or mask control characters"
+msgstr "控制字符用代码、原样或引号显示，或隐藏"
+
+msgid "Emit editor offsets or terminal file links"
+msgstr "输出供编辑器用的位置或供终端用的文件链接"
+
+msgid "Set line width or tab spacing"
+msgstr "设置行宽或制表符宽度"
+
+msgid "Show usage or release information"
+msgstr "显示用法或版本"
+
+msgid "total"
+msgstr "总计"
+
+msgid "%s%s argument '%s' too large"
+msgstr "%s%s 的参数“%s”过大"
+
+msgid "invalid %s%s argument '%s'"
+msgstr "%s%s 的参数“%s”无效"
+
+msgid "invalid suffix in %s%s argument '%s'"
+msgstr "%s%s 的参数“%s”后缀无效"
+
+msgid " (backup: %s)"
+msgstr " (备份: %s)"
+
+msgid "renamed %s -> %s"
+msgstr "已改名: %s -> %s"
+
+msgid "exchanged %s <-> %s"
+msgstr "已交换: %s <-> %s"
+
+msgid "copied %s -> %s"
+msgstr "已复制: %s -> %s"
+
+msgid "created directory %s"
+msgstr "已创建目录 %s"
+
+msgid "removed %s"
+msgstr "已删除 %s"
+
+msgid "removed directory %s"
+msgstr "已删除目录 %s"
+
+msgid "skipped %s"
+msgstr "已跳过 %s"
+
+msgid "creating directory %s"
+msgstr "创建目录 %s"
+
+msgid "cp files at DEST or use -t DIRECTORY before sources."
+msgstr "把文件复制到“目标”；也可以在来源之前给出 -t 目录。"
+
+msgid "install files at DEST or use -t DIRECTORY before sources."
+msgstr "把文件复制到“目标”并设置属性；也可以在来源之前给出 -t 目录。"
+
+msgid "mv files at DEST or use -t DIRECTORY before sources."
+msgstr "给文件改名，或把文件移动到“目标”；也可以在来源之前给出 -t 目录。"
+
+msgid "WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled"
+msgstr "警告: 忽略 --preserve-context；此内核没有 SELinux"
+
+msgid "cannot make both hard and symbolic links"
+msgstr "不能同时创建硬链接和符号链接"
+
+msgid "multiple target directories specified"
+msgstr "给出了多个目标目录"
+
+msgid "invalid mode %s"
+msgstr "模式 %s 无效"
+
+msgid "invalid user %s"
+msgstr "用户 %s 无效"
+
+msgid "invalid group %s"
+msgstr "组 %s 无效"
+
+msgid "warning: ignoring --context; it requires an SELinux-enabled kernel"
+msgstr "警告: 忽略 --context；它需要带 SELinux 的内核"
+
+msgid "--reflink can be used only with --sparse=auto"
+msgstr "--reflink 只能与 --sparse=auto 一起使用"
+
+msgid "cannot preserve security context without an SELinux-enabled kernel"
+msgstr "没有带 SELinux 的内核，无法保留安全上下文"
+
+msgid "missing file operand"
+msgstr "缺少文件参数"
+
+msgid "the strip option may not be used when installing a directory"
+msgstr "安装目录时不能使用 --strip"
+
+msgid "target directory not allowed when installing a directory"
+msgstr "安装目录时不能给出目标目录"
+
+msgid "extra operand %s"
+msgstr "多余的参数 %s"
+
+msgid "options --compare (-C) and --preserve-timestamps are mutually exclusive"
+msgstr "--compare (-C) 和 --preserve-timestamps 不能同时使用"
+
+msgid "options --compare (-C) and --strip are mutually exclusive"
+msgstr "--compare (-C) 和 --strip 不能同时使用"
+
+msgid "WARNING: ignoring --strip-program option as -s option was not specified"
+msgstr "警告: 没有给出 -s，忽略 --strip-program"
+
+msgid "cannot combine --backup with --exchange, -n, or --update=none-fail"
+msgstr "--backup 不能与 --exchange、-n 或 --update=none-fail 同时使用"
+
+msgid "--backup is mutually exclusive with -n or --update=none-fail"
+msgstr "--backup 不能与 -n 或 --update=none-fail 同时使用"
+
+msgid "the --compare (-C) option is ignored when you specify a mode with non-permission bits"
+msgstr "模式含有访问权限以外的位时忽略 --compare (-C)"
+
+msgid "cannot change owner and permissions of %s"
+msgstr "无法更改 %s 的所有者和访问权限"
+
+msgid "cannot create directory %s"
+msgstr "无法创建目录 %s"
+
+msgid "cannot combine --target-directory (-t) and --no-target-directory (-T)"
+msgstr "--target-directory (-t) 和 --no-target-directory (-T) 不能同时使用"
+
+msgid "missing destination file operand after %s"
+msgstr "%s 之后缺少目标文件"
+
+msgid "failed to access %s"
+msgstr "访问 %s 失败"
+
+msgid "target directory %s"
+msgstr "目标目录 %s"
+
+msgid "target %s"
+msgstr "目标 %s"
+
+msgid "with --parents, the destination must be a directory"
+msgstr "使用 --parents 时目标必须是目录"
+
+msgid "%s: replace %s, overriding mode %04lo (%s)? "
+msgstr "%s: %s 的模式为 %04lo (%s)，仍要替换吗? "
+
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s: %s 不可写 (模式 %04lo，%s)；仍要尝试吗? "
+
+msgid "%s: overwrite %s? "
+msgstr "%s: 要覆盖 %s 吗? "
+
+msgid "warning: source directory %s specified more than once"
+msgstr "警告: 来源目录 %s 给出了多次"
+
+msgid "warning: source file %s specified more than once"
+msgstr "警告: 来源文件 %s 给出了多次"
+
+msgid "cannot change ownership of %s"
+msgstr "无法更改 %s 的所有者"
+
+msgid "omitting directory %s"
+msgstr "略过目录 %s"
+
+msgid "-r not specified; omitting directory %s"
+msgstr "没有给出 -r；略过目录 %s"
+
+msgid "cannot move %s to %s"
+msgstr "无法把 %s 移动到 %s"
+
+msgid "cannot copy %s to %s"
+msgstr "无法把 %s 复制到 %s"
+
+msgid "Save replaced files"
+msgstr "保留被替换的文件"
+
+msgid "Select the simple backup suffix"
+msgstr "选择简单备份的后缀"
+
+msgid "Put all outputs in DIR"
+msgstr "把所有输出放到“DIR”中"
+
+msgid "Use DEST literally"
+msgstr "把“目标”当作名称本身"
+
+msgid "Report completed operations"
+msgstr "报告所做的操作"
+
+msgid "Also report how files are copied"
+msgstr "也报告文件的复制方式"
+
+msgid "Request security labeling (unavailable)"
+msgstr "请求安全上下文 (不可用)"
+
+msgid "Show usage"
+msgstr "显示用法"
+
+msgid "Show release"
+msgstr "显示版本"
+
+msgid "Copy trees with links and attributes intact"
+msgstr "复制目录树并保留链接和属性"
+
+msgid "Descend into directories"
+msgstr "进入目录"
+
+msgid "Create hard links"
+msgstr "创建硬链接"
+
+msgid "Create symbolic links"
+msgstr "创建符号链接"
+
+msgid "Leave existing file contents intact"
+msgstr "不更改已有文件的内容"
+
+msgid "Read special files when copying trees"
+msgstr "复制目录树时读取特殊文件"
+
+msgid "Follow argument links, all links or no links"
+msgstr "跟随参数中的链接、所有链接或都不跟随"
+
+msgid "Keep symbolic and hard links"
+msgstr "保留符号链接和硬链接"
+
+msgid "Exclude named attributes"
+msgstr "排除所列的属性"
+
+msgid "Append source paths to the target directory"
+msgstr "在目标目录下加上来源路径"
+
+msgid "Seek over zeros (always, auto, never)"
+msgstr "跳过零字节 (always, auto, never)"
+
+msgid "Let the two share their data where the system does so (auto) or not at all (never)"
+msgstr "系统能做到时让两者共享数据 (auto)，或从不共享 (never)"
+
+msgid "Unlink the old output before creating a file"
+msgstr "创建文件之前先删除旧的输出"
+
+msgid "Stay on the source filesystem"
+msgstr "留在来源的文件系统内"
+
+msgid "Create directories instead of copying"
+msgstr "创建目录而不复制"
+
+msgid "Create missing leading directories"
+msgstr "创建缺少的上级目录"
+
+msgid "Use the default copy behavior"
+msgstr "按普通方式复制"
+
+msgid "Request source labels (unavailable)"
+msgstr "请求来源的上下文 (不可用)"
+
+msgid "Set permissions (default 755)"
+msgstr "设置访问权限 (默认 755)"
+
+msgid "Set owner"
+msgstr "设置所有者"
+
+msgid "Set group"
+msgstr "设置组"
+
+msgid "Take the symbols out of installed programs"
+msgstr "去掉所安装程序的符号"
+
+msgid "Use PROGRAM for that instead of strip"
+msgstr "用“程序”代替 strip 来做"
+
+msgid "Leave equivalent files alone"
+msgstr "不动相同的文件"
+
+msgid "Keep source times"
+msgstr "保留来源的时间"
+
+msgid "Require a rename"
+msgstr "要求只用改名来完成"
+
+msgid "Give the two files each other's names"
+msgstr "交换两个文件的名称"
+
+msgid "Ask before replacement"
+msgstr "替换前询问"
+
+msgid "Force replacement"
+msgstr "强制替换"
+
+msgid "Keep existing files"
+msgstr "保留已有的文件"
+
+msgid "Replace only older files by default"
+msgstr "没有“时机”时只替换较旧的文件"
+
+msgid "Trim source names"
+msgstr "去掉来源名称末尾的斜杠"
+
+msgid "preserving times for %s"
+msgstr "保留 %s 的时间"
+
+msgid "failed to preserve ownership for %s"
+msgstr "无法保留 %s 的所有者"
+
+msgid "listing attributes of %s"
+msgstr "列出 %s 的属性"
+
+msgid "getting attribute %s of %s"
+msgstr "读取属性 %s: %s"
+
+msgid "setting attribute %s for %s"
+msgstr "设置属性 %s: %s"
+
+msgid "the extended attributes of %s are lost"
+msgstr "%s 的扩展属性将丢失"
+
+msgid "setting attributes for %s"
+msgstr "设置 %s 的属性"
+
+msgid "cannot change permissions of %s"
+msgstr "无法更改 %s 的访问权限"
+
+msgid "preserving permissions for %s"
+msgstr "保留 %s 的访问权限"
+
+msgid "backup type"
+msgstr "备份类型"
+
+msgid "interrupted"
+msgstr "已中断"
+
+msgid "cannot tell whether %s is just-created"
+msgstr "无法判断 %s 是否刚创建"
+
+msgid "will not overwrite just-created %s with %s"
+msgstr "不会把刚创建的 %s 用 %s 覆盖"
+
+msgid "cannot stat %s"
+msgstr "无法读取 %s 的状态"
+
+msgid "cannot remove %s"
+msgstr "无法删除 %s"
+
+msgid "cannot backup %s"
+msgstr "无法备份 %s"
+
+msgid "cannot open %s for reading"
+msgstr "无法打开 %s 读取"
+
+msgid "cannot overwrite non-directory %s with directory %s"
+msgstr "不能把非目录 %s 用目录 %s 覆盖"
+
+msgid "cannot overwrite directory %s with non-directory %s"
+msgstr "不能把目录 %s 用非目录 %s 覆盖"
+
+msgid "%s and %s are the same file"
+msgstr "%s 和 %s 是同一个文件"
+
+msgid "cannot create hard link %s to %s"
+msgstr "无法创建硬链接 %s -> %s"
+
+msgid "cannot create symbolic link %s to %s"
+msgstr "无法创建符号链接 %s -> %s"
+
+msgid "cannot create symbolic link %s"
+msgstr "无法创建符号链接 %s"
+
+msgid "cannot create fifo %s"
+msgstr "无法创建命名管道 %s"
+
+msgid "cannot create special file %s"
+msgstr "无法创建特殊文件 %s"
+
+msgid "cannot create regular file %s"
+msgstr "无法创建普通文件 %s"
+
+msgid "failed to get attributes of %s"
+msgstr "读取 %s 的属性失败"
+
+msgid "cannot make directory %s"
+msgstr "无法创建目录 %s"
+
+msgid "will not create hard link %s to directory %s"
+msgstr "不会创建硬链接 %s，因为 %s 是目录"
+
+msgid "failed to clone %s from %s"
+msgstr "克隆 %s 失败，来源 %s"
+
+msgid "backing up %s might destroy source;  %s not moved"
+msgstr "备份 %s 可能毁掉来源；未移动 %s"
+
+msgid "backing up %s might destroy source;  %s not copied"
+msgstr "备份 %s 可能毁掉来源；未复制 %s"
+
+msgid "%s: can make relative symbolic links only in current directory"
+msgstr "%s: 只能在当前目录创建相对符号链接"
+
+msgid "not writing through dangling symlink %s"
+msgstr "不会通过悬空的符号链接 %s 写入"
+
+msgid "not replacing %s"
+msgstr "不替换 %s"
+
+msgid "cannot exchange %s and %s"
+msgstr "无法交换 %s 和 %s"
+
+msgid "%s was replaced before it was copied"
+msgstr "%s 在复制之前被替换"
+
+msgid "error reading %s"
+msgstr "读取 %s 出错"
+
+msgid "error writing %s"
+msgstr "写入 %s 出错"
+
+msgid "invalid destination"
+msgstr "目标无效"
+
+msgid "strip process terminated abnormally"
+msgstr "strip 异常终止"
+
+msgid "cannot run %s"
+msgstr "无法运行 %s"
+
+msgid "another file has taken its name"
+msgstr "另一个文件占用了它的名称"
+
+msgid "Another file has taken its name during the copy"
+msgstr "复制期间另一个文件占用了它的名称"
+
+msgid "cannot move %s to a subdirectory of itself, %s"
+msgstr "不能把 %s 移动到它自己的子目录 %s"
+
+msgid "cannot copy a directory, %s, into itself, %s"
+msgstr "不能把目录 %s 复制到它自身之内 %s"
+
+msgid "will not copy %s through just-created symlink %s"
+msgstr "不会复制 %s 并经过刚创建的符号链接 %s"
+
+msgid "cannot overwrite %s"
+msgstr "无法覆盖 %s"
+
+msgid "inter-device move failed: %s to %s; unable to remove target"
+msgstr "跨设备移动失败: %s 到 %s；无法删除目标"
+
+msgid "another program made %s during the move, so the copy reported here is removed"
+msgstr "移动期间另一个程序创建了 %s，因此上面报告的副本已删除"
+
+msgid "Keep mode, ownership, and timestamps by default; LIST can also name links, xattr, or all"
+msgstr "没有“列表”时保留模式、所有者和时间；“列表”还可以写 links、xattr 或 all"
+
+msgid "Copy a directory into the one that a link of its name leads to"
+msgstr "把目录复制到同名链接所指向的目录"
+
+msgid "NAME"
+msgstr "名称"
+
+msgid "OPTION"
+msgstr "选项"
+
+msgid "FILE"
+msgstr "文件"
+
+msgid "UNIT"
+msgstr "单位"
+
+msgid "STYLE"
+msgstr "样式"
+
+msgid "WHEN"
+msgstr "时机"
+
+msgid "COLS"
+msgstr "列数"
+
+msgid "SOURCE"
+msgstr "来源"
+
+msgid "DEST"
+msgstr "目标"
+
+msgid "CONTROL"
+msgstr "方式"
+
+msgid "TEXT"
+msgstr "文本"
+
+msgid "DIR"
+msgstr "DIR"
+
+msgid "LABEL"
+msgstr "上下文"
+
+msgid "LIST"
+msgstr "列表"
+
+msgid "MODE"
+msgstr "模式"
+
+msgid "USER"
+msgstr "用户"
+
+msgid "GROUP"
+msgstr "组"
+
+msgid "PROGRAM"
+msgstr "程序"

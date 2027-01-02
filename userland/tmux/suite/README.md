@@ -38,6 +38,11 @@ latter), also one who has put a server where the client looks. `STEPS` and `SEED
 A screen is looked at only after the text that is drawn last is there, because
 the server draws when it can and not once for each key.
 
+The cases of control mode, and some others, have a limit of their own, because their scripts wait
+after each line for what tmux says to it. It is 20 seconds, and the longest of these takes 7 on a Mac with
+nothing else to do. `control-sizes` and `control-window-size` have 60, because they start the most programs
+while they wait, 3 and 10 seconds in all.
+
 tmux does some things in another way than the reference, on purpose. They are
 under NOTES and LIMITS in [tmux(1)](../../../docs/commands/tmux.md). No golden
 from the reference holds one of them.

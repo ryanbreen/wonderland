@@ -149,6 +149,17 @@ fn on_one_line(text: &[u8]) -> Vec<u8> {
     made
 }
 
+/// The text of an entry as a list shows it. Measured: one without a place keeps its blanks, so that
+/// the marks of a compiler stay below the code.
+fn text_of(entry: &Entry) -> Vec<u8> {
+    let blanks = entry.file == 0 && entry.line == 0;
+    on_one_line(if blanks {
+        &entry.text
+    } else {
+        entry.text.trim_ascii_start()
+    })
+}
+
 /// The end of the expression at the start of some arguments: a bar or a quotation mark after
 /// it, which starts a comment, but not one in a text.
 pub(crate) fn after_value(args: &[u8]) -> usize {
@@ -746,7 +757,7 @@ impl Editor {
                 text.push(b':');
             }
             text.push(b' ');
-            text.extend(on_one_line(entry.text.trim_ascii_start()));
+            text.extend(text_of(entry));
             text.push(b'\n');
         }
         self.table = true;
@@ -1073,6 +1084,9 @@ impl Editor {
         self.run_program(&[script, pipe].concat(), &names, out)?;
         let mut title = vec![b':'];
         title.extend(&shown);
+        if !placed && args.is_empty() {
+            title.push(b' ');
+        }
         let format = match makes {
             true => self.value("errorformat"),
             false => self.value("grepformat"),
@@ -1723,11 +1737,7 @@ impl Editor {
                 line.extend(on_one_line(&entry.pattern));
             }
             line.extend(b"| ");
-            let text = match entry.text.contains(&b'\n') || !entry.file == 0 {
-                true => on_one_line(entry.text.trim_ascii_start()),
-                false => entry.text.trim_ascii_start().to_vec(),
-            };
-            line.extend(text);
+            line.extend(text_of(entry));
             lines.push(line);
         }
         Ok(lines)

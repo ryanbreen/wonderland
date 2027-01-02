@@ -6,7 +6,7 @@ Monitor kernel object caches.
 
 Compared with **procps 4.0.4**, the version in Debian 13, in all of its [2 test cases](../../userland/slabtop/suite).
 
-[Where it works](#where-it-works) says how the systems differ.
+**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
 > See [Differences](#differences) for what is missing or different.

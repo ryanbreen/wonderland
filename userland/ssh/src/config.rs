@@ -360,6 +360,10 @@ impl<'a> Reader<'a> {
                 return Ok(());
             }
             Some(Found::Unknown) if ignored(&self.settings) => return Ok(()),
+            // Many files on a Mac have this keyword of macOS, which only its own ssh can follow.
+            Some(Found::Unknown) if cfg!(target_os = "macos") && name == "usekeychain" => {
+                return Ok(())
+            }
             Some(Found::Unknown) => {
                 log(&format!(
                     "{}: line {}: Bad configuration option: {name}",

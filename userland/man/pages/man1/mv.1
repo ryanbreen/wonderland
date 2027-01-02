@@ -52,6 +52,13 @@ head(1), mv completes the move that it is at and then ends.
 Report each operation as -v does, say which files were skipped, and add how the contents
 were copied. With --debug a move across filesystems copies with plain reads and writes, so that line always says no.
 A directory that moves is one operation, without that line.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_MESSAGES ", " LANG ", " LANGUAGE
+The first of LC_ALL, LC_MESSAGES, and LANG that is not empty names the language of messages and of
+\-\-help. LANGUAGE can then name several, as in de:fr, and they are tried in turn. Messages are in English
+in C, POSIX, C.UTF\-8, and English, and where no translation is installed. \-\-version and this page are
+always in English.
 .SH LIMITS
 UFS, the usual file system of FreeBSD, cannot give two files each other's names in one step. There
 .B \-\-exchange
@@ -89,6 +96,13 @@ mask allows. Where the group cannot go along, the new group and others get only 
 permissions that both had, and the original gives the new group all that the first one
 had. A backup that would replace a file that the same command just moved is
 refused; the original replaces it.
+.PP
+Some file systems take two names for one, such as Case and case, or the two forms of an accented
+letter. mv asks the file system about that. When two files of one command would get one
+place there, or the file system does not answer, mv fails and the second stays where it is. When both are in a directory that moves to
+such a file system from another, that whole directory stays. mv Case case changes how the name is
+written, where the file system keeps the new form. Where it does not, mv says that
+both are the same file. The short names of FAT are as in cp(1).
 .PP
 Combining --backup with --exchange, --no-clobber, or an --update of none or none-fail fails, and
 so does an unknown CONTROL, and nothing moves. Where DEST does not exist, the original moves the

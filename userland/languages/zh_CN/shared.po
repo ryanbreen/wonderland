@@ -1,0 +1,320 @@
+# Simplified Chinese messages of Wonderland: what all commands have in common, and the C library.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: zh_CN\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "write error"
+msgstr "写入错误"
+
+msgid "Try '%s --help' for more information."
+msgstr "详情请见“%s --help”。"
+
+msgid "invalid argument %s for %s"
+msgstr "参数 %s 对 %s 无效"
+
+msgid "ambiguous argument %s for %s"
+msgstr "参数 %s 对 %s 有歧义"
+
+msgid "Valid arguments are:"
+msgstr "可用的参数:"
+
+msgid "`"
+msgstr "“"
+
+msgid "'"
+msgstr "”"
+
+msgid "Operation not permitted"
+msgstr "不允许的操作"
+
+msgid "No such file or directory"
+msgstr "没有那个文件或目录"
+
+msgid "No such process"
+msgstr "没有那个进程"
+
+msgid "Interrupted system call"
+msgstr "系统调用被中断"
+
+msgid "Input/output error"
+msgstr "输入/输出错误"
+
+msgid "No such device or address"
+msgstr "没有那个设备或地址"
+
+msgid "Argument list too long"
+msgstr "参数列表过长"
+
+msgid "Exec format error"
+msgstr "可执行文件格式错误"
+
+msgid "Bad file descriptor"
+msgstr "文件描述符无效"
+
+msgid "No child processes"
+msgstr "没有子进程"
+
+msgid "Resource temporarily unavailable"
+msgstr "资源暂时不可用"
+
+msgid "Cannot allocate memory"
+msgstr "无法分配内存"
+
+msgid "Permission denied"
+msgstr "权限不够"
+
+msgid "Bad address"
+msgstr "地址无效"
+
+msgid "Block device required"
+msgstr "需要块设备"
+
+msgid "Device or resource busy"
+msgstr "设备或资源正在使用"
+
+msgid "File exists"
+msgstr "文件已存在"
+
+msgid "Invalid cross-device link"
+msgstr "跨设备的链接无效"
+
+msgid "No such device"
+msgstr "没有那个设备"
+
+msgid "Not a directory"
+msgstr "不是目录"
+
+msgid "Is a directory"
+msgstr "是目录"
+
+msgid "Invalid argument"
+msgstr "参数无效"
+
+msgid "Too many open files in system"
+msgstr "系统中打开的文件过多"
+
+msgid "Too many open files"
+msgstr "打开的文件过多"
+
+msgid "Inappropriate ioctl for device"
+msgstr "ioctl 不适用于该设备"
+
+msgid "Text file busy"
+msgstr "程序文件正在使用"
+
+msgid "File too large"
+msgstr "文件过大"
+
+msgid "No space left on device"
+msgstr "设备上没有空间"
+
+msgid "Illegal seek"
+msgstr "无法在文件中移动位置"
+
+msgid "Read-only file system"
+msgstr "文件系统只读"
+
+msgid "Too many links"
+msgstr "链接过多"
+
+msgid "Broken pipe"
+msgstr "管道没有读取方"
+
+msgid "Numerical argument out of domain"
+msgstr "数值参数超出定义域"
+
+msgid "Numerical result out of range"
+msgstr "数值结果超出范围"
+
+msgid "Resource deadlock avoided"
+msgstr "已避免资源死锁"
+
+msgid "File name too long"
+msgstr "文件名过长"
+
+msgid "No locks available"
+msgstr "没有可用的锁"
+
+msgid "Function not implemented"
+msgstr "没有该功能"
+
+msgid "Directory not empty"
+msgstr "目录不为空"
+
+msgid "Too many levels of symbolic links"
+msgstr "符号链接层数过多"
+
+msgid "Device not a stream"
+msgstr "设备不是流"
+
+msgid "Protocol error"
+msgstr "协议错误"
+
+msgid "Value too large for defined data type"
+msgstr "值对该数据类型过大"
+
+msgid "Invalid or incomplete multibyte or wide character"
+msgstr "多字节字符无效或不完整"
+
+msgid "Too many users"
+msgstr "用户过多"
+
+msgid "Socket operation on non-socket"
+msgstr "对非套接字进行套接字操作"
+
+msgid "Message too long"
+msgstr "消息过长"
+
+msgid "Protocol not available"
+msgstr "协议不可用"
+
+msgid "Protocol not supported"
+msgstr "不支持的协议"
+
+msgid "Socket type not supported"
+msgstr "不支持的套接字类型"
+
+msgid "Operation not supported"
+msgstr "不支持的操作"
+
+msgid "Protocol family not supported"
+msgstr "不支持的协议族"
+
+msgid "Address family not supported by protocol"
+msgstr "协议不支持该地址族"
+
+msgid "Address already in use"
+msgstr "地址已在使用"
+
+msgid "Cannot assign requested address"
+msgstr "无法分配所请求的地址"
+
+msgid "Network is down"
+msgstr "网络已关闭"
+
+msgid "Network is unreachable"
+msgstr "网络不可达"
+
+msgid "Network dropped connection on reset"
+msgstr "网络重置时断开了连接"
+
+msgid "Connection reset by peer"
+msgstr "连接被对方重置"
+
+msgid "No buffer space available"
+msgstr "没有可用的缓冲区"
+
+msgid "Transport endpoint is already connected"
+msgstr "套接字已连接"
+
+msgid "Transport endpoint is not connected"
+msgstr "套接字未连接"
+
+msgid "Connection timed out"
+msgstr "连接超时"
+
+msgid "Connection refused"
+msgstr "连接被拒绝"
+
+msgid "Host is down"
+msgstr "主机已关闭"
+
+msgid "No route to host"
+msgstr "没有到主机的路由"
+
+msgid "Operation already in progress"
+msgstr "操作已在进行"
+
+msgid "Operation now in progress"
+msgstr "操作正在进行"
+
+msgid "Stale file handle"
+msgstr "文件句柄已过时"
+
+msgid "Disk quota exceeded"
+msgstr "超出磁盘配额"
+
+msgid "No medium found"
+msgstr "找不到介质"
+
+msgid "Wrong medium type"
+msgstr "介质类型错误"
+
+msgid "Operation canceled"
+msgstr "操作已取消"
+
+msgid "Hangup"
+msgstr "线路挂断"
+
+msgid "Interrupt"
+msgstr "中断"
+
+msgid "Quit"
+msgstr "退出"
+
+msgid "Illegal instruction"
+msgstr "非法指令"
+
+msgid "Trace/breakpoint trap"
+msgstr "断点"
+
+msgid "Aborted"
+msgstr "已中止"
+
+msgid "Bus error"
+msgstr "总线错误"
+
+msgid "Floating point exception"
+msgstr "浮点错误"
+
+msgid "Killed"
+msgstr "已杀死"
+
+msgid "Segmentation fault"
+msgstr "段错误"
+
+msgid "Alarm clock"
+msgstr "闹钟"
+
+msgid "Terminated"
+msgstr "已终止"
+
+msgid "User defined signal 1"
+msgstr "用户信号 1"
+
+msgid "User defined signal 2"
+msgstr "用户信号 2"
+
+msgid "Stack fault"
+msgstr "栈错误"
+
+msgid "CPU time limit exceeded"
+msgstr "超出 CPU 时间"
+
+msgid "File size limit exceeded"
+msgstr "超出文件大小"
+
+msgid "Virtual timer expired"
+msgstr "虚拟定时器到期"
+
+msgid "Profiling timer expired"
+msgstr "分析定时器到期"
+
+msgid "I/O possible"
+msgstr "可以输入/输出"
+
+msgid "Power failure"
+msgstr "电源故障"
+
+msgid "Bad system call"
+msgstr "错误的系统调用"
+
+msgid "Unknown signal"
+msgstr "未知信号"
+
+msgid "POLL"
+msgstr "POLL"

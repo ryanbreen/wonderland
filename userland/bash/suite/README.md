@@ -124,6 +124,8 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   the key when it comes before the job has the terminal, 12 times out of 12 in our runs. The suite
   cannot show that, so `tests/children.rs` does. What the shell itself does before the job, such
   as a loop, a substitution, or `read`, does not stop, and neither does the job after it then.
+- `words-hosts` and `words-of-files` have a limit of 20 seconds of their own. They have more than a
+  hundred steps, and each waits for the screen. They take a second where nothing else runs.
 - On a busy Mac, `prompt-stops` times out about once in 100 runs. A Ctrl-Z in the moment when
   `exec sleep 9` takes the place of the program is lost there, and the sleep runs on. The bash
   that comes with macOS shows the same.

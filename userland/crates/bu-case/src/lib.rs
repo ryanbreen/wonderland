@@ -35,6 +35,8 @@ pub struct Case {
     pub fixture: Option<String>,
     pub env: BTreeMap<String, OsString>,
     pub timeout: Duration,
+    /// Whether the case names that limit itself. It says something of the command then.
+    pub own_timeout: bool,
     pub stdout: Stdout,
     pub script: Option<Script>,
     pub tree: BTreeMap<std::path::PathBuf, bool>,
@@ -134,7 +136,9 @@ impl Case {
             None => BTreeMap::new(),
             Some(value) => variables(value)?,
         };
-        let timeout = match fields.integer("timeout_ms")? {
+        let limit = fields.integer("timeout_ms")?;
+        let own_timeout = limit.is_some();
+        let timeout = match limit {
             None => 5_000,
             Some(limit @ 1..=60_000) => limit,
             Some(other) => return Err(format!("timeout_ms {other} is not in 1..=60000")),
@@ -173,7 +177,7 @@ impl Case {
             let id = id.to_string();
             let timeout = Duration::from_millis(timeout);
             return Ok(vec![Self {
-                id, source, argv, fixture, env, timeout, stdout, script, tree, cross_decode, fuzz,
+                id, source, argv, fixture, env, timeout, own_timeout, stdout, script, tree, cross_decode, fuzz,
             }]);
         };
         if script.is_some() || cross_decode || !captured {
@@ -189,6 +193,7 @@ impl Case {
             fixture: fixture.clone(),
             env: env.clone(),
             timeout: Duration::from_millis(timeout),
+            own_timeout,
             stdout,
             script: None,
             tree: tree.clone(),

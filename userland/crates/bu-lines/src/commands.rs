@@ -45,7 +45,7 @@ fn suffix(s: &[u8]) -> Result<Option<u8>> {
 /// A line as ex prints it. Its tabs are blanks up to the next stop, control characters have
 /// their caret notation, and an empty line is one blank. With `list`, the characters of
 /// listchars stand for blanks and the end.
-fn printed(line: &[u8], tabstop: usize, list: Option<&ListChars>) -> Vec<u8> {
+fn printed(line: &[u8], tabstop: crate::Stops, list: Option<&ListChars>) -> Vec<u8> {
     let columns = Columns {
         tabstop,
         list: list.is_some_and(|list| list.tab.is_none()),
@@ -287,6 +287,21 @@ fn moves(line: &[u8]) -> bool {
         )
         || line.ends_with(b"=");
     line.first().is_some_and(address) && !stays
+}
+
+/// Whether a command that goes to a line can leave the column as it is there, which it does
+/// without startofline: one that has only an address, or that prints, copies, or moves lines.
+fn keeps_column(line: &[u8]) -> bool {
+    let line = line.trim_ascii_start();
+    let line = line.strip_prefix(b":").unwrap_or(line);
+    let name = after_address(line).unwrap_or_default().trim_ascii();
+    let end = name.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+    let names: [&[u8]; 6] = [b"print", b"number", b"list", b"move", b"copy", b"t"];
+    match &name[..end] {
+        b"" => name.is_empty() || name.starts_with(b"#"),
+        b"n" | b"c" => false,
+        name => names.iter().any(|whole| whole.starts_with(name)),
+    }
 }
 
 /// What is left of a command line after the lines that it names, or none if it ends in a
@@ -689,7 +704,7 @@ impl Editor {
     pub(crate) fn printed_row(&self, row: usize) -> Vec<u8> {
         let chars = ListChars::parse(self.value("listchars")).filter(|_| self.flag("list"));
         let text = self.buffer.line(row).unwrap_or_default();
-        printed(text, self.num("tabstop").max(1), chars.as_ref())
+        printed(text, self.stops(), chars.as_ref())
     }
     pub(crate) fn print(
         &mut self,
@@ -728,7 +743,7 @@ impl Editor {
                 .map_err(|_| WRITE)?;
             }
             if self.options.ex {
-                let tabstop = self.num("tabstop").max(1);
+                let tabstop = self.stops();
                 let line = printed(text, tabstop, chars.as_ref());
                 out.write_all(&seen(&line)).map_err(|_| WRITE)?
             } else if list {
@@ -891,7 +906,8 @@ impl Editor {
             self.note = text;
         }
         self.jumped |= !ids.is_empty();
-        self.table = true;
+        // In a function it is not what the command line on the screen does.
+        self.table |= self.sources.is_empty() && self.caller.is_none();
         let result = self.over_lines(ids, (kind, print), s, input, out);
         if !self.options.ex {
             self.cut = false;
@@ -1135,6 +1151,8 @@ impl Editor {
                 }
             }
             let before = (self.buffer.dot, self.buffer.revision(), self.went);
+            let goal = self.goal_of(part);
+            let landed = self.landed.take();
             let typed = std::mem::take(&mut self.typed);
             let said = self.ask && !self.in_global;
             let chain = said && (chained || part.contains(&b'|'));
@@ -1187,7 +1205,8 @@ impl Editor {
                 self.typed |= typed;
             } else if self.options.ex {
                 let own = part.len() - next.map_or(0, |rest| rest.len() + 1);
-                self.land(&part[..own], before, typed, result.is_ok());
+                self.land(&part[..own], before, goal, typed, result.is_ok());
+                self.landed = self.landed.or(landed);
             }
             result?;
             if self.quit {
@@ -1240,11 +1259,29 @@ impl Editor {
         self.detail = line.trim_ascii_end().to_vec();
         UNKNOWN
     }
+    fn plain_columns(&self) -> Columns {
+        Columns {
+            tabstop: self.stops(),
+            list: false,
+        }
+    }
+    /// The column on the screen that a command leaves the cursor in, if it does.
+    fn goal_of(&self, part: &[u8]) -> Option<usize> {
+        if self.flag("startofline") || !self.options.ex || !keeps_column(unmodified(part)) {
+            return None;
+        }
+        let line = self.buffer.line(self.buffer.dot).unwrap_or_default();
+        Some(
+            self.plain_columns()
+                .column(line, self.cursor.min(line.len())),
+        )
+    }
     /// Keep where a command of a line left the cursor, for the ones after it.
     fn land(
         &mut self,
         part: &[u8],
         (dot, revision, went): (usize, u64, Option<(usize, Option<usize>)>),
+        goal: Option<usize>,
         typed: bool,
         done: bool,
     ) {
@@ -1261,7 +1298,19 @@ impl Editor {
         if self.went == went {
             self.went = None;
         }
-        self.cursor = self.first_text();
+        let here = Some((self.buffer.dot, self.buffer.revision()));
+        if self.landed == here {
+            // A command in this one, such as one in a function, has put the cursor there.
+            return;
+        }
+        self.landed = here;
+        self.cursor = match goal {
+            Some(goal) => {
+                let line = self.buffer.line(self.buffer.dot).unwrap_or_default();
+                self.plain_columns().at_column(line, goal)
+            }
+            None => self.first_text(),
+        };
     }
     /// The column of the first text in the current line, or of its last blank.
     pub(crate) fn first_text(&self) -> usize {

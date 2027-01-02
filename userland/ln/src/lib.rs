@@ -161,11 +161,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut reports = bu_diag::Reports::default();
     // With -f, a hard link of this command does not give way to the next one, which would lose
     // it without a word. Symbolic links, a question, and numbered backups are not held to that.
-    let keeps = replace
-        && !symbolic
-        && replacing.overwrite() == Overwrite::Replace
-        && !matches!(backups, Backup::Numbered);
-    let mut made = HashSet::new();
+    // What the disk takes for another name of the link never does, and the backup of a file that
+    // was there before neither.
+    let numbers = matches!(backups, Backup::Numbered);
+    let keeps = replace && !symbolic && replacing.overwrite() == Overwrite::Replace;
+    let mut made = Entries::default();
     let mut status = ExitCode::SUCCESS;
     for arg in files {
         let src = Path::new(arg);
@@ -183,14 +183,20 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         let mut same = false;
         let mut in_the_way = false;
         let mut just_made = false;
+        let mut before = false;
+        // Without these options, nothing gives way.
+        let gives_way = replace || !matches!(backups, Backup::None);
+        let mut place = None;
         let result = (|| -> io::Result<bool> {
             if relative {
                 source = realpath::relative(&realpath::missing(parent)?, &realpath::missing(src)?)
             } else if !symbolic && logical {
                 source = fs::canonicalize(src)?
             }
-            if !symbolic && !directory && source.symlink_metadata()?.is_dir() {
-                return Err(io::Error::from_raw_os_error(1));
+            if !symbolic && !directory {
+                if source.symlink_metadata()?.is_dir() {
+                    return Err(io::Error::from_raw_os_error(1));
+                }
             }
             let create = |to: &Path| {
                 if symbolic {
@@ -199,17 +205,21 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     fs::hard_link(&source, to)
                 }
             };
+            // Ask before anything changes, so that no error can come between a link and its record.
+            if gives_way && dst.file_name().is_some() {
+                place = Some(entry(&dst)?)
+            }
             match create(&dst) {
-                Err(e)
-                    if e.kind() == io::ErrorKind::AlreadyExists
-                        && (replace || !matches!(backups, Backup::None)) => {}
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && gives_way => {}
                 other => return other.map(|_| true),
             }
-            if keeps && place(&dst).is_some_and(|place| made.contains(&place)) {
+            let old = dst.symlink_metadata()?;
+            before = true;
+            let found = if numbers { None } else { made.holds(&dst)? };
+            if found.is_some_and(|exact| keeps || !exact) {
                 just_made = true;
                 return Ok(false);
             }
-            let old = dst.symlink_metadata()?;
             if old.is_dir() {
                 in_the_way = true;
                 return Ok(false);
@@ -245,17 +255,35 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 name.extend(path.file_name().unwrap_or_default().as_bytes());
                 PathBuf::from(OsString::from_vec(name))
             };
+            // A symbolic link leads on from the folder that it is in.
+            let aim = match symbolic {
+                true => parent.join(&source),
+                false => src.to_owned(),
+            };
             // Stage in the same directory. A failed link keeps the old name.
             let change = |temp: &Path| loop {
                 let Some(path) = backups.name(at)? else {
                     return fs::rename(temp, at);
                 };
-                if same_entry(&path, src) || same_entry(&path, at) {
+                let there = path.symlink_metadata();
+                // The new link needs each file on its way.
+                let lost = match there {
+                    Ok(_) => is_on_the_way(&aim, &path),
+                    Err(_) => false,
+                };
+                just_made = !lost && there.is_ok() && made.saves(&path)?;
+                if lost || just_made || same_entry(&path, at)? {
                     return Err(io::Error::from_raw_os_error(17));
                 }
-                let there = path.symlink_metadata();
+                let backup = entry(&path)?;
+                // The backup of a link of this command is no file of the user.
+                let mut save = || match found {
+                    Some(_) => made.add(&backup, true),
+                    None => made.save(&backup),
+                };
                 if there.is_ok_and(|m| (m.dev(), m.ino()) == (old.dev(), old.ino())) {
                     // The backup is there already, as another name of the file.
+                    save();
                     saved = Some(shown(&path));
                     return fs::rename(temp, at);
                 }
@@ -265,7 +293,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     Err(e) if taken(&e) => continue,
                     // Another program has moved the file away.
                     Err(e) if e.kind() == io::ErrorKind::NotFound => false,
-                    done => done.map(|()| true)?,
+                    done => {
+                        done?;
+                        save();
+                        true
+                    }
                 };
                 // What another program puts at the destination meanwhile stays, and so does
                 // the backup then. With numbers, it gets one too.
@@ -300,8 +332,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let name = bu_diag::input_name(dst.as_os_str());
             status = diag.error(format!("{name}: cannot overwrite directory"), 1)
         }
-        if keeps && matches!(result, Ok(true)) {
-            made.extend(place(&dst))
+        if let Some(place) = place.filter(|_| result.as_ref().is_ok_and(|done| *done)) {
+            made.add(&place, before)
         }
         match result {
             Ok(true) if verbose => {
@@ -313,7 +345,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 let prefix = saved.map(|p| format!("{} ~ ", q(&p))).unwrap_or_default();
                 reports.line(format_args!("{prefix}{} {arrow} {}", q(&dst), q(from)))
             }
-            Err(e) => {
+            Err(e) if !just_made => {
                 let is_gone = match logical {
                     true => source.metadata().is_err(),
                     false => source.symlink_metadata().is_err(),
@@ -341,8 +373,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     io::ErrorKind::AlreadyExists
                     | io::ErrorKind::QuotaExceeded
                     | io::ErrorKind::ReadOnlyFilesystem
-                    | io::ErrorKind::StorageFull => q(&dst),
-                    _ if symbolic => q(&dst),
+                    | io::ErrorKind::StorageFull => q(&dst).into(),
+                    _ if symbolic => q(&dst).into(),
                     _ => format!("{} => {}", q(&dst), q(src)),
                 };
                 let reason = bu_diag::file_error(&e);
@@ -353,10 +385,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     reports.finish(&diag, status)
 }
-use bu_copy::{Backup, Overwrite, Replacing};
-use replace::{parent_dir, place, same_entry};
+use bu_copy::{entry, is_on_the_way, same_entry, Backup, Entries, Overwrite, Replacing};
+use replace::parent_dir;
 use std::{
-    collections::HashSet,
     ffi::{OsStr, OsString},
     fs, io,
     os::unix::{
@@ -365,6 +396,6 @@ use std::{
     },
     path::{Path, PathBuf},
 };
-fn q(p: &Path) -> String {
+fn q(p: &Path) -> bu_quote::Quoted {
     bu_quote::diagnostic(p)
 }

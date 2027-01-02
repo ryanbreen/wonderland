@@ -372,6 +372,7 @@ Windows that outlast a connection.
 - [`ex`](ex.md): Edit text with line commands
 - [`vi`](vi.md): Edit text on a terminal screen
 - [`view`](view.md): Open a file in the editor for reading
+- [`vimdiff`](vimdiff.md): Show where files differ, side by side, and edit them
 - [`xxd`](xxd.md): Write a hex dump or reconstruct bytes from one
 
 ### GNU nano

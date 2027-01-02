@@ -449,7 +449,7 @@ impl<'a> Files<'a> {
     }
     fn report(&self, e: &io::Error) {
         let name = if self.name == "-" {
-            "'standard input'".to_owned()
+            "'standard input'".into()
         } else {
             bu_diag::input_name(self.name)
         };

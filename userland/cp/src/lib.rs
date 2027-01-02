@@ -4,13 +4,15 @@ use bu_copy::{
     trimmed, Engine, Follow, Operation, Options, Overwrite, OwnershipError, Preserve, Replacing, Sparse,
     Xattr,
 };
-use bu_diag::{file_error, Diagnostics};
+use bu_diag::Diagnostics;
+use bu_diag::program;
+use bu_messages::{raw, text, tr, words, Message};
 use bu_opt::{Arg, Spec};
 use bu_sys::signal;
 use std::io::BufRead;
 use std::{
     fs,
-    io::{self, Write},
+    io,
     os::unix::{
         ffi::OsStrExt,
         fs::{DirBuilderExt, MetadataExt, PermissionsExt},
@@ -86,7 +88,12 @@ const INSTALL: [Spec; 11] = [
     Spec::new("preserve-timestamps", Some('p'), Arg::Flag),
     Spec::new("preserve-context", None, Arg::Flag),
 ];
-fn quote(p: &Path) -> String {
+/// Why the accounts could not be asked, as chown says it, with a colon before it.
+fn unasked(why: String) -> Message {
+    // English words of ours.
+    raw(why)
+}
+fn quote(p: &Path) -> bu_quote::Quoted {
     bu_quote::diagnostic(p)
 }
 thread_local! {
@@ -94,15 +101,15 @@ thread_local! {
 }
 fn report(src: &Path, dst: &Path, backup: Option<&Path>, action: bu_copy::Action) {
     let suffix = backup
-        .map(|p| format!(" (backup: {})", quote(p)))
+        .map(|p| tr!(" (backup: %s)", quote(p)))
         .unwrap_or_default();
     REPORTS.with_borrow_mut(|reports| {
-        let prefix = match action {
-            bu_copy::Action::Rename => "renamed ",
+        let line = match action {
+            bu_copy::Action::Rename => tr!("renamed %s -> %s", quote(src), quote(dst)),
             bu_copy::Action::Exchange => {
-                return reports.line(format_args!("exchanged {} <-> {}", quote(src), quote(dst)))
+                return reports.line(tr!("exchanged %s <-> %s", quote(src), quote(dst)));
             }
-            bu_copy::Action::Copy => "",
+            bu_copy::Action::Copy => text!("%s -> %s", quote(src), quote(dst)),
             bu_copy::Action::Parent => {
                 return reports.bytes(&[
                     src.as_os_str().as_encoded_bytes(),
@@ -111,31 +118,28 @@ fn report(src: &Path, dst: &Path, backup: Option<&Path>, action: bu_copy::Action
                     b"\n",
                 ])
             }
-            bu_copy::Action::CrossDevice => "copied ",
+            bu_copy::Action::CrossDevice => tr!("copied %s -> %s", quote(src), quote(dst)),
             bu_copy::Action::CrossDirectory => {
-                return reports.line(format_args!("created directory {}", quote(dst)));
+                return reports.line(tr!("created directory %s", quote(dst)));
             }
             bu_copy::Action::Removed => {
-                return reports.line(format_args!("removed {}", quote(dst)));
+                return reports.line(tr!("removed %s", quote(dst)));
             }
             bu_copy::Action::RemovedDirectory => {
-                return reports.line(format_args!("removed directory {}", quote(dst)));
+                return reports.line(tr!("removed directory %s", quote(dst)));
             }
             bu_copy::Action::Skipped => {
-                return reports.line(format_args!("skipped {}", quote(dst)));
+                return reports.line(tr!("skipped %s", quote(dst)));
             }
             bu_copy::Action::Method { zeros } => {
                 let detection = if zeros { "zeros" } else { "no" };
+                // These are words for scripts.
                 return reports.line(format_args!(
                     "copy offload: no, reflink: no, sparse detection: {detection}"
                 ));
             }
         };
-        reports.line(format_args!(
-            "{prefix}{} -> {}{suffix}",
-            quote(src),
-            quote(dst)
-        ));
+        reports.line(line + suffix);
     })
 }
 fn preserve(
@@ -143,7 +147,7 @@ fn preserve(
     context: &mut bool,
     list: &str,
     enable: bool,
-) -> Result<(), String> {
+) -> Result<(), Message> {
     let p = &mut opts.preserve;
     let option = if enable {
         "--preserve"
@@ -206,38 +210,36 @@ impl Install {
             let text = mode.to_str();
             let Some((text, bits)) = text.and_then(|s| Some((s, chown::mode(s, 0, false, 0)?)))
             else {
-                return Err(d.error(format!("invalid mode {}", bu_quote::locale(mode)), 1));
+                return Err(d.error(tr!("invalid mode %s", bu_quote::marked(mode)), 1));
             };
             (self.mode, self.made) = (Some(bits), chown::Made::new(text, 0, 0));
         }
         if self.strip {
             opts.strip.get_or_insert_with(|| "strip".into());
         } else if opts.strip.take().is_some() {
-            let text = "ignoring --strip-program option as -s option was not specified";
-            d.error(format!("WARNING: {text}"), 0);
+            d.error(tr!("WARNING: ignoring --strip-program option as -s option was not specified"), 0);
         }
         if opts.compare && opts.preserve.timestamps {
-            let text = "options --compare (-C) and --preserve-timestamps are mutually exclusive";
+            let text = tr!("options --compare (-C) and --preserve-timestamps are mutually exclusive");
             return Err(d.usage(text, 1));
         }
         if opts.compare && self.strip {
-            let text = "options --compare (-C) and --strip are mutually exclusive";
+            let text = tr!("options --compare (-C) and --strip are mutually exclusive");
             return Err(d.usage(text, 1));
         }
         if opts.compare && self.bits() & 0o7000 != 0 {
             opts.compare = false;
-            let text =
-                "the --compare (-C) option is ignored when you specify a mode with non-permission bits";
+            let text = tr!("the --compare (-C) option is ignored when you specify a mode with non-permission bits");
             d.error(text, 0);
         }
         if let Some(owner) = asked.owner {
-            let invalid =
-                |why| d.error(format!("invalid user {}{why}", bu_quote::diagnostic(owner)), 1);
+            let message = || tr!("invalid user %s", bu_quote::diagnostic(owner));
+            let invalid = |why| d.error(message() + unasked(why), 1);
             self.owner = Some(chown::user(owner).map_err(invalid)?.0);
         }
         if let Some(group) = asked.group {
-            let invalid =
-                |why| d.error(format!("invalid group {}{why}", bu_quote::diagnostic(group)), 1);
+            let message = || tr!("invalid group %s", bu_quote::diagnostic(group));
+            let invalid = |why| d.error(message() + unasked(why), 1);
             self.group = Some(chown::group(group).map_err(invalid)?);
         }
         opts.operation = Operation::Install {
@@ -314,7 +316,7 @@ impl Install {
             }
             if verbose {
                 REPORTS.with_borrow_mut(|reports| {
-                    reports.line(format_args!("install: creating directory {}", quote(p)))
+                    reports.line(text!("install: %s", tr!("creating directory %s", quote(p))))
                 })
             }
         }
@@ -413,7 +415,8 @@ fn help(name: &str) -> String {
   --copy-contents  Read special files when copying trees
   -H -L -P  Follow argument links, all links or no links
   -d  Keep symbolic and hard links
-  -p, --preserve[=LIST]  Keep mode, ownership, and timestamps by default;\n                      LIST can also name links, xattr, or all
+  -p, --preserve[=LIST]  Keep mode, ownership, and timestamps by default;
+                      LIST can also name links, xattr, or all
   --no-preserve=LIST  Exclude named attributes
   --parents  Append source paths to the target directory
   --sparse=WHEN  Seek over zeros (always, auto, never)
@@ -451,9 +454,14 @@ fn help(name: &str) -> String {
   -u, --update[=WHEN]  Replace only older files by default
   --strip-trailing-slashes  Trim source names\n"
     };
+    let purpose = match name {
+        "cp" => words!("cp files at DEST or use -t DIRECTORY before sources."),
+        "install" => words!("install files at DEST or use -t DIRECTORY before sources."),
+        _ => words!("mv files at DEST or use -t DIRECTORY before sources."),
+    };
     format!(
         "Usage: {name} [OPTION]... SOURCE... DEST
-{name} files at DEST or use -t DIRECTORY before sources.
+{purpose}
 {extra}{replace}  -b, --backup[=CONTROL]  Save replaced files
   -S, --suffix=TEXT  Select the simple backup suffix
   -t, --target-directory=DIR  Put all outputs in DIR
@@ -475,6 +483,7 @@ pub fn run_with_args(
     version: &str,
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
+    bu_messages::begin(&["coreutils"]);
     let status = execute(name, version, argv);
     end_without_reader();
     REPORTS.take().finish(&Diagnostics(name), status)
@@ -536,10 +545,10 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                     Some(s) => Some(s),
                     None => {
                         return d.error(
-                            format!(
-                                "invalid argument {} for '--{}'",
-                                bu_quote::locale(v),
-                                o.name
+                            tr!(
+                                "invalid argument %s for %s",
+                                bu_quote::marked(v),
+                                bu_quote::marked(format!("--{}", o.name))
                             ),
                             1,
                         )
@@ -585,7 +594,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             "c" => (),
             "preserve-context" => {
                 d.error(
-                    "WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled",
+                    tr!("WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled"),
                     0,
                 );
             }
@@ -598,7 +607,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                 };
                 let link = |op| matches!(op, Operation::HardLink | Operation::SymbolicLink);
                 if link(op) && link(opts.operation) && opts.operation != op {
-                    return d.usage("cannot make both hard and symbolic links", 1);
+                    return d.usage(tr!("cannot make both hard and symbolic links"), 1);
                 }
                 // A link has no contents that --attributes-only could leave out.
                 if !link(opts.operation) {
@@ -636,7 +645,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             "no-target-directory" => literal = true,
             "target-directory" => {
                 if target.replace(Path::new(o.value.unwrap())).is_some() {
-                    return d.error("multiple target directories specified", 1);
+                    return d.error(tr!("multiple target directories specified"), 1);
                 }
             }
             "backup" | "b" => replacing.backup(o.value),
@@ -658,7 +667,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             "Z" | "context" => {
                 if o.value.is_some() {
                     d.error(
-                        "warning: ignoring --context; it requires an SELinux-enabled kernel",
+                        tr!("warning: ignoring --context; it requires an SELinux-enabled kernel"),
                         0,
                     );
                 }
@@ -678,21 +687,21 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         opts.report = Some(report);
     }
     if opts.clone && opts.sparse != Sparse::Auto {
-        return d.usage("--reflink can be used only with --sparse=auto", 1);
+        return d.usage(tr!("--reflink can be used only with --sparse=auto"), 1);
     }
     if context {
-        let text = "cannot preserve security context without an SELinux-enabled kernel";
+        let text = tr!("cannot preserve security context without an SELinux-enabled kernel");
         return d.error(text, 1);
     }
     let mut files = parsed.operands;
     if install.directory {
         if install.strip {
-            let text = "the strip option may not be used when installing a directory";
+            let text = tr!("the strip option may not be used when installing a directory");
             return d.error(text, 1);
         }
         if target.is_some() {
             return d.error(
-                "target directory not allowed when installing a directory",
+                tr!("target directory not allowed when installing a directory"),
                 1,
             );
         }
@@ -703,12 +712,12 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         }
     }
     if files.is_empty() {
-        return d.usage("missing file operand", 1);
+        return d.usage(tr!("missing file operand"), 1);
     }
     if install.directory {
         // -T allows two names here, as it does for a copy.
         if let Some(extra) = files.get(2).filter(|_| literal) {
-            return d.usage(format!("extra operand {}", quote(Path::new(extra))), 1);
+            return d.usage(tr!("extra operand %s", quote(Path::new(extra))), 1);
         }
     }
     opts.overwrite = replacing.overwrite();
@@ -716,7 +725,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     if !moving && replacing.backs_up() {
         let keeps = matches!(opts.overwrite, Overwrite::NoClobber | Overwrite::Refuse);
         if keeps {
-            let text = "--backup is mutually exclusive with -n or --update=none-fail";
+            let text = tr!("--backup is mutually exclusive with -n or --update=none-fail");
             return d.usage(text, 1);
         }
         opts.backup = match replacing.backups() {
@@ -733,18 +742,15 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             end_without_reader();
             if let Err((f, e)) = install.mkdir(Path::new(f), verbose) {
                 let refused = step(&e);
-                let what = match refused {
+                let name = bu_quote::marked(f);
+                let message = match refused {
                     Some(Step::Ownership(_)) if NAMES_OWNERSHIP => {
-                        "change owner and permissions of"
+                        tr!("cannot change owner and permissions of %s", name)
                     }
-                    Some(Step::Mode(_)) => "change permissions of",
-                    _ => "create directory",
+                    Some(Step::Mode(_)) => tr!("cannot change permissions of %s", name),
+                    _ => tr!("cannot create directory %s", name),
                 };
-                let reason = file_error(refused.map_or(&e, Step::reason));
-                status = d.error(
-                    format!("cannot {what} {}: {reason}", bu_quote::locale(f)),
-                    1,
-                )
+                status = d.error(text!("%s: %s", message, refused.map_or(&e, Step::reason)), 1)
             }
         }
         return status;
@@ -757,7 +763,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     });
     if target.is_some() && literal {
         return d.error(
-            "cannot combine --target-directory (-t) and --no-target-directory (-T)",
+            tr!("cannot combine --target-directory (-t) and --no-target-directory (-T)"),
             1,
         );
     }
@@ -765,7 +771,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     let mut dest = target.unwrap_or_else(|| Path::new(files.pop().unwrap()));
     if files.is_empty() {
         return d.usage(
-            format!("missing destination file operand after {}", quote(dest)),
+            tr!("missing destination file operand after %s", quote(dest)),
             1,
         );
     }
@@ -778,37 +784,38 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             // What is in the way is reported below, as it is without -D.
             Err((_, e)) if e.kind() == io::ErrorKind::NotADirectory => {}
             Err((at, e)) => {
-                let reason = file_error(&e);
-                return d.error(
-                    format!("cannot create directory {}: {reason}", quote(at)),
-                    1,
-                );
+                return d.error(text!("%s: %s", tr!("cannot create directory %s", quote(at)), e), 1);
             }
             Ok(()) => {}
         }
     }
-    let directory = !literal && dest.is_dir();
+    // On a Mac, `mv Notes notes` gives a directory the other name, and does not move it into itself.
+    let respelled = || match files[..] {
+        [only] if moving && target.is_none() => fs::symlink_metadata(only)
+            .is_ok_and(|m| !m.is_file() && bu_copy::respelled(Path::new(only), dest)),
+        _ => false,
+    };
+    let directory = !literal && dest.is_dir() && !respelled();
     if literal && files.len() > 1 {
         // With three names, it was taken for the destination.
         let extra = files.get(2).map_or(dest.as_os_str(), |name| name);
-        return d.usage(format!("extra operand {}", quote(Path::new(extra))), 1);
+        return d.usage(tr!("extra operand %s", quote(Path::new(extra))), 1);
     }
     if !directory && (target.is_some() || files.len() > 1) {
-        let what = match target {
-            Some(_) if installing => "failed to access",
-            Some(_) => "target directory",
-            None => "target",
+        let message = match target {
+            Some(_) if installing => tr!("failed to access %s", quote(dest)),
+            Some(_) => tr!("target directory %s", quote(dest)),
+            None => tr!("target %s", quote(dest)),
         };
-        let reason = match fs::metadata(dest) {
+        let reason: io::Error = match fs::metadata(dest) {
             Ok(_) => io::ErrorKind::NotADirectory.into(),
             Err(e) => e,
         };
-        let reason = file_error(&reason);
-        return d.error(format!("{what} {}: {reason}", quote(dest)), 1);
+        return d.error(text!("%s: %s", message, reason), 1);
     }
     if moving && replacing.backs_up() {
         if opts.exchange || matches!(opts.overwrite, Overwrite::NoClobber | Overwrite::Refuse) {
-            let text = "cannot combine --backup with --exchange, -n, or --update=none-fail";
+            let text = tr!("cannot combine --backup with --exchange, -n, or --update=none-fail");
             return d.usage(text, 1);
         }
         opts.backup = match replacing.backups() {
@@ -833,17 +840,19 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             !from.is_dir() && there.is_ok_and(|to| to.is_dir() && to.dev() == from.dev())
         });
         if slash && renames && !opts.exchange && bare.symlink_metadata().is_err() {
-            let reason = file_error(&io::ErrorKind::NotADirectory.into());
+            let reason = io::Error::from(io::ErrorKind::NotADirectory);
             let (from, to) = (quote(source), quote(bare));
-            return d.error(format!("cannot move {from} to {to}: {reason}"), 1);
+            return d.error(text!("%s: %s", tr!("cannot move %s to %s", from, to), reason), 1);
         }
         dest = bare;
     }
     if !directory && parents {
-        return d.usage("with --parents, the destination must be a directory", 1);
+        return d.usage(tr!("with --parents, the destination must be a directory"), 1);
     }
     opts.parents = parents;
     opts.named = !directory;
+    opts.meets = files.len() > 1
+        && (parents || opts.keep_directory_symlink || bu_copy::can_meet(&files));
     opts.warn = Some(if moving {
         |text| _ = Diagnostics("mv").error(text, 0)
     } else if installing {
@@ -889,14 +898,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             .filter(|p| !p.as_os_str().is_empty() && install.leading)
         {
             if let Err((parent, e)) = install.mkdir(parent, verbose) {
-                status = d.error(
-                    format!(
-                        "cannot create directory {}: {}",
-                        quote(parent),
-                        file_error(&e)
-                    ),
-                    1,
-                );
+                status = d.error(text!("%s: %s", tr!("cannot create directory %s", quote(parent)), e), 1);
                 continue;
             }
         }
@@ -904,17 +906,14 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         let result = engine.run(src, &dst, |there| {
             let mode = there.status.permissions().mode() & 0o7777;
             let bits = bu_sys::mode_string(mode);
-            let (to, bits) = (quote(there.name), &bits[1..]);
-            match there.protected {
-                true if replaces => {
-                    bu_sys::eprint!("{name}: replace {to}, overriding mode {mode:04o} ({bits})? ")
-                }
-                true => bu_sys::eprint!(
-                    "{name}: unwritable {to} (mode {mode:04o}, {bits}); try anyway? "
-                ),
-                false => bu_sys::eprint!("{name}: overwrite {to}? "),
-            }
-            io::stderr().flush()?;
+            // The nine letters of a mode.
+            let (to, bits) = (quote(there.name), raw(&bits[1..]));
+            let question = match there.protected {
+                true if replaces => tr!("%s: replace %s, overriding mode %04lo (%s)? ", program(name), to, mode, bits),
+                true => tr!("%s: unwritable %s (mode %04lo, %s); try anyway? ", program(name), to, mode, bits),
+                false => tr!("%s: overwrite %s? ", program(name), to),
+            };
+            question.tell();
             let mut answer = Vec::new();
             io::stdin().lock().read_until(b'\n', &mut answer)?;
             let yes = bu_answer::is_yes(&answer);
@@ -924,45 +923,43 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         match result {
             Ok(_) if declined => status = ExitCode::FAILURE,
             Ok(bu_copy::Outcome::Repeated { directory }) => {
-                let kind = if directory { "directory" } else { "file" };
-                let name = quote(src);
-                d.error(
-                    format!("warning: source {kind} {name} specified more than once"),
-                    0,
-                );
+                let text = match directory {
+                    true => tr!("warning: source directory %s specified more than once", quote(src)),
+                    false => tr!("warning: source file %s specified more than once", quote(src)),
+                };
+                d.error(text, 0);
             }
             Ok(_) => (),
             Err(e) => {
-                let reason = file_error(ownership(&e).unwrap_or(&e));
-                let msg = match reason.as_str() {
+                let whole = bu_copy::message(&e);
+                let reason = || bu_diag::reason(ownership(&e).unwrap_or(&e));
+                let reason = whole.cloned().unwrap_or_else(reason);
+                let msg = match () {
                     _ if NAMES_OWNERSHIP && ownership(&e).is_some() => {
-                        format!(
-                            "cannot change ownership of {}: {reason}",
-                            engine.shown(&dst)
-                        )
+                        text!("%s: %s", tr!("cannot change ownership of %s", engine.shown(&dst)), reason)
                     }
-                    _ if bu_copy::message(&e).is_some() => reason,
+                    _ if whole.is_some() => reason,
                     _ if e.kind() == io::ErrorKind::IsADirectory
                         && e.get_ref().is_none()
                         && src.is_dir() =>
                     {
-                        let prefix = if installing { "" } else { "-r not specified; " };
-                        format!("{prefix}omitting directory {}", quote(src))
+                        match installing {
+                            true => tr!("omitting directory %s", quote(src)),
+                            false => tr!("-r not specified; omitting directory %s", quote(src)),
+                        }
                     }
                     // rename(2) says so about a directory and a name below it.
                     _ if moving && e.kind() == io::ErrorKind::InvalidInput && src.is_dir() => {
-                        format!(
-                            "cannot move {} to a subdirectory of itself, {}",
-                            quote(src),
-                            engine.shown(&dst)
-                        )
+                        tr!("cannot move %s to a subdirectory of itself, %s", quote(src), engine.shown(&dst))
                     }
-                    _ if e.raw_os_error().is_some() || ownership(&e).is_some() => format!(
-                        "cannot {} {} to {}: {reason}",
-                        if moving { "move" } else { "copy" },
-                        quote(src),
-                        engine.shown(&dst)
-                    ),
+                    _ if e.raw_os_error().is_some() || ownership(&e).is_some() => {
+                        let (from, to) = (quote(src), engine.shown(&dst));
+                        let message = match moving {
+                            true => tr!("cannot move %s to %s", from, to),
+                            false => tr!("cannot copy %s to %s", from, to),
+                        };
+                        text!("%s: %s", message, reason)
+                    }
                     _ => reason,
                 };
                 for line in msg.lines() {

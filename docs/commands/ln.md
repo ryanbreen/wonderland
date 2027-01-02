@@ -51,7 +51,11 @@ A symbolic link that would replace itself, as with ln `-sf` l . where l is one, 
 
 An unknown CONTROL is an error before any link is made. The original makes the link first where DEST does not exist, and then fails.
 
-With `-b`, a second source of the same name moves the new link of the first over the backup of the old file, as in the original. Numbered backups keep all of them.
+With `-b`, a second source of the same name is refused where its backup would replace that of the old file. The original moves the new link of the first source over it. Numbered backups keep all of them. Where the file system takes two names for one, such as Case and case, the second source is refused too, as in [cp(1)](cp.md).
+
+A symbolic link counts TARGET from its own directory, and ln does not look whether it leads anywhere: ln `-sf` x out/x replaces out/x with a link to itself, as in the original. With `-r` the link leads to x, and with `-b` the old file stays.
+
+A backup never takes the place of the file that the new link leads to, or of a link on the way there: ln `-s` `-b` f\~ f is refused, and both files stay.
 
 Numbered backups that several programs make of one name at the same moment get a number each. When another program puts a file at the destination while ln makes a simple backup, ln fails, and leaves that file and the backup. FreeBSD and some file systems, such as NFS, cannot rename a file only where the new name is free. There ln looks once more just before it renames, and replaces a file that comes after that look.
 

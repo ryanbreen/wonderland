@@ -600,8 +600,10 @@ impl Typist for Visual {
         let end = self.coming.open(Vec::new(), End::Escape);
         let as_typed = std::mem::take(&mut self.editor.fed_as_typed);
         let typed_at = self.type_as_typed(as_typed);
+        self.start_bound();
         self.expand(keys, 1, mapped, false, out);
         self.coming.close(end);
+        self.move_bound();
         let silent = !self.said || self.failed;
         self.end_keys(out);
         self.typed_at = typed_at;

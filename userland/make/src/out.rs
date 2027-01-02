@@ -1,5 +1,7 @@
 //! What make itself writes: messages, and the lines of recipes. With -O they go to the job that
 //! they belong to, and come out with its output.
+use bu_messages::{tr, Message};
+use crate::text::seen;
 use crate::{
     tree::{remove, Maker},
     Make, Place,
@@ -55,7 +57,7 @@ pub fn directory() -> &'static OsStr {
 }
 
 /// Take the first directory for temporary files that is one. What there is to say about the others.
-pub fn choose_directory() -> Vec<Vec<u8>> {
+pub fn choose_directory() -> Vec<Message> {
     let mut texts = Vec::new();
     for variable in ["MAKE_TMPDIR", "TMPDIR"] {
         let Some(name) = std::env::var_os(variable).filter(|name| !name.is_empty()) else { continue };
@@ -64,13 +66,13 @@ pub fn choose_directory() -> Vec<Vec<u8>> {
                 let _ = DIRECTORY.set(name);
                 return texts;
             }
-            Ok(_) => "not a directory".to_owned(),
+            Ok(_) => tr!("not a directory"),
             Err(error) => crate::functions::reason_of(&error),
         };
-        texts.push([variable.as_bytes(), b" value ", name.as_bytes(), b": ", reason.as_bytes()].concat());
+        texts.push(tr!("%s value %s: %s", variable, seen(name.as_bytes()), reason));
     }
     if !texts.is_empty() {
-        texts.push(b"using default temporary directory '/tmp'".to_vec());
+        texts.push(tr!("using default temporary directory '%s'", "/tmp"));
     }
     texts
 }
@@ -149,7 +151,7 @@ pub struct Out {
     trouble: RefCell<Option<io::Error>>,
     pub held: RefCell<Option<Rc<Held>>>,
     /// The line that names the directory, which goes in front of the first output.
-    pub first: RefCell<Option<Vec<u8>>>,
+    pub first: RefCell<Option<Message>>,
     /// Whether that line was written.
     pub entered: Cell<bool>,
 }
@@ -269,7 +271,7 @@ impl Make {
     }
 
     /// A line for -d, as deep as its target is.
-    pub fn debug(&self, depth: u32, kind: char, text: impl FnOnce() -> Vec<u8>) {
+    pub fn debug<T: AsRef<[u8]>>(&self, depth: u32, kind: char, text: impl FnOnce() -> T) {
         let debug = &self.options.debug;
         let wanted = match kind {
             'b' => debug.basic,
@@ -279,7 +281,7 @@ impl Make {
         };
         if wanted {
             let mut line = vec![b' '; depth as usize];
-            line.extend_from_slice(&text());
+            line.extend_from_slice(text().as_ref());
             line.push(b'\n');
             self.out.write_aside(&line);
         }

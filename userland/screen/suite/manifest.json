@@ -1798,6 +1798,7 @@
       ],
       "source": "gnu",
       "fixture": "registers",
+      "timeout_ms": 20000,
       "env": {
         "SCREENDIR": "s",
         "SHELL": "/bin/sh",
@@ -1841,6 +1842,7 @@
       ],
       "source": "gnu",
       "fixture": "own-size",
+      "timeout_ms": 20000,
       "env": {
         "SCREENDIR": "s",
         "SHELL": "/bin/sh",

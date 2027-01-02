@@ -310,6 +310,7 @@ pub fn run(args: &[OsString], root: &Path, out: &mut dyn Write, err: &mut dyn Wr
     }
     let blocks = match blocks {
         Ok(blocks) => blocks,
+        Err(_) if cfg!(target_os = "macos") && root == Path::new("/") => return fail(err, "not supported on macOS"),
         Err(e) => return fail(err, format_args!("Failed to read {MEMORY}: {}", bu_diag::file_error(&e))),
     };
     if let Err(reason) = result {

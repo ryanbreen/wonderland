@@ -217,6 +217,9 @@ fn failed(e: impl Display) -> OsString {
     format!("adjtimex: {e}").into()
 }
 fn trouble(e: io::Error) -> OsString {
+    if cfg!(target_os = "macos") && e.kind() == io::ErrorKind::Unsupported {
+        return failed("not supported on macOS");
+    }
     failed(bu_diag::file_error(&e))
 }
 

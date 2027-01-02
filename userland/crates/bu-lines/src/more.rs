@@ -1796,7 +1796,7 @@ impl Editor {
                     Ok(None) => {}
                     Ok(Some(to)) => self.went = Some(to),
                     // Measured: that there is nothing to undo is no failure.
-                    Err(e @ (super::buffer::OLDEST | super::buffer::NEWEST)) if !self.ask => {
+                    Err(e @ (super::buffer::OLDEST | super::buffer::NEWEST)) => {
                         self.note = String::from_utf8_lossy(&self.explain(e)).into();
                     }
                     Err(e) => return Err(e),
@@ -2634,7 +2634,7 @@ impl Editor {
             let line = self.buffer.line(row).unwrap_or_default();
             let text = line.trim_ascii_start();
             let columns = super::Columns {
-                tabstop: self.num("tabstop"),
+                tabstop: self.stops(),
                 list: false,
             };
             if text.is_empty() && side != Side::Left {
@@ -2660,21 +2660,44 @@ impl Editor {
     }
 
     fn retab(&mut self, (lo, hi): (usize, usize), args: &[u8], spaces: bool) -> Result<()> {
-        let mut s = args;
-        let given = number(&mut s)?;
-        if !s.trim_ascii().is_empty() {
-            return Err("Trailing characters");
+        let given = args.trim_ascii();
+        if !given.is_empty() && given != b"0" {
+            // What is wrong with the numbers, and with what is after them.
+            let end = given
+                .iter()
+                .take_while(|b| b.is_ascii_digit() || **b == b',');
+            let end = end.count();
+            match &given[end..] {
+                [] if given.starts_with(b",") || given.ends_with(b",") => {
+                    return Err(self.blame(given, super::functions::WRONG_ARGUMENT));
+                }
+                [] => self.check_stops(given)?,
+                rest if rest[0] == b' ' => {
+                    return Err(self.blame(given, super::functions::WRONG_ARGUMENT));
+                }
+                rest => {
+                    let rest = rest.to_vec();
+                    return Err(self.blame(&rest, super::functions::WRONG_ARGUMENT));
+                }
+            }
         }
         if self.buffer.is_empty() {
             return Ok(());
         }
         self.buffer.check(lo, hi)?;
         let old = super::Columns {
-            tabstop: self.num("tabstop"),
+            tabstop: self.stops(),
             list: false,
         };
-        if let Some(n) = given.filter(|&n| n > 0) {
-            self.set_number("tabstop", n)?;
+        if !matches!(given, b"" | b"0") {
+            // Measured: a number alone is for vartabstop if that has a value.
+            let mut rest = given;
+            match number(&mut rest)? {
+                Some(n) if rest.is_empty() && self.value("vartabstop").is_empty() => {
+                    self.set_number("tabstop", n)?;
+                }
+                _ => self.set_text_here("vartabstop", given.to_vec()),
+            }
         }
         let dot = self.buffer.dot;
         for row in lo..=hi {
@@ -2734,9 +2757,10 @@ impl Editor {
                 RegisterShape::Block(_) => b'b',
             };
             text.extend([b"  ", &[kind][..], b"  \"", &[name], b"   "].concat());
-            // Long text is cut at the edge of the screen.
+            // Long text is cut at the edge of the screen, where the last column stays free.
+            let room = self.screen_columns().saturating_sub(12);
             let shown = super::without_controls(&content);
-            let end = shown.unit_indices().map(|(at, _)| at).nth(68);
+            let end = shown.unit_indices().map(|(at, _)| at).nth(room);
             text.extend_from_slice(&shown[..end.unwrap_or(shown.len())]);
             text.push(b'\n');
         }
@@ -2761,6 +2785,8 @@ impl Editor {
 
     fn show_marks(&mut self, names: &[u8], out: &mut dyn Write) -> Result<()> {
         let mut list = vec![];
+        // The last column stays free.
+        let room = self.screen_columns().saturating_sub(16);
         let order = (b"'".iter().copied())
             .chain(b'a'..=b'z')
             .chain(b'A'..=b'Z')
@@ -2788,7 +2814,7 @@ impl Editor {
                 continue;
             }
             let shown = super::without_controls(line);
-            let end = shown.unit_indices().map(|(at, _)| at).nth(64);
+            let end = shown.unit_indices().map(|(at, _)| at).nth(room);
             let mut text = format!(" {} {row:6} {col:4} ", char::from(name)).into_bytes();
             text.extend_from_slice(&shown[..end.unwrap_or(shown.len())]);
             text.push(b'\n');

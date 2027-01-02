@@ -6,6 +6,8 @@ List the ranges of memory blocks and whether each is online.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [58 test cases](../../userland/lsmem/suite).
 
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
+
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Columns](#columns) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 
 ## Examples

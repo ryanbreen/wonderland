@@ -9,7 +9,7 @@ Compared with **GNU Wget 1.25.0**, the version in Debian 13, in 245 of its [254 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Logins](#logins) · [Exit status](#exit-status) · [Limits](#limits) · [References](#references) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Logins](#logins) · [Exit status](#exit-status) · [Environment](#environment) · [Limits](#limits) · [References](#references) · [Related](#related)
 
 ## Examples
 
@@ -468,6 +468,11 @@ Basic and FTP send the password in clear text unless the URL uses HTTPS or FTPS.
   The server reported an error.
 
 After several errors, the status is the lowest of their numbers, but 1 only if there is no other.
+
+## Environment
+
+- **`LC_ALL`**, **`LC_MESSAGES`**, **`LANG`**, **`LANGUAGE`**\
+  The first of `LC_ALL`, `LC_MESSAGES`, and LANG that is not empty names the language of messages and of `--help`. LANGUAGE can then name several, as in de:fr, and they are tried in turn. Messages are in English in C, POSIX, C.UTF-8, and English, and where no translation is installed. `--version` and this page are always in English.
 
 ## Limits
 

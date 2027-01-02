@@ -8,7 +8,7 @@ pub(super) struct Beside {
     removes: bool,
     /// Whether -v has named the copy by the time that the old file turns out to be in the way.
     begun: bool,
-    /// The new file has its contents. What is wrong with its attributes does not take it back.
+    /// The new file is there, with its contents.
     pub complete: Cell<bool>,
     /// Nothing in this directory can be replaced.
     closed: Cell<bool>,
@@ -67,7 +67,7 @@ impl Engine {
         const EROFS: i32 = 30;
         if new.removes && matches!(e.raw_os_error(), Some(EACCES | EROFS)) {
             new.closed.set(true);
-            return failed(e, || format!("cannot remove {}", self.shown(dst)));
+            return failed(e, || failure::remove(self.shown(dst)));
         }
         e
     }
@@ -81,19 +81,22 @@ impl Engine {
         refused: impl Fn(io::Error) -> io::Error,
         begin: impl Fn(),
     ) -> io::Result<()> {
-        let result = match new.complete.get() {
+        // Whatever ends with an error leaves the old file, also if only an attribute is missing.
+        let whole = new.complete.get() && made.is_ok();
+        let result = match whole {
             true => self.at(&new.path).rename(&self.at(dst)).map_err(|e| {
                 new.closed.set(new.removes);
                 match new.removes {
-                    true => failed(e, || format!("cannot remove {}", self.shown(dst))),
+                    true => failed(e, || failure::remove(self.shown(dst))),
                     false => refused(e),
                 }
             }),
             false => Ok(()),
         };
         self.beside.take();
-        let placed = new.complete.get() && result.is_ok();
-        let taken = matches!(&made, Err(e) if e.kind() == io::ErrorKind::AlreadyExists);
+        let placed = whole && result.is_ok();
+        let exists = |e: &io::Error| e.kind() == io::ErrorKind::AlreadyExists;
+        let taken = !new.complete.get() && made.as_ref().is_err_and(exists);
         // rename(2) leaves two names of one file as they are, which a link can have.
         let twice = placed && new.caught.is_none();
         if (!placed && !taken) || twice {

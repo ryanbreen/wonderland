@@ -6,6 +6,8 @@ Run a program with another execution domain or personality flags.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [47 test cases](../../userland/setarch/suite).
 
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: only the kinds of Linux
+
 ## Examples
 
 Run a program without random addresses, as for debugging.

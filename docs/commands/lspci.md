@@ -6,7 +6,7 @@ List PCI functions, their drivers, and their registers.
 
 Compared with **pciutils 3.13.0**, the version in Debian 13, in 84 of its [95 test cases](../../userland/lspci/suite).
 
-[Where it works](#where-it-works) says how the systems differ.
+**[Where it works](#where-it-works):** Linux: yes · macOS: only files (`-F`) · FreeBSD: only files (`-F`) · Breenix: yes
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

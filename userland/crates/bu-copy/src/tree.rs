@@ -147,7 +147,13 @@ impl Engine {
         dst: &Path,
         moving: bool,
     ) -> io::Result<()> {
-        let old = lookup(dst).map_err(cannot("stat", &self.name(dst)))?;
+        let old = lookup(dst).map_err(cannot(&self.name(dst), failure::stat))?;
+        if old
+            .as_ref()
+            .is_some_and(|there| self.respells(src, dst, m, there))
+        {
+            return Ok(());
+        }
         if old.as_ref().map(id) == Some(id(m)) && !self.onto_itself(m) {
             return Err(same_file(src, &self.name(dst)));
         }
@@ -157,8 +163,8 @@ impl Engine {
         let (from, to) = (bu_quote::diagnostic(src), self.shown(dst));
         let last = src.as_os_str().as_encoded_bytes().rsplit(|&b| b == b'/');
         if matches!(last.clone().next(), Some(b"." | b"..")) {
-            let text = format!("cannot move {from} to {to}: Device or resource busy");
-            return Err(said(io::ErrorKind::ResourceBusy, text));
+            let busy = io::ErrorKind::ResourceBusy.into();
+            return Err(failed(busy, || tr!("cannot move %s to %s", from, to)));
         }
         // A missing parent is an error of the move itself.
         let Ok(above) = fs::canonicalize(parent(dst)) else {
@@ -166,7 +172,7 @@ impl Engine {
         };
         for path in above.ancestors() {
             if id(&fs::metadata(path)?) == id(m) {
-                let text = format!("cannot move {from} to a subdirectory of itself, {to}");
+                let text = tr!("cannot move %s to a subdirectory of itself, %s", from, to);
                 return Err(said(io::ErrorKind::InvalidInput, text));
             }
         }
@@ -177,7 +183,7 @@ impl Engine {
     fn resume(&mut self, frame: &mut Frame, out: &Path) -> io::Result<()> {
         if frame.lost {
             // That was said for the first name in it.
-            return Err(said(io::ErrorKind::NotFound, String::new()));
+            return Err(said(io::ErrorKind::NotFound, Message::default()));
         }
         if frame.dir.is_none() {
             // The way there is as long as the path, so look at what it is.
@@ -190,7 +196,7 @@ impl Engine {
                 Ok(dir) => frame.dir = Some(dir),
                 // Without a handle nothing in it can be reached safely.
                 Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                    return Err(cannot("stat", out)(e))
+                    return Err(cannot(out, failure::stat)(e))
                 }
                 Err(e) => {
                     frame.lost = true;
@@ -200,6 +206,7 @@ impl Engine {
         }
         self.dir = frame.dir.clone();
         self.new = frame.new.clone();
+        self.inside = Some(frame.id);
         Ok(())
     }
 
@@ -237,7 +244,7 @@ impl Engine {
             ..Traversal::default()
         };
         let mut failure = None;
-        let mut diagnostics = String::new();
+        let mut diagnostics = Message::default();
         let options = bu_walk::Options {
             follow: self.options.follow,
             one_file_system: self.options.one_file_system,
@@ -260,7 +267,7 @@ impl Engine {
             }
             let event = event.map_err(|e| {
                 let directory = fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
-                cannot(if directory { "access" } else { "stat" }, path)(e)
+                cannot(path, if directory { failure::access } else { failure::stat })(e)
             })?;
             if let Some(frame) = stack.last_mut().filter(|_| event != Event::Leave) {
                 self.resume(frame, &out)?;
@@ -271,16 +278,19 @@ impl Engine {
                     if created.contains(&id(&m)) {
                         // Say it once, and leave the directory out.
                         let text = match std::mem::replace(&mut inside, true) {
-                            true => String::new(),
-                            false => format!(
-                                "cannot copy a directory, {}, into itself, {}",
+                            true => Message::default(),
+                            false => tr!(
+                                "cannot copy a directory, %s, into itself, %s",
                                 bu_quote::diagnostic(src),
                                 bu_quote::diagnostic(dst)
                             ),
                         };
                         return Err(said(io::ErrorKind::InvalidInput, text));
                     }
-                    let mut existing = lookup(&out).map_err(cannot("stat", &out))?;
+                    let mut existing = lookup(&out).map_err(cannot(&out, failure::stat))?;
+                    if existing.is_some() {
+                        self.check_made(path, &out, false)?;
+                    }
                     let mut backup = None;
                     let follow = self.options.keep_directory_symlink
                         && !self.options.remove_destination
@@ -293,11 +303,7 @@ impl Engine {
                         })?;
                         let own = |old| self.made_links.contains(&id(old));
                         if there.is_dir() && existing.as_ref().is_some_and(own) {
-                            let (from, to) =
-                                (bu_quote::diagnostic(path), bu_quote::diagnostic(&out));
-                            let text =
-                                format!("will not copy {from} through just-created symlink {to}");
-                            return Err(said(io::ErrorKind::AlreadyExists, text));
+                            return Err(through_own(path, &out));
                         }
                         existing = Some(there);
                     }
@@ -306,14 +312,14 @@ impl Engine {
                         if let Some(saved) = self.backup_name(&out)? {
                             if path == src
                                 && !matches!(self.options.backup, Backup::Numbered)
-                                && self.destinations.contains(&entry(&out)?)
+                                && matches!(self.found(&out)?, Some((Kind::Operand, _)))
                             {
                                 return Err(just_created(path, &out));
                             }
-                            self.check_backup(path, &out, &m, old, &saved, true)?;
+                            let mut taken = self.check_backup(path, &out, &m, old, &saved, true)?;
                             // The backup of last time does not come back, so
                             // find an unreadable source now.
-                            fs::read_dir(path).map_err(cannot("access", path))?;
+                            fs::read_dir(path).map_err(cannot(path, failure::access))?;
                             let question = Existing {
                                 name: &out,
                                 status: old,
@@ -328,12 +334,12 @@ impl Engine {
                             }
                             let mut saved = saved;
                             loop {
-                                let backups = &self.options.backup;
-                                match backups.set_aside_in(self.directory(), &out, &saved) {
+                                match self.set_aside(&out, &saved, taken) {
                                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                                        saved = self.backup_name(&out)?.unwrap_or(saved)
+                                        saved = self.backup_name(&out)?.unwrap_or(saved);
+                                        taken = false;
                                     }
-                                    moved => break moved.map_err(cannot("backup", &out))?,
+                                    moved => break moved.map_err(cannot(&out, failure::back_up))?,
                                 }
                             }
                             self.made.set(None);
@@ -341,6 +347,7 @@ impl Engine {
                             backup = Some(saved);
                         }
                     }
+                    let before = existing.is_some();
                     let (restore, id, dir, new) = match existing {
                         Some(existing) if id(&existing) == id(&m) && !self.onto_itself(&m) => {
                             return Err(same_file(path, &out))
@@ -367,13 +374,13 @@ impl Engine {
                                     return Err(self.cannot_create(path, &out, &m, e));
                                 }
                             };
-                            if let Some(saved) = backup {
-                                self.backups.insert(self.entry(&saved)?);
-                            }
                             created.insert(made.id);
                             (Some(made.mode), made.id, Some(made.dir), Some(made.new))
                         }
                     };
+                    if out.file_name().is_some() {
+                        self.note(&out, Kind::Copy, before)?;
+                    }
                     if let Some(far) = stack.len().checked_sub(open) {
                         stack[far].dir = None;
                     }
@@ -395,6 +402,9 @@ impl Engine {
                 }
                 Event::Leave => {
                     let left = stack.pop().expect("unpaired walk event");
+                    if !self.options.meets {
+                        self.names.borrow_mut().leave(left.id);
+                    }
                     if left.lost {
                         return Ok(());
                     }
@@ -415,6 +425,7 @@ impl Engine {
                         let m = traversal.seen();
                         let made = self.create_directory(path, &out, &m);
                         let made = made.map_err(|e| self.cannot_create(path, &out, &m, e))?;
+                        self.note(&out, Kind::Copy, false)?;
                         self.leave(path, &out, &m, Some(made.mode), made.id, Some(made.dir))?;
                     }
                 }
@@ -444,17 +455,17 @@ impl Engine {
             }
             if let Err(e) = visit(path, event) {
                 traversal.failed.set(staging || entering);
-                let e = failed(e, || bu_quote::diagnostic(path));
-                let text = message(&e).unwrap_or_default();
-                if !diagnostics.is_empty() && !text.is_empty() {
-                    diagnostics.push('\n');
+                let e = failed(e, || bu_quote::diagnostic(path).into());
+                if let Some(text) = message(&e).filter(|text| !text.is_empty()) {
+                    diagnostics.next_line();
+                    diagnostics += text;
                 }
-                diagnostics.push_str(text);
                 failure.get_or_insert(e.kind());
             }
         });
         self.dir = above;
         self.new = None;
+        self.inside = None;
         match failure {
             Some(kind) => Err(said(kind, diagnostics)),
             None => Ok(()),
@@ -483,7 +494,7 @@ impl Engine {
                 Err(e)
                     if e.kind() == io::ErrorKind::CrossesDevices && !self.options.rename_only => {}
                 Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {
-                    return Err(cannot("overwrite", &self.name(dst))(e))
+                    return Err(cannot(&self.name(dst), |name| tr!("cannot overwrite %s", name))(e))
                 }
                 Err(e) => return Err(self.cannot_create(src, dst, m, e)),
             }
@@ -493,12 +504,12 @@ impl Engine {
             let (from, to) = (bu_quote::diagnostic(src), self.shown(dst));
             let e = io::Error::from(io::ErrorKind::DirectoryNotEmpty);
             return Err(failed(e, || {
-                format!("inter-device move failed: {from} to {to}; unable to remove target")
+                tr!("inter-device move failed: %s to %s; unable to remove target", from, to)
             }));
         }
         let caught = match caught {
             Some(caught) => caught,
-            None => Rc::new(caught::Caught::new()?),
+            None => self.catch()?,
         };
         // One that was killed outright can have left a name with the same number.
         let mut names = (0..).map(|n| match n {
@@ -526,6 +537,7 @@ impl Engine {
         });
         copier.stage = Some((payload.clone(), self.name(dst).into_owned()));
         copier.links = links;
+        copier.buffer.swap(&self.buffer);
         copier.caught = Some(caught.clone());
         let copied = if m.is_dir() {
             copier.tree(src, &payload, None)
@@ -538,25 +550,27 @@ impl Engine {
                 let told = copier.options.report.and(self.options.warn);
                 if let Some(warn) = told.filter(|_| e.kind() == io::ErrorKind::AlreadyExists) {
                     let to = self.shown(dst);
-                    warn(&format!(
-                        "another program made {to} during the move, so the copy reported here is removed"
+                    warn(&tr!(
+                        "another program made %s during the move, so the copy reported here is removed",
+                        to
                     ))
                 }
                 moved(e)
             })
         });
         self.links = copier.links;
+        self.buffer = copier.buffer;
         // Rebase the names recorded during traversal only after publication.
         // A later operand may be another name for a file in this tree.
-        self.links.retain(|_, (path, _)| {
-            if let Ok(relative) = path.strip_prefix(&payload) {
-                if published.is_err() {
-                    return false;
+        for id in copier.staged {
+            if published.is_err() {
+                self.links.remove(&id);
+            } else if let Some((path, _)) = self.links.get_mut(&id) {
+                if let Ok(relative) = path.strip_prefix(&payload) {
+                    *path = dst.join(relative);
                 }
-                *path = dst.join(relative);
             }
-            true
-        });
+        }
         if let Err(e) = published {
             // Completed subtrees may already have their source's read-only
             // mode. Open them for cleanup in preorder, without following links.
@@ -569,7 +583,23 @@ impl Engine {
             return Err(e);
         }
         fs::remove_dir(&stage)?;
+        self.rest(caught, m);
         Ok(true)
+    }
+
+    pub(super) fn catch(&self) -> io::Result<Rc<caught::Caught>> {
+        match self.idle.take() {
+            Some(caught) => Ok(caught),
+            None => Ok(Rc::new(caught::Caught::new()?)),
+        }
+    }
+    /// Leave the signals to the next move: to ask for them takes longer than a small file. One that
+    /// has come ends the program now. So does one during what can take long after this, which is to
+    /// remove a directory or to write a report.
+    pub(super) fn rest(&self, caught: Rc<caught::Caught>, m: &Metadata) {
+        if !m.is_dir() && self.options.report.is_none() && caught.check().is_ok() {
+            self.idle.set(Some(caught))
+        }
     }
 }
 

@@ -6,6 +6,8 @@ Set or report pipe buffer sizes.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [28 test cases](../../userland/pipesz/suite).
 
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
+
 > [!NOTE]
 > **Limits:** Breenix allows at most 1 MiB without privilege, and refuses to shrink a buffer below the bytes it holds.
 

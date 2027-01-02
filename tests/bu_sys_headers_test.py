@@ -112,6 +112,8 @@ Flock Lock: flock kind=l_type whence=l_whence start=l_start len=l_len pid=l_pid 
 Time: timespec sec=tv_sec nsec=tv_nsec
 Attributes: termios input=c_iflag output=c_oflag control=c_cflag local=c_lflag line=c_line chars=c_cc
     ispeed=c_ispeed|__c_ispeed ospeed=c_ospeed|__c_ospeed
+AttributeList: attrlist count=bitmapcount reserved common=commonattr volume=volattr directory=dirattr
+    file=fileattr fork=forkattr
 Winsize: winsize ws_row ws_col ws_xpixel ws_ypixel
 NativeTime: timeval sec=tv_sec usec=tv_usec
 Timeval: timeval tv_sec tv_usec

@@ -647,7 +647,7 @@ impl Format<'_> {
                         } else if let Some(style) = self.quote {
                             style.quote_bytes(bytes)
                         } else {
-                            bu_quote::diagnostic(OsStr::from_bytes(bytes)).into_bytes()
+                            bu_quote::diagnostic(OsStr::from_bytes(bytes)).as_bytes().to_vec()
                         }
                     };
                     field.write_name(out, &quote(name))?;

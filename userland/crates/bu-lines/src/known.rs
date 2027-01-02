@@ -705,7 +705,7 @@ pub(crate) fn has(feature: &[u8]) -> bool {
         comments digraphs eval ex_extra extra_search file_in_path float folding insert_expand job jumplist \
         keymap lambda langmap lispindent linebreak listcmds localmap mksession modify_fname multi_byte multi_byte_encoding num64 \
         path_extra persistent_undo popupwin quickfix reltime signs smartindent spell statusline syntax system terminal termguicolors \
-        textobjects textprop timers title unix user_commands vertsplit vim9script virtualedit visual visualextra vreplace \
+        textobjects textprop timers title unix user_commands vartabs vertsplit vim9script virtualedit visual visualextra vreplace \
         wildignore wildmenu windows writebackup";
     if feature == b"linux" {
         return cfg!(target_os = "linux");

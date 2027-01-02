@@ -277,6 +277,8 @@ const KINDS: &[(u8, &str)] = &[
     (b'+', "Added"),
     (b'~', "Changed"),
     (b'-', "Removed"),
+    (b'/', "Directory"),
+    (b'#', "LineNr"),
 ];
 /// The groups of one language that a color scheme names, and those that have attributes only.
 /// Each has what it is linked to, or its attributes.

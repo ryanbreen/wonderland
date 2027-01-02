@@ -1,0 +1,115 @@
+{
+  "format": 1,
+  "program": "vimdiff",
+  "binary": "vimdiff",
+  "cases": [
+    {
+      "id": "files",
+      "argv": [
+        "a",
+        "b"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "xterm",
+        "VIMINIT": "set nocompatible noswapfile t_RV= t_u7= t_RB= t_RF="
+      },
+      "steps": [
+        {
+          "wait": "\"b\" 31L, 243B",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": ":qa!"
+        },
+        {
+          "wait": ":qa!",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "put",
+      "argv": [
+        "a",
+        "b"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "xterm",
+        "VIMINIT": "set nocompatible noswapfile t_RV= t_u7= t_RB= t_RF="
+      },
+      "steps": [
+        {
+          "wait": "\"b\" 31L, 243B",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "]cdp]cdo:wqa\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "id": "above",
+      "argv": [
+        "-o",
+        "a",
+        "dir"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "xterm",
+        "VIMINIT": "set nocompatible noswapfile t_RV= t_u7= t_RB= t_RF="
+      },
+      "steps": [
+        {
+          "wait": "\"dir/a\" 31L",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": ":qa!"
+        },
+        {
+          "wait": ":qa!",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    }
+  ]
+}

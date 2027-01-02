@@ -1,0 +1,413 @@
+# Ukrainian messages of Wonderland: useradd.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: uk\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "missing account cleanup status"
+msgstr "немає стану очищення облікового запису"
+
+msgid "account cleanup failed"
+msgstr "очищення облікового запису не вдалося"
+
+msgid "%s: options %s and %s conflict"
+msgstr "%s: параметри %s і %s несумісні"
+
+msgid "options -D and a login conflict"
+msgstr "параметр -D та ім'я користувача несумісні"
+
+msgid "%s: invalid field '%s'"
+msgstr "%s: неправильне поле «%s»"
+
+msgid "unsafe %s"
+msgstr "%s небезпечний"
+
+msgid "%s: -K requires KEY=VALUE"
+msgstr "%s: -K потребує ІМ'Я=ЗНАЧЕННЯ"
+
+msgid "-K %s is not supported"
+msgstr "-K %s не підтримується"
+
+msgid "configuration error - unknown item '%s' (notify administrator)"
+msgstr "помилка налаштування - невідомий пункт «%s» (повідомте адміністратора)"
+
+msgid "invalid %s '%s'"
+msgstr "неправильно %s: «%s»"
+
+msgid "configuration error - cannot parse %s value: '%s'"
+msgstr "помилка налаштування - незрозуміле значення %s: «%s»"
+
+msgid "ID reserved or already in use"
+msgstr "ID зарезервовано або вже використовується"
+
+msgid "%s: Can't get unique UID (no more available UIDs)"
+msgstr "%s: Не вдається знайти вільний UID (вільних UID немає)"
+
+msgid "%s: Can't get unique GID (no more available GIDs)"
+msgstr "%s: Не вдається знайти вільний GID (вільних GID немає)"
+
+msgid "%s: invalid user ID '%s'"
+msgstr "%s: неправильний ID користувача «%s»"
+
+msgid "%s: invalid group ID '%s'"
+msgstr "%s: неправильний ID групи «%s»"
+
+msgid "%s: invalid numeric argument '%s'"
+msgstr "%s: неправильне число «%s»"
+
+msgid "%s: invalid comment '%s'"
+msgstr "%s: неправильний коментар «%s»"
+
+msgid "%s: invalid date '%s'"
+msgstr "%s: неправильна дата «%s»"
+
+msgid "%s: Warning: missing or non-executable shell '%s'"
+msgstr "%s: Увага: оболонки «%s» немає або її не можна запустити"
+
+msgid "WARNING: --badname is deprecated and will be removed"
+msgstr "УВАГА: --badname застарів і буде вилучений"
+
+msgid "%s: invalid user name '%s': use --badname to ignore"
+msgstr "%s: неправильне ім'я користувача «%s»: його допускає --badname"
+
+msgid "%s: invalid user name '%s'"
+msgstr "%s: неправильне ім'я користувача «%s»"
+
+msgid "%s: Can't get unique subordinate UID range"
+msgstr "%s: Не вдається знайти вільний діапазон підлеглих UID"
+
+msgid "%s: Can't get unique subordinate GID range"
+msgstr "%s: Не вдається знайти вільний діапазон підлеглих GID"
+
+msgid "%s: %s flag is only allowed with the %s flag"
+msgstr "%s: %s можна вживати лише з %s"
+
+msgid "cannot create directory %s: %s"
+msgstr "не вдається створити каталог %s: %s"
+
+msgid "warning: the home directory %s already exists."
+msgstr "увага: домашній каталог %s уже існує."
+
+msgid "Not copying any file from skel directory into it."
+msgstr "З каталогу-зразка до нього нічого не копіюється."
+
+msgid "the failed logins of the ID were not cleared: %s"
+msgstr "невдалі входи цього ID не скинуто: %s"
+
+msgid "%s: warning: %s"
+msgstr "%s: увага: %s"
+
+msgid "%s: shadow passwords required for -e"
+msgstr "%s: для -e потрібні тіньові паролі"
+
+msgid "%s: shadow passwords required for -f"
+msgstr "%s: для -f потрібні тіньові паролі"
+
+msgid "%s: UID %lu is not unique"
+msgstr "%s: UID %lu не унікальний"
+
+msgid "%s: can't create user"
+msgstr "%s: не вдається створити користувача"
+
+msgid "%s warning: %s's uid %d is greater than SYS_UID_MAX %d"
+msgstr "%1$s увага: UID %3$d користувача %2$s більший за SYS_UID_MAX %4$d"
+
+msgid "%s warning: %s's uid %d outside of the UID_MIN %d and UID_MAX %d range."
+msgstr "%1$s увага: UID %3$d користувача %2$s поза діапазоном від UID_MIN %4$d до UID_MAX %5$d."
+
+msgid "%s: group %s exists - if you want to add this user to that group, use -g."
+msgstr "%s: група %s існує - щоб додати до неї користувача, вживайте -g."
+
+msgid "%s: can't create group"
+msgstr "%s: не вдається створити групу"
+
+msgid "%s: can't create subordinate user IDs"
+msgstr "%s: не вдається створити підлеглі ID користувача"
+
+msgid "%s: can't create subordinate group IDs"
+msgstr "%s: не вдається створити підлеглі ID групи"
+
+msgid "%s: Permission denied."
+msgstr "%s: Відмовлено в доступі."
+
+msgid "%s: cannot lock %s; try again later."
+msgstr "%s: не вдається заблокувати %s; спробуйте пізніше."
+
+msgid "invalid number"
+msgstr "неправильне число"
+
+msgid "invalid name"
+msgstr "неправильне ім'я"
+
+msgid "%s: invalid group name '%s'"
+msgstr "%s: неправильне ім'я групи «%s»"
+
+msgid "%s: invalid base directory '%s'"
+msgstr "%s: неправильний базовий каталог «%s»"
+
+msgid "%s: invalid home directory '%s'"
+msgstr "%s: неправильний домашній каталог «%s»"
+
+msgid "%s: invalid shell '%s'"
+msgstr "%s: неправильна оболонка «%s»"
+
+msgid "invalid skeleton directory '%s'"
+msgstr "неправильний каталог-зразок «%s»"
+
+msgid "choose one root"
+msgstr "вкажіть один кореневий каталог"
+
+msgid "%s: cannot access chroot directory %s: %s"
+msgstr "%s: немає доступу до каталогу chroot %s: %s"
+
+msgid "%s: -Z cannot be used with --prefix"
+msgstr "%s: -Z не можна поєднати з --prefix"
+
+msgid "%s: -Z requires SELinux enabled kernel"
+msgstr "%s: для -Z потрібне ядро з SELinux"
+
+msgid "Create an account, locked unless -p gives a password."
+msgstr "Створює обліковий запис, заблокований, якщо -p не дає пароля."
+
+msgid "Create the home from the skeleton."
+msgstr "Створити домашній каталог за зразком."
+
+msgid "Set the login shell."
+msgstr "Задати оболонку входу."
+
+msgid "Set comma-separated supplementary groups."
+msgstr "Задати додаткові групи через кому."
+
+msgid "Select the user ID."
+msgstr "Вибрати ID користувача."
+
+msgid "Set the home path."
+msgstr "Задати шлях домашнього каталогу."
+
+msgid "Allocate in the system ID range."
+msgstr "Узяти ID із системного діапазону."
+
+msgid "Set the account comment."
+msgstr "Задати коментар облікового запису."
+
+msgid "Select a primary group."
+msgstr "Вибрати основну групу."
+
+msgid "Set the expiry day or clear with -1."
+msgstr "Задати день закінчення або прибрати його за допомогою -1."
+
+msgid "Leave the filesystem unchanged."
+msgstr "Не змінювати файлової системи."
+
+msgid "Edit a caller-owned offline database."
+msgstr "Змінювати власну базу поза системою."
+
+msgid "Create a same-named private group."
+msgstr "Створити особисту групу з тим самим іменем."
+
+msgid "Resolve account paths under DIR."
+msgstr "Шукати шляхи облікових записів у КАТ."
+
+msgid "Use the default group and create none."
+msgstr "Узяти типову групу й не створювати нової."
+
+msgid "Accept a user ID that is in use, with -u."
+msgstr "Прийняти з -u ID користувача, який уже використовується."
+
+msgid "Set the password field."
+msgstr "Задати поле пароля."
+
+msgid "Set the days from password expiry to a locked account."
+msgstr "Задати кількість днів від закінчення пароля до блокування облікового запису."
+
+msgid "Put the home in DIR."
+msgstr "Помістити домашній каталог у КАТ."
+
+msgid "Take the files of a new home from DIR, with -m."
+msgstr "З -m брати файли нового домашнього каталогу з КАТ."
+
+msgid "Replace a setting of login.defs."
+msgstr "Замінити налаштування з login.defs."
+
+msgid "Keep the count of failed logins of the user ID."
+msgstr "Зберегти лічильник невдалих входів ID користувача."
+
+msgid "Give a system account subordinate IDs too."
+msgstr "Дати підлеглі ID і системному обліковому запису."
+
+msgid "Print the defaults, or change them with -b, -e, -f, -g, and -s."
+msgstr "Показати типові значення або змінити їх з -b, -e, -f, -g і -s."
+
+msgid "Refused: there is no SELinux."
+msgstr "Відхиляється: SELinux немає."
+
+msgid "Accept a name that new accounts do not get."
+msgstr "Прийняти ім'я, якого нові облікові записи не отримують."
+
+msgid "Print the program version."
+msgstr "Показати версію програми."
+
+msgid "Show usage."
+msgstr "Показати використання."
+
+msgid "%s, so the name or the ID can be another account's too"
+msgstr "%s, тому ім'я або ID може мати й інший обліковий запис"
+
+msgid "invalid root"
+msgstr "неправильний кореневий каталог"
+
+msgid "unsafe root directory"
+msgstr "небезпечний кореневий каталог"
+
+msgid "%s has more than one entry of '%s', which %s can repair"
+msgstr "у %s більше одного запису «%s»; це може виправити %s"
+
+msgid "invalid field in the %s entry of '%s'"
+msgstr "неправильне поле в записі %s для «%s»"
+
+msgid "%s: group '%s' does not exist"
+msgstr "%s: група «%s» не існує"
+
+msgid "%s: user '%s' does not exist"
+msgstr "%s: користувач «%s» не існує"
+
+msgid "%s: group '%s' already exists"
+msgstr "%s: група «%s» уже існує"
+
+msgid "%s: user '%s' already exists"
+msgstr "%s: користувач «%s» уже існує"
+
+msgid "%s takes the name out"
+msgstr "%s прибере це ім'я"
+
+msgid "only gshadow has that group, and grpconv takes it out"
+msgstr "ця група є лише в gshadow, і grpconv її прибере"
+
+msgid "group '%s' still names '%s', and the account would get its rights; %s"
+msgstr "група «%s» досі називає «%s», і обліковий запис отримав би її права; %s"
+
+msgid "missing original database"
+msgstr "немає початкової бази даних"
+
+msgid "account database changed"
+msgstr "база облікових записів змінилася"
+
+msgid "invalid home"
+msgstr "неправильний домашній каталог"
+
+msgid "unsafe mail directory"
+msgstr "небезпечний каталог пошти"
+
+msgid "the saved files are not those that the account journal lists"
+msgstr "збережені файли не ті, що перелічені в журналі облікових записів"
+
+msgid "cannot acquire %s: %s"
+msgstr "не вдається отримати %s: %s"
+
+msgid "cannot replace lock %s: %s"
+msgstr "не вдається замінити блокування %s: %s"
+
+msgid "lock %s is not a file"
+msgstr "блокування %s не файл"
+
+msgid "existing lock file %s without a PID"
+msgstr "наявний файл блокування %s без PID"
+
+msgid "existing lock file %s with an invalid PID '%s'"
+msgstr "наявний файл блокування %s з неправильним PID «%s»"
+
+msgid "lock %s already used by PID %lu"
+msgstr "блокування %s уже використовує PID %lu"
+
+msgid "%s changed in the meantime"
+msgstr "%s тим часом змінився"
+
+msgid "%s is not as it was written"
+msgstr "%s не такий, яким був записаний"
+
+msgid "the old %s is not kept as %s: %s"
+msgstr "попередній %s не збережено як %s: %s"
+
+msgid "a lock file of a lost edit is missing"
+msgstr "немає файлу блокування втраченої зміни"
+
+msgid "%s changed after a lost edit"
+msgstr "%s змінився після втраченої зміни"
+
+msgid "%s is not as it was restored"
+msgstr "%s не такий, яким був відновлений"
+
+msgid "the saved copy of %s is missing"
+msgstr "немає збереженої копії %s"
+
+msgid "%s is not the same as its saved copy"
+msgstr "%s відрізняється від своєї збереженої копії"
+
+msgid "the account journal does not have one state file"
+msgstr "у журналі облікових записів не один файл стану"
+
+msgid "the account journal is not a directory"
+msgstr "журнал облікових записів не каталог"
+
+msgid "%s; the account journal is in %s"
+msgstr "%s; журнал облікових записів є в %s"
+
+msgid "unsafe %s ownership, type, link count, or mode"
+msgstr "небезпечний власник, тип, кількість посилань або режим %s"
+
+msgid "root required"
+msgstr "потрібні права root"
+
+msgid "password lock changed during open"
+msgstr "блокування паролів змінилося під час відкриття"
+
+msgid "account database changed during open"
+msgstr "база облікових записів змінилася під час відкриття"
+
+msgid "failed to restore %s: %s"
+msgstr "не вдалося відновити %s: %s"
+
+msgid "invalid account file"
+msgstr "неправильний файл облікових записів"
+
+msgid "cannot check processes: %s"
+msgstr "не вдається перевірити процеси: %s"
+
+msgid "skeleton nesting exceeds 64 directories"
+msgstr "вкладеність зразка більша за 64 каталоги"
+
+msgid "unsafe skeleton directory"
+msgstr "небезпечний каталог-зразок"
+
+msgid "unsafe skeleton entry"
+msgstr "небезпечний запис у зразку"
+
+msgid "special files in a skeleton are refused"
+msgstr "особливі файли у зразку не приймаються"
+
+msgid "no record of this in the auth log: %s"
+msgstr "про це немає запису в журналі входів: %s"
+
+msgid "unsafe home parent"
+msgstr "небезпечний каталог над домашнім"
+
+msgid "OPTIONS"
+msgstr "ПАРАМЕТРИ"
+
+msgid "LOGIN"
+msgstr "ІМ'Я"
+
+msgid "PATH"
+msgstr "ШЛЯХ"
+
+msgid "DATE"
+msgstr "ДАТА"
+
+msgid "HASH"
+msgstr "ГЕШ"
+
+msgid "DAYS"
+msgstr "ДНІ"

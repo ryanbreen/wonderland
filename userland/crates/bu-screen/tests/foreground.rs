@@ -1,10 +1,17 @@
-#![cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+//! The child here is this program again, with a terminal as its standard input. So this has no
+//! test harness: with panic = "abort" that runs each test in a process whose input is /dev/null.
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
+fn main() {}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
 use bu_screen::{InputMode, Terminal};
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
 use bu_sys::{launch, process, terminal_attributes};
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
 use std::{io, os::fd::AsFd, process::Command};
 
-#[test]
-fn foreground_restore() -> io::Result<()> {
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+fn main() -> io::Result<()> {
     if std::env::var_os("SCREEN_CHILD").is_some() {
         let stdin = io::stdin();
         let saved = terminal_attributes(stdin.as_fd())?;
@@ -20,9 +27,7 @@ fn foreground_restore() -> io::Result<()> {
     let saved = terminal_attributes(slave.as_fd())?;
     assert_eq!(terminal_attributes(master.as_fd())?, saved);
     let mut cmd = Command::new(std::env::current_exe()?);
-    cmd.args(["--exact", "foreground_restore"])
-        .env("SCREEN_CHILD", "1")
-        .stdin(slave);
+    cmd.env("SCREEN_CHILD", "1").stdin(slave);
     launch::new_session(&mut cmd, true);
     let out = cmd.output()?;
     assert!(out.status.success(), "{out:?}");

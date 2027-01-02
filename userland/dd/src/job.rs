@@ -377,15 +377,15 @@ impl Job {
             .filter(|&n| i64::try_from(n).is_ok())
     }
 
-    pub fn input_name(&self) -> String {
+    pub fn input_name(&self) -> bu_quote::Quoted {
         self.input
             .as_deref()
-            .map_or_else(|| "'standard input'".to_owned(), diagnostic)
+            .map_or_else(|| "'standard input'".into(), diagnostic)
     }
-    pub fn output_name(&self) -> String {
+    pub fn output_name(&self) -> bu_quote::Quoted {
         self.output
             .as_deref()
-            .map_or_else(|| "'standard output'".to_owned(), diagnostic)
+            .map_or_else(|| "'standard output'".into(), diagnostic)
     }
     /// The name at the beginning of a message, where it is quoted only if a
     /// shell would need that.

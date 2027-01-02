@@ -382,7 +382,7 @@ impl View<'_> {
             Ok(d) => (d.len() == length && d[1] == kind).then_some(d),
             Err(e) => {
                 if e.kind() != std::io::ErrorKind::BrokenPipe {
-                    warn(&format!("can't get {what}: {}", bu_diag::Reason::text(&e)));
+                    warn(&format!("can't get {what}: {}", bu_diag::file_error(&e)));
                 }
                 None
             }
@@ -399,7 +399,7 @@ impl View<'_> {
                 let code = e.raw_os_error().unwrap_or(0);
                 return warn(&format!(
                     "cannot read device status, {} ({code})",
-                    bu_diag::Reason::text(&e)
+                    bu_diag::file_error(&e)
                 ));
             }
         };

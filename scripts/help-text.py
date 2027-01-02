@@ -39,12 +39,67 @@ def option_names():
     """The whole and the short name of each option by both of them."""
     source = (ENGINE / "settings.rs").read_text(encoding="utf-8")
     names = {}
-    for name, short in re.findall(r'^    \("(\w+)", "(\w*)", ', source, re.M):
+    for name, short in re.findall(r'^    \(\s*"(\w+)",\s*"(\w*)",\s', source, re.M):
         names[name] = names[short or name] = tuple(filter(None, (name, short)))
     return names
 
 
-COMMANDS, OPTIONS = command_names(), option_names()
+def event_names():
+    """Each event, also by its other name."""
+    source = (ENGINE / "events.rs").read_text(encoding="utf-8")
+    table = source[source.index("const EVENTS"):]
+    return {name for pair in re.findall(r'^    \("(\w+)", "(\w*)"\)', table[:table.index("];")], re.M)
+            for name in pair if name}
+
+
+def function_names():
+    return set(re.findall(r'^        \("(\w+)", \d', (ENGINE / "known.rs").read_text(encoding="utf-8"), re.M))
+
+
+COMMANDS, OPTIONS, EVENTS, FUNCTIONS = command_names(), option_names(), event_names(), function_names()
+WHOLE = {whole for _, whole in COMMANDS.values()}
+
+# The commands that are another way to write one that the pages have.
+SAME = {
+    "ls": ["buffers", "files"], "xit": ["exit"], "qall": ["quitall"], "registers": ["display"],
+    "cc": ["ll"], "cpfile": ["cNfile"], "cNfile": ["cpfile"], "all": ["sall"], "cd": ["chdir"], "lcd": ["lchdir"], "tcd": ["tchdir"], "next": ["Next", "previous"], "Next": ["previous"],
+    "edit": ["ex"], "wNext": ["wprevious"], "sNext": ["sprevious"], "split": ["horizontal"],
+    "aboveleft": ["leftabove"], "belowright": ["rightbelow"], "make": ["lmake"], "helpgrep": ["lhelpgrep"],
+    "redraw": ["redrawstatus", "redrawtabline"], "new": ["sunhide"], "sall": ["sunhide"],
+}
+# The keys that are another way to type one, and the parts of a pattern that are made alike.
+KEYS = {
+    "CTRL-W_h": ["CTRL-W_<Left>"], "CTRL-W_j": ["CTRL-W_<Down>"], "CTRL-W_k": ["CTRL-W_<Up>"], "CTRL-W_l": ["CTRL-W_<Right>"],
+    "j": ["CTRL-J", "CTRL-N", "<Down>"], "k": ["CTRL-P", "<Up>"], "h": ["<BS>", "<Left>"], "l": ["<Right>"],
+    "+": ["CTRL-M"], "CTRL-6": ["CTRL-^"], "<F2>": [f"<F{key}>" for key in range(3, 13)], "0": ["<Home>"], "$": ["<End>"],
+    "/\\{N,M}": ["/\\{"], "/\\(...\\)": ["/\\("], "/\\%(...\\)": ["/\\%("], "/\\%[abc]": ["/\\%[]"],
+}
+# What belongs to one item with the whole family, whose names all are made alike.
+FAMILIES = {
+    "map": r"[nvxsoilct]?(nore|un)?map|[nvxsoilct]?mapclear|[nvxsoilct]?noremap",
+    "abbreviate": r"[ic]?noreabbrev|[ic]?(un)?abbrev|[ic]?abclear",
+    "menu": r"([anvxsoic]|tl)?(nore|un)?menu",
+}
+
+
+def twins(tag):
+    """The other commands that the text about one is for too: :lnext for :cnext, :bNext for :bprevious."""
+    name = tag.removeprefix(":")
+    if match := re.fullmatch(r"CTRL-W_([bdfhijklnopqrstvwxz\]^_])", tag):
+        # The second key is the same with Ctrl held down.
+        return [f"CTRL-W_CTRL-{match[1].upper()}", *KEYS.get(tag, [])]
+    if tag in KEYS:
+        return KEYS[tag]
+    if tag == name or name not in WHOLE:
+        return []
+    names = SAME.get(name, []) + [other for other in sorted(WHOLE) if re.fullmatch(FAMILIES.get(name, "-"), other)]
+    for end, other in (("previous", "Next"), ("first", "rewind")):
+        if name.endswith(end):
+            names.append(name.removesuffix(end) + other)
+    for one in [name, *names]:
+        names += ["l" + one[1:]] * (one[0] == "c") + ["l" + one] * ("grep" in one)
+    return [":" + other for other in dict.fromkeys(names)
+            if other in WHOLE or other in SAME.get(name, [])]
 
 
 def key_name(key):
@@ -140,8 +195,21 @@ def bold(styled):
     return words
 
 
+def mentions(page, text):
+    """The names of a kind that a text has in its midst, kind by kind."""
+    yield [f":{COMMANDS[name][1]}" for name in re.findall(r"(?<![\w:<]):(\w+)", text) if name in COMMANDS]
+    yield [name for name in re.findall(r"\b[A-Z]\w+", text) if name in EVENTS]
+    yield re.findall(r"(?<!\S)<[A-Za-z][\w-]*>", text)
+    yield re.findall(r"\$(?:MYVIMRC|MYVIMDIR|VIMRUNTIME|VIM|HOME)\b", text)
+    yield [f"'{name}'" for word in re.findall(r"\w+\b(?!=)", text) if len(word) > 3 for name in OPTIONS.get(word, ())]
+    if page == "vimscript":
+        yield [f"{name}()" for name in re.findall(r"(\w+)\(", text) if name in FUNCTIONS]
+
+
 class Writer:
-    def __init__(self):
+    def __init__(self, given=None):
+        """GIVEN are the names that a first writer gave. The second one gives those of the mentions too."""
+        self.given = given
         self.used = {"index.txt"}  # the names that are given
         self.index = {"keys": [], "commands": []}
         self.titles = {}
@@ -152,6 +220,31 @@ class Writer:
         self.wanted = self.options()
         self.owned = {tag for page in PAGES for title, blocks in self.titles[page]
                       for tag in self.item_tags(page, title, blocks)}
+        self.mentioned = self.mentions() if given else {}
+
+    def mentions(self):
+        """In which block a name is given that nothing starts with: the one that has the most of its kind."""
+        places = {}
+
+        def walk(page, title, blocks):
+            for block in blocks:
+                if block[0] == "item":
+                    walk(page, title, block[2])
+                elif block[0] == "text":
+                    for names in mentions(page, plain(block[1])):
+                        rank = -len(set(names)) if names and names[0][0] not in ":'" else 0
+                        rank += 50 * (title in ("SYNOPSIS", "DESCRIPTION", "OPTIONS", "EXAMPLES", "LIMITS"))
+                        for name in names:
+                            if name not in self.given and rank < places.get(name, (99,))[0]:
+                                places[name] = (rank, id(block))
+
+        for page in PAGES:
+            for title, blocks in self.titles[page]:
+                walk(page, title, blocks)
+        found = {}
+        for name, (_, block) in places.items():
+            found.setdefault(block, []).append(name)
+        return found
 
     def item_tags(self, page, title, blocks):
         """The names that items get for their terms, which no other text gets."""
@@ -199,6 +292,8 @@ class Writer:
 
     def tag_lines(self, tags):
         """Lines with those names that are not given yet, at the right end."""
+        if self.given:
+            tags = [name for tag in tags for name in (tag, *(t for t in twins(tag) if t not in self.given))]
         new = [tag for tag in dict.fromkeys(tags) if tag not in self.used]
         self.used.update(new)
         lines = []
@@ -242,9 +337,9 @@ class Writer:
                     continue
                 tags += self.option_tags(block)
                 tags += self.variables(title, block)
-                if page == "vimscript" and title == "FUNCTIONS" and plain(block[1]).count(",") > 8:
-                    tags += [f"{name}()" for name in re.findall(r"\w+", plain(block[1]).split(".")[0])
-                             if name != "and"]
+                if page == "vimscript" and title == "FUNCTIONS":
+                    names = [name for name in re.findall(r"\w+", plain(block[1]).split(".")[0]) if name != "and"]
+                    tags += [f"{name}()" for name in names] if set(names) <= FUNCTIONS else []
                 tags += [tag for word in bold(block[1]) if word.startswith(":") and title != "LIMITS"
                          for tag in command_tags(word) if tag not in self.owned]
                 if tags or last:
@@ -278,7 +373,8 @@ class Writer:
         return re.findall(r"\bv:\w+", plain(block[1])) if title in ("VARIABLES", "VALUES") else []
 
     def option_tags(self, block):
-        return [f"'{name}'" for option in self.wanted.get(id(block), []) for name in OPTIONS[option]]
+        return [f"'{name}'" for option in self.wanted.get(id(block), []) for name in OPTIONS[option]] \
+            + self.mentioned.get(id(block), [])
 
     def note(self, title, page, tags, terms, about):
         """Keep what the lists of keys and commands say of an item."""
@@ -332,11 +428,14 @@ def tags_in(text):
 
 
 def main():
-    writer = Writer()
     first = (HELP / "help.txt").read_text(encoding="utf-8")
-    writer.used.update(tags_in(first))
-    files = {name: writer.page(name) for name in PAGES}
-    files["index"] = writer.lists()
+    given = None
+    for _ in range(2):
+        writer = Writer(given)
+        writer.used.update(tags_in(first))
+        files = {name: writer.page(name) for name in PAGES}
+        files["index"] = writer.lists()
+        given = writer.used
     texts = {}
     for name, lines in files.items():
         text = re.sub(r"\n{3,}", "\n\n", "\n".join(line.rstrip() for line in lines)) + "\n"

@@ -689,8 +689,11 @@ impl Editor {
             text = [std::mem::take(&mut self.ahead).as_bytes(), b"\n", &text].concat();
         }
         let last = text.rsplit(|&b| b == b'\n').next().unwrap_or_default();
+        // Measured: that there is nothing to undo is no error.
+        let fails = !matches!(error, super::buffer::OLDEST | super::buffer::NEWEST);
+        let name: &[u8] = if fails { b"errmsg" } else { b"statusmsg" };
         self.own_variables
-            .insert(b"errmsg".to_vec(), super::value::Value::Text(last.to_vec()));
+            .insert(name.to_vec(), super::value::Value::Text(last.to_vec()));
         text
     }
 

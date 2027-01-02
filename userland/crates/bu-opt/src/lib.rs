@@ -1,8 +1,9 @@
 //! Table-driven option parsing. Pass arguments after argv[0].
 #![forbid(unsafe_code)]
 use bu_bytes::ByteSlice;
+use bu_messages::{raw, Message, Part};
 use std::ffi::{OsStr, OsString};
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Arg {
@@ -92,13 +93,19 @@ pub struct Parsed<'a> {
     pub operands: Vec<&'a OsStr>,
 }
 
-fn quoted(prefix: &str, word: &[u8], suffix: &str) -> OsString {
-    let mut message = OsString::from(prefix);
-    message.push(OsStr::from_bytes(word));
-    message.push(suffix);
-    message
+/// What stands on the command line, as getopt_long(3) writes it.
+fn given(word: &[u8]) -> Message {
+    // The original writes these bytes as they are.
+    raw(word)
 }
-fn long(table: &[Spec], word: &[u8]) -> Result<usize, OsString> {
+/// A message of getopt_long(3) without the name of the program, which the caller writes.
+fn refused(message: &str, parts: &[&dyn Part]) -> Message {
+    bu_messages::library(message, parts)
+}
+fn bytes(message: Message) -> OsString {
+    OsString::from_vec(message.into_bytes())
+}
+fn long(table: &[Spec], word: &[u8]) -> Result<usize, Message> {
     let prefix = word.split(|&b| b == b'=').next().unwrap();
     if let Some(index) = table
         .iter()
@@ -111,16 +118,13 @@ fn long(table: &[Spec], word: &[u8]) -> Result<usize, OsString> {
         .enumerate()
         .filter(|(_, s)| s.long && s.name.is_ascii() && s.name.as_bytes().starts_with(prefix));
     let Some((index, first)) = matches.next() else {
-        return Err(quoted("unrecognized option '--", word, "'"));
+        return Err(refused("%s: unrecognized option '%s%s'", &[&"--", &given(word)]));
     };
     let mut names = vec![first.name];
     names.extend(matches.map(|(_, s)| s.name));
     if names.len() > 1 {
-        return Err(quoted(
-            "option '--",
-            word,
-            &format!("' is ambiguous; possibilities: '--{}'", names.join("' '--")),
-        ));
+        let message = refused("%s: option '%s%s' is ambiguous; possibilities:", &[&"--", &given(word)]);
+        return Err(names.into_iter().fold(message, |message, name| message + " '--" + name + "'"));
     }
     Ok(index)
 }
@@ -128,7 +132,7 @@ fn long(table: &[Spec], word: &[u8]) -> Result<usize, OsString> {
 /// Resolve a wrapper's long option before it decides whether to forward it.
 /// The word excludes the leading double dash and may include an attached value.
 pub fn long_option(table: &[Spec], word: &[u8]) -> Result<(&'static str, Arg), OsString> {
-    let spec = &table[long(table, word)?];
+    let spec = &table[long(table, word).map_err(bytes)?];
     Ok((spec.name, spec.arg))
 }
 
@@ -166,7 +170,16 @@ pub fn parse_native<'a>(
     operand: impl Fn(&[u8]) -> bool,
 ) -> Result<Parsed<'a>, OsString> {
     let mut result = Parsed::default();
-    read(table, args, stop_at_operand, operand, &mut result).map(|()| result)
+    read(table, args, stop_at_operand, operand, &mut result).map_err(bytes).map(|()| result)
+}
+
+/// The options of a command that speaks the user's language and does more with an error than to write
+/// it, such as to escape the word that it names.
+pub fn getopt<'a>(table: &[Spec], args: &'a [OsString]) -> (Parsed<'a>, Result<(), Message>) {
+    let mut parsed = Parsed::default();
+    let stop_at_operand = std::env::var_os("POSIXLY_CORRECT").is_some();
+    let result = read(table, args, stop_at_operand, |_| false, &mut parsed);
+    (parsed, result)
 }
 
 /// For a command that acts on its options in order: what comes before an error
@@ -194,7 +207,7 @@ fn partial<'a>(
 ) -> (Parsed<'a>, Result<(), OsString>) {
     let mut parsed = Parsed::default();
     let result = read(table, args, stop_at_operand, |_| false, &mut parsed);
-    (parsed, result)
+    (parsed, result.map_err(bytes))
 }
 
 fn read<'a>(
@@ -203,7 +216,7 @@ fn read<'a>(
     stop_at_operand: bool,
     operand: impl Fn(&[u8]) -> bool,
     result: &mut Parsed<'a>,
-) -> Result<(), OsString> {
+) -> Result<(), Message> {
     let mut words = args.iter().map(OsString::as_os_str);
     while let Some(word) = words.next() {
         if word == "--" {
@@ -222,12 +235,12 @@ fn read<'a>(
             let attached = body.splitn(2, |&b| b == b'=').nth(1).map(OsStr::from_bytes);
             let value = match (spec.arg, attached) {
                 (Arg::Flag, Some(_)) => {
-                    return Err(format!("option '--{name}' doesn't allow an argument").into())
+                    return Err(refused("%s: option '%s%s' doesn't allow an argument", &[&"--", &name]));
                 }
                 (Arg::Required, None) => Some(
                     words
                         .next()
-                        .ok_or_else(|| format!("option '--{name}' requires an argument"))?,
+                        .ok_or_else(|| refused("%s: option '%s%s' requires an argument", &[&"--", &name]))?,
                 ),
                 _ => attached,
             };
@@ -239,7 +252,7 @@ fn read<'a>(
                 let spec = table
                     .iter()
                     .find(|s| ch.is_ascii() && s.short == Some(ch))
-                    .ok_or_else(|| quoted("invalid option -- '", &cluster[..1], "'"))?;
+                    .ok_or_else(|| refused("%s: invalid option -- '%c'", &[&given(&cluster[..1])]))?;
                 cluster = rest;
                 let value = match spec.arg {
                     Arg::Flag => None,
@@ -247,7 +260,7 @@ fn read<'a>(
                     Arg::Required => Some(
                         words
                             .next()
-                            .ok_or_else(|| format!("option requires an argument -- '{ch}'"))?,
+                            .ok_or_else(|| refused("%s: option requires an argument -- '%c'", &[&byte]))?,
                     ),
                     Arg::Optional => None,
                 };

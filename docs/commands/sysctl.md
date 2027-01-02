@@ -6,6 +6,8 @@ Read or change kernel parameters.
 
 Compared with **procps 4.0.4**, the version in Debian 13, in 24 of its [28 test cases](../../userland/sysctl/suite).
 
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
+
 > [!NOTE]
 > See [Differences](#differences) for what is missing or different.
 >

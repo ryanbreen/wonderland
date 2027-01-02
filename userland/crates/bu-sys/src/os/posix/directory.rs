@@ -355,6 +355,63 @@ impl Entry<'_> {
         checked(unsafe { linkat(from, old.as_ptr(), to, name.as_ptr(), 0) })
     }
 
+    /// The name that the directory itself has for this entry, which can be written in other ways
+    /// on a disk that takes Case and case for one name. Each hard link has its own.
+    #[cfg(target_os = "macos")]
+    pub fn stored_name(&self) -> io::Result<std::ffi::OsString> {
+        use std::os::unix::ffi::OsStringExt;
+        // getattrlist(2). A probe printed these numbers, the size of the list, and the places of
+        // the offset and the length. stored_names exercises the call.
+        #[repr(C)]
+        struct AttributeList {
+            count: u16,
+            reserved: u16,
+            common: u32,
+            volume: u32,
+            directory: u32,
+            file: u32,
+            fork: u32,
+        }
+        const NAME: u32 = 1;
+        const NO_FOLLOW: u32 = 1;
+        extern "C" {
+            fn getattrlistat(
+                dir: i32,
+                path: *const c_char,
+                list: *mut AttributeList,
+                out: *mut u8,
+                size: usize,
+                options: std::ffi::c_ulong,
+            ) -> i32;
+        }
+        let mut list = AttributeList {
+            count: 5,
+            reserved: 0,
+            common: NAME,
+            volume: 0,
+            directory: 0,
+            file: 0,
+            fork: 0,
+        };
+        let (dir, name) = self.parts()?;
+        // The size of all, the offset of the name from here, its length, and the name.
+        let mut out = [0; 2048];
+        // SAFETY: getattrlistat(2) reads the terminated name and the list, and writes at most
+        // out.len() bytes to that private buffer.
+        checked(unsafe {
+            let size = out.len();
+            getattrlistat(dir, name.as_ptr(), &mut list, out.as_mut_ptr(), size, NO_FOLLOW.into())
+        })?;
+        let word = |at: usize| u32::from_ne_bytes([out[at], out[at + 1], out[at + 2], out[at + 3]]);
+        let (start, len) = (4 + word(4) as usize, word(8) as usize);
+        let stored = out.get(start..start + len).and_then(|name| name.split_last());
+        // The length counts the zero at the end.
+        match stored {
+            Some((0, name)) if !name.is_empty() => Ok(OsString::from_vec(name.to_vec())),
+            _ => Err(io::ErrorKind::Unsupported.into()),
+        }
+    }
+
     pub fn rename(&self, new: &Entry<'_>) -> io::Result<()> {
         let ((from, old), (to, name)) = (self.parts()?, new.parts()?);
         // SAFETY: renameat(2) only reads the two terminated names, which outlive the call.
