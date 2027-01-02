@@ -330,3 +330,4 @@ words-of-files	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935733
 words-of-systems	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: after TAB, manual pages, targets, and jobs; the reference offers files there without a file of rules	bash 5.2.37-2+b10
 typed-after-interrupt	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 bash manual: bash --norc -i on a terminal; Ctrl-C and a line in one write, which runs whole here	bash 5.2.37-2+b10
 redirections-between	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 bash	bash 5.2.37-2+b10
+signal-table	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10

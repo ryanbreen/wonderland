@@ -147,17 +147,16 @@ pub fn name(number: i32) -> Cow<'static, str> {
     name.strip_prefix("SIG").unwrap_or(name).into()
 }
 
-/// The numbers and names of the signals in five columns.
+/// The numbers and names of the signals in five columns, with a tab after each but the fifth,
+/// also after the last one.
 pub fn signal_table() -> String {
     let mut text = String::new();
-    let last = named().last();
     for (i, number) in named().enumerate() {
-        let end = if i % 5 == 4 || Some(number) == last {
-            '\n'
-        } else {
-            '\t'
-        };
+        let end = if i % 5 == 4 { '\n' } else { '\t' };
         text += &format!("{number:2}) SIG{}{end}", name(number));
+    }
+    if text.ends_with('\t') {
+        text.push('\n');
     }
     text
 }
