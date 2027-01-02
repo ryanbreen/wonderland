@@ -28,6 +28,7 @@ fn fill(file: &File) {
 fn change(file: &File, kind: usize) {
     match kind {
         0 => file.set_len(0).unwrap(),
+        7 => file.set_len(2 * BLOCK).unwrap(),
         1 => file.set_len(PIECE + 7).unwrap(),
         2 => file.set_len(3 * PIECE).unwrap(),
         3 => file.set_len(6 * PIECE + 1).unwrap(),
@@ -48,14 +49,14 @@ fn punch(file: &File, at: u64, size: u64) {
 }
 
 /// Each byte of a copy was at its place in some state of the source, and the copy ends where a state ended,
-/// or where the last piece that was read did.
+/// with the last data that were read, or ahead of the end of the last state.
 #[test]
 fn a_copy_has_only_what_its_source_had() {
     let dir = std::env::temp_dir().join(format!("bu-copy-changing-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let source = Rc::new(File::create_new(dir.join("source")).unwrap());
     let mut buffer = vec![0; BUFFER];
-    let changes = (0..7).map(|first| (first, None));
+    let changes = (0..8).map(|first| (first, None));
     // A file that shrinks and grows again between two calls.
     let twice = (0..3).flat_map(|first| (3..6).map(move |second| (first, Some(second))));
     for (first, second) in changes.chain(twice) {
@@ -98,8 +99,10 @@ fn a_copy_has_only_what_its_source_had() {
                 (0..copy.len()).find(|&i| !states.iter().any(|s| s.get(i) == Some(&copy[i])));
             assert_eq!(wrong, None, "{what}");
             let ends = states.iter().any(|state| state.len() == copy.len());
+            let last = &copy[copy.len() - copy.len().min(BLOCK as usize)..];
             assert!(
-                ends || copy.len() as u64 % BLOCK == 0,
+                ends || last.iter().any(|&byte| byte != 0)
+                    || copy.len() < states[states.len() - 1].len(),
                 "{what}: {}",
                 copy.len()
             );

@@ -1836,11 +1836,12 @@ fn transfer(
             result => result.map_err(|e| (true, e))?,
         };
         if count == 0 {
-            if length > met {
-                // The source can have lost a part of the hole since.
+            // The source can have become shorter since. The data that were read stay, but no zeros behind
+            // both them and its end do. In /proc and of a device, the size says nothing.
+            if skip > 0 && (length > met || size >= Some(length)) {
                 step();
-                let size = input.metadata().map_err(|e| (true, e))?.len();
-                length = size.clamp(met, length);
+                let now = input.metadata().map_err(|e| (true, e))?.len();
+                length = now.clamp(length - skip, length);
             }
             break;
         }
@@ -1863,7 +1864,9 @@ fn transfer(
             let data = run(rest, false);
             if data > 0 {
                 if skip > 0 {
-                    output.seek(SeekFrom::Current(skip as i64)).map_err(writing)?;
+                    output
+                        .seek(SeekFrom::Current(skip as i64))
+                        .map_err(writing)?;
                     skip = 0;
                 }
                 output.write_all(&rest[..data]).map_err(writing)?;
