@@ -269,6 +269,8 @@ pub struct Promise {
     pub result: Value,
     pub reactions: Vec<Reaction>,
     pub handled: bool,
+    /// The host heard that nobody takes care of it.
+    pub told: bool,
 }
 pub struct Proxy {
     /// Null once it is revoked.

@@ -69,11 +69,13 @@ struct Module {
 #[derive(Default)]
 pub struct Modules {
     list: Vec<Module>,
+    /// Those whose text `requests` has read, and that nobody has loaded yet.
+    read: Vec<Module>,
     orders: u64,
 }
 impl Modules {
     pub fn trace(&self, m: &mut Marker) {
-        for module in &self.list {
+        for module in self.list.iter().chain(&self.read) {
             let mut name = |s: StrId| m.value(Value::Str(s));
             for r in &module.requests {
                 name(r.specifier);
@@ -169,11 +171,11 @@ impl Vm {
         }
     }
     fn add_module(&mut self, name: String, source: &Rc<Source>) -> Res<No> {
-        let (code, program) = self.compile_module(source)?;
-        let mut m = self.new_module(name);
-        list_names(&program, &mut m);
-        m.source = Some(source.clone());
-        m.code = Some(code);
+        let same = |m: &Module| m.name == name && m.source.as_ref().is_some_and(|s| s.text == source.text);
+        let m = match self.modules.read.iter().position(same) {
+            Some(at) => self.modules.read.swap_remove(at),
+            None => self.read_module(name, source)?,
+        };
         for r in &m.requests {
             if !self.attributes_fit(r) {
                 let text = "an import has an attribute that is not known";
@@ -182,6 +184,14 @@ impl Vm {
         }
         self.modules.list.push(m);
         Ok(self.modules.list.len() - 1)
+    }
+    fn read_module(&mut self, name: String, source: &Rc<Source>) -> Res<Module> {
+        let (code, program) = self.compile_module(source)?;
+        let mut m = self.new_module(name);
+        list_names(&program, &mut m);
+        m.source = Some(source.clone());
+        m.code = Some(code);
+        Ok(m)
     }
     fn attributes_fit(&mut self, r: &Request) -> bool {
         r.attributes
@@ -619,15 +629,16 @@ impl Vm {
     /// are no scripts. A host that cannot wait for a file in `Host::module` gets them before.
     pub fn requests(&mut self, name: &str, text: impl Into<JsStr>) -> Res<Vec<(String, Option<String>)>> {
         let source = Source::new(name, text.into());
-        let (_, program) = self.compile_module(&source)?;
-        let mut m = self.new_module(name.to_owned());
-        list_names(&program, &mut m);
+        let m = self.read_module(name.to_owned(), &source)?;
         let text = |vm: &mut Self, s: StrId| vm.heap.str(s).to_text();
         let each = m.requests.iter().map(|r| {
             let form = r.attributes.first().map(|a| text(self, a.1));
             (text(self, r.specifier), form)
         });
-        Ok(each.collect())
+        let all = each.collect();
+        self.modules.read.retain(|r| r.name != name);
+        self.modules.read.push(m);
+        Ok(all)
     }
     /// Let the host take `import()` over. It settles the promise, or gives it back to
     /// `import_now` once `Host::module` has all files.

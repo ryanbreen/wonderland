@@ -117,6 +117,7 @@ impl Vm {
     pub fn forget_jobs(&mut self) {
         self.jobs.clear();
         self.unhandled.clear();
+        self.late.clear();
     }
     pub(crate) fn run_job(&mut self, job: Job) -> Res<()> {
         self.kept.clear();
@@ -207,6 +208,7 @@ impl Vm {
             result: Value::Undefined,
             reactions: vec![],
             handled: false,
+            told: false,
         };
         self.heap.charge(80);
         self.alloc_with(proto, Kind::Promise(Box::new(p)))
@@ -362,6 +364,12 @@ impl Vm {
             return;
         };
         promise.handled = true;
+        if std::mem::take(&mut promise.told) {
+            self.late.push(Value::Obj(p));
+        }
+        let Kind::Promise(promise) = &mut self.heap.m(p).kind else {
+            return;
+        };
         let r = match promise.state {
             State::Pending => return promise.reactions.push(reaction),
             State::Fulfilled => Ok(promise.result),

@@ -125,6 +125,8 @@ pub struct Vm {
     pub(crate) random: u64,
     /// Rejected promises that nothing handles yet.
     pub(crate) unhandled: Vec<Value>,
+    /// Those that the host was told of, and that code took care of after that.
+    pub(crate) late: Vec<Value>,
     /// What the host does with a promise that a statement leaves alone.
     pub(crate) dropped: Option<Rc<DropFn>>,
     /// What the host wants to find again, and who answers for the properties of its classes.
@@ -185,6 +187,7 @@ impl Vm {
             ticks: TICKS,
             random: seed | 1,
             unhandled: vec![],
+            late: vec![],
             dropped: None,
             data: None,
             answers: vec![],
@@ -414,6 +417,7 @@ impl Vm {
         m.values(&self.kept);
         m.values(&self.handles);
         m.values(&self.unhandled);
+        m.values(&self.late);
         self.thrown.iter().for_each(|t| m.code(&t.0));
     }
     pub fn collect(&mut self) {
@@ -691,15 +695,29 @@ impl Vm {
     }
     /// Rejected promises that no code took care of, since the last time that this was asked.
     pub fn unhandled_rejections(&mut self) -> Vec<Value> {
+        let list = self.unhandled_promises();
+        let results = list.iter().filter_map(|&p| self.promise_result(p));
+        results.filter_map(Result::err).collect()
+    }
+    /// The same promises themselves. Nothing keeps them from the collector.
+    pub fn unhandled_promises(&mut self) -> Vec<ObjId> {
         let list = std::mem::take(&mut self.unhandled);
-        let mut out = vec![];
-        for v in list {
-            if let Some(Kind::Promise(p)) = v.obj().map(|o| &self.heap.o(o).kind) {
-                if !p.handled {
-                    out.push(p.result);
-                }
-            }
+        let list = list.iter().filter_map(|v| v.obj());
+        list.filter(|&p| !self.is_handled(p)).collect()
+    }
+    /// Whether code takes care of what becomes of a promise.
+    pub fn is_handled(&self, p: ObjId) -> bool {
+        matches!(&self.heap.o(p).kind, Kind::Promise(p) if p.handled)
+    }
+    /// The host told of a promise that nobody took care of. Once somebody does, `handled_late`
+    /// has it.
+    pub fn told_of(&mut self, p: ObjId) {
+        if let Kind::Promise(p) = &mut self.heap.m(p).kind {
+            p.told = !p.handled;
         }
-        out
+    }
+    pub fn handled_late(&mut self) -> Vec<ObjId> {
+        let list = std::mem::take(&mut self.late);
+        list.iter().filter_map(|v| v.obj()).collect()
     }
 }
