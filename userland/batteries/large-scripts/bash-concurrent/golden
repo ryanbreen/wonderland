@@ -1,0 +1,164 @@
+== status
+0
+== stdout
+== .case/1.sh
+   OK   one 
+   OK   two 
+ FAILED bad 
+  SKIP  after 
+
+['bad' failed with exit status 1]
+
+['after' failed with exit status skip]
+    [SKIPPED] Prereq 'bad' failed or was skipped
+
+Logs for all tasks can be found in:
+    /tmp/l/
+st 1
+1
+[SKIPPED] Prereq 'bad' failed or was skipped
+== exit: 0
+== .case/2.sh
+concurrent - Run tasks in parallel and display pretty output as they complete.
+
+Usage:
+  concurrent \
+      (- TASK COMMAND [ARGS...] | --and-then)... \
+      [--sequential | [(--require-all | (--require TASK)...) \
+                       ( --before-all | ( --before TASK)...)...]]
+  concurrent -h | --help
+  concurrent --version
+
+Options:
+  -h --help                 Show this help.
+  --version                 Show version.
+  - TASK COMMAND [ARGS...]  Define a task named TASK for running COMMAND with ARGS.
+  --and-then                Insert between tasks to create groups of concurrent tasks.
+  --sequential              Each task requires the previous task.
+  --require TASK            Require a TASK to complete successfully...
+  --before TASK             ...before another TASK.
+  --require-all             Shortcut for requiring all tasks.
+  --before-all              Given tasks are prerequisites to all others.
+
+Failed Tasks:
+  If a task fails, all dependent tasks (and their dependent tasks, and so on) are
+  immediately marked 'SKIP'. The status and output of all failed and skipped tasks
+  are displayed at the end. The exit status will be 1.
+
+Examples:
+  # Run three tasks concurrently.
+  concurrent \
+      - 'My long task'   sleep 10 \
+      - 'My medium task' sleep 5  \
+      - 'My short task'  sleep 1
+
+  # Run three tasks sequentially.
+  concurrent \
+      - 'My long task'   sleep 10 \
+      - 'My medium task' sleep 5  \
+      - 'My short task'  sleep 1  \
+      --sequential
+
+  # Start the medium task *after* the short task succeeds.
+  concurrent \
+      - 'My long task'   sleep 10 \
+      - 'My medium task' sleep 5  \
+      - 'My short task'  sleep 1  \
+      --require 'My short task'   \
+      --before  'My medium task'
+
+  # Start the short task after *both* other tasks succeed.
+      ...
+      --require 'My long task'    \
+      --require 'My medium task'  \
+      --before  'My short task'
+
+  # Start the medium task *and* the long task after the short task succeeds.
+      ...
+      --require 'My short task'   \
+      --before  'My medium task'  \
+      --before  'My long task'
+
+  # If your command has a '-' argument, you can use a different task delimiter.
+  concurrent \
+      + 'My long task'   wget -O - ... \
+      + 'My medium task' sleep 5  \
+      + 'My short task'  sleep 1
+
+Settable Environment Variables:
+  CONCURRENT_DRY_RUN (default: unset)
+    Setting this to any non-empty value causes 'dry-run' mode to be enabled.
+    In this mode, all task commands are replaced with 'sleep 3'. This is useful
+    for testing that the dependencies between tasks are correctly specified.
+
+  CONCURRENT_LIMIT (default: 50)
+    Specifies the number of tasks which are allowed to be actively running at
+    any time. For unlimited concurrency, set this to an integer less than 1.
+
+  CONCURRENT_COMPACT (default: 0)
+    Setting this to a non-zero value causes the 'compact display' mode to be
+    activated. In this mode, each task is represented by a single character
+    instead of an entire line. This mode is automatically activated if the
+    number of tasks exceed the terminal height.
+
+  CONCURRENT_NONINTERACTIVE (default: 0)
+    Setting this to a non-zero value causes the 'non-interactive' mode to be
+    activated. In this mode, tasks are displayed in the order they finish
+    and colors are disabled. This mode is automatically activated if the
+    output is not to a tty.
+
+  CONCURRENT_LOG_DIR (default: $PWD/.logs/$(date +'%F@%T'))
+    Optionally change the directory in which all tasks are logged.
+
+Informational Environment Variables:
+  CONCURRENT_DEPTH
+    The current nesting depth of this 'concurrent' instance, starting at 0.
+
+  CONCURRENT_COMMAND
+    An array of the arguments being run for a task.
+
+  CONCURRENT_TASK_NAME
+    The name of the task being run.
+
+Requirements:
+  bash >= 4.2, cat, cp, date, mkdir, mkfifo, mktemp, mv, sed, tail, tput
+
+Author:
+  Matthew Tardiff <mattrix@gmail.com>
+
+License:
+  MIT
+
+Version:
+  concurrent 2.4.0
+
+URL:
+  https://github.com/themattrix/bash-concurrent
+ FAILED x 
+
+['x' failed with exit status 127]
+    ./concurrent.lib.sh: line 320: nosuchcommand: command not found
+
+Logs for all tasks can be found in:
+    /work/.logs/{now}/
+st 1
+== exit: 1
+
+== stderr
+ERROR (concurrent): Failed to find task named 'z'
+
+== /tmp/l 0755 directory now
+== /tmp/l/0. one (0).log 0644 file now
+1
+
+== /tmp/l/1. two (0).log 0644 file now
+== /tmp/l/2. bad (1).log 0644 file now
+== /tmp/l/3. after (skip).log 0644 file now
+[SKIPPED] Prereq 'bad' failed or was skipped
+
+== /work/.case 0755 directory now
+== /work/.logs 0755 directory now
+== /work/.logs/{now} 0755 directory now
+== /work/.logs/{now}/0. x (127).log 0644 file now
+./concurrent.lib.sh: line 320: nosuchcommand: command not found
+

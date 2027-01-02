@@ -1,0 +1,303 @@
+== status
+0
+== stdout
+== .case/1.sh
+1
+<-noshell>
+<-elixir_root>
+</work/bin/../lib>
+<-pa>
+</work/bin/../lib/elixir/ebin>
+<-s>
+<elixir>
+<start_cli>
+<-extra>
+<-v>
+<-noshell>
+<-elixir_root>
+</work/bin/../lib>
+<-pa>
+</work/bin/../lib/elixir/ebin>
+<-s>
+<elixir>
+<start_cli>
+<-extra>
+<-e>
+<IO.puts "a b">
+<x>
+<y z>
+<-noshell>
+<-elixir_root>
+</work/bin/../lib>
+<-pa>
+</work/bin/../lib/elixir/ebin>
+<-s>
+<elixir>
+<start_cli>
+<-a>
+<b>
+<-hidden>
+<-sname>
+<n@h>
+<-setcookie>
+<c>
+<-extra>
+<f.exs>
+<-noshell>
+<-elixir_root>
+</work/bin/../lib>
+<-pa>
+</work/bin/../lib/elixir/ebin>
+<-x>
+<y>
+<-s>
+<elixir>
+<start_cli>
+<-extra>
+<--no-halt>
+<f>
+run_erl -daemon /tmp/p/ /tmp/l/  'erl' '-noshell' '-elixir_root' '/work/bin/../lib' '-pa' '/work/bin/../lib/elixir/ebin' '-s' 'elixir' 'start_cli' '-extra' 'f'
+<-noshell>
+<-elixir_root>
+</work/bin/../lib>
+<-pa>
+</work/bin/../lib/elixir/ebin>
+<-s>
+<elixir>
+<start_cli>
+<-extra>
+<--rpc-eval>
+<n>
+0
+== exit: 0
+== .case/2.sh
+1
+<-noshell>
+<-elixir_root>
+</work/bin/../lib>
+<-pa>
+</work/bin/../lib/elixir/ebin>
+<-s>
+<elixir>
+<start_cli>
+<-extra>
+<+elixirc>
+<--werl>
+<a.ex>
+erl -noshell -elixir_root /work/bin/../lib -pa /work/bin/../lib/elixir/ebin -user elixir -extra --no-halt +iex -S mix
+<-noshell>
+<-elixir_root>
+</work/bin/../lib>
+<-pa>
+</work/bin/../lib/elixir/ebin>
+<-user>
+<elixir>
+<-extra>
+<--no-halt>
+<+iex>
+<a>
+<-noshell>
+<-elixir_root>
+</work/bin/../lib>
+<-pa>
+</work/bin/../lib/elixir/ebin>
+<-s>
+<elixir>
+<start_cli>
+<-logger>
+<handle_sasl_reports>
+<true>
+<-boot>
+<x>
+<-boot_var>
+<a>
+<b>
+<-args_file>
+<f>
+<-extra>
+<g>
+<-noshell>
+<-elixir_root>
+</work/bin/../lib>
+<-pa>
+</work/bin/../lib/elixir/ebin>
+<-s>
+<elixir>
+<start_cli>
+<-extra>
+<-pa>
+<p>
+<-r>
+<a>
+<-S>
+<mix>
+<-noshell>
+<-elixir_root>
+</work/bin/../lib>
+<-pa>
+</work/bin/../lib/elixir/ebin>
+<-s>
+<elixir>
+<start_cli>
+<-extra>
+<q>
+== exit: 0
+
+== stderr
+Usage: elixir [options] [.exs file] [data]
+
+## General options
+
+  -e "COMMAND"                 Evaluates the given command (*)
+  -h, --help                   Prints this message (standalone)
+  -r "FILE"                    Requires the given files/patterns (*)
+  -S SCRIPT                    Finds and executes the given script in $PATH
+  -pr "FILE"                   Requires the given files/patterns in parallel (*)
+  -pa "PATH"                   Prepends the given path to Erlang code path (*)
+  -pz "PATH"                   Appends the given path to Erlang code path (*)
+  -v, --version                Prints Erlang/OTP and Elixir versions (standalone)
+
+  --color, --no-color          Enables or disables ANSI coloring
+  --erl "SWITCHES"             Switches to be passed down to Erlang (*)
+  --eval "COMMAND"             Evaluates the given command, same as -e (*)
+  --logger-otp-reports BOOL    Enables or disables OTP reporting
+  --logger-sasl-reports BOOL   Enables or disables SASL reporting
+  --no-halt                    Does not halt the Erlang VM after execution
+  --short-version              Prints Elixir version (standalone)
+
+Options given after the .exs file or -- are passed down to the executed code.
+Options can be passed to the Erlang runtime using $ELIXIR_ERL_OPTIONS or --erl.
+
+## Distribution options
+
+The following options are related to node distribution.
+
+  --cookie COOKIE              Sets a cookie for this distributed node
+  --hidden                     Makes a hidden node
+  --name NAME                  Makes and assigns a name to the distributed node
+  --rpc-eval NODE "COMMAND"    Evaluates the given command on the given remote node (*)
+  --sname NAME                 Makes and assigns a short name to the distributed node
+
+--name and --sname may be set to undefined so one is automatically generated.
+
+## Release options
+
+The following options are generally used under releases.
+
+  --boot "FILE"                Uses the given FILE.boot to start the system
+  --boot-var VAR "VALUE"       Makes $VAR available as VALUE to FILE.boot (*)
+  --erl-config "FILE"          Loads configuration in FILE.config written in Erlang (*)
+  --pipe-to "PIPEDIR" "LOGDIR" Starts the Erlang VM as a named PIPEDIR and LOGDIR
+  --vm-args "FILE"             Passes the contents in file as arguments to the VM
+
+--pipe-to starts Elixir detached from console (Unix-like only).
+It will attempt to create PIPEDIR and LOGDIR if they don't exist.
+See run_erl to learn more. To reattach, run: to_erl PIPEDIR.
+
+** Options marked with (*) can be given more than once.
+** Standalone options can't be combined with other options.
+Usage: elixir [options] [.exs file] [data]
+
+## General options
+
+  -e "COMMAND"                 Evaluates the given command (*)
+  -h, --help                   Prints this message (standalone)
+  -r "FILE"                    Requires the given files/patterns (*)
+  -S SCRIPT                    Finds and executes the given script in $PATH
+  -pr "FILE"                   Requires the given files/patterns in parallel (*)
+  -pa "PATH"                   Prepends the given path to Erlang code path (*)
+  -pz "PATH"                   Appends the given path to Erlang code path (*)
+  -v, --version                Prints Erlang/OTP and Elixir versions (standalone)
+
+  --color, --no-color          Enables or disables ANSI coloring
+  --erl "SWITCHES"             Switches to be passed down to Erlang (*)
+  --eval "COMMAND"             Evaluates the given command, same as -e (*)
+  --logger-otp-reports BOOL    Enables or disables OTP reporting
+  --logger-sasl-reports BOOL   Enables or disables SASL reporting
+  --no-halt                    Does not halt the Erlang VM after execution
+  --short-version              Prints Elixir version (standalone)
+
+Options given after the .exs file or -- are passed down to the executed code.
+Options can be passed to the Erlang runtime using $ELIXIR_ERL_OPTIONS or --erl.
+
+## Distribution options
+
+The following options are related to node distribution.
+
+  --cookie COOKIE              Sets a cookie for this distributed node
+  --hidden                     Makes a hidden node
+  --name NAME                  Makes and assigns a name to the distributed node
+  --rpc-eval NODE "COMMAND"    Evaluates the given command on the given remote node (*)
+  --sname NAME                 Makes and assigns a short name to the distributed node
+
+--name and --sname may be set to undefined so one is automatically generated.
+
+## Release options
+
+The following options are generally used under releases.
+
+  --boot "FILE"                Uses the given FILE.boot to start the system
+  --boot-var VAR "VALUE"       Makes $VAR available as VALUE to FILE.boot (*)
+  --erl-config "FILE"          Loads configuration in FILE.config written in Erlang (*)
+  --pipe-to "PIPEDIR" "LOGDIR" Starts the Erlang VM as a named PIPEDIR and LOGDIR
+  --vm-args "FILE"             Passes the contents in file as arguments to the VM
+
+--pipe-to starts Elixir detached from console (Unix-like only).
+It will attempt to create PIPEDIR and LOGDIR if they don't exist.
+See run_erl to learn more. To reattach, run: to_erl PIPEDIR.
+
+** Options marked with (*) can be given more than once.
+** Standalone options can't be combined with other options.
+Usage: elixirc [elixir switches] [compiler switches] [.ex files]
+
+  -h, --help                Prints this message and exits
+  -o                        The directory to output compiled files
+  -v, --version             Prints Elixir version and exits (standalone)
+
+  --ignore-module-conflict  Does not emit warnings if a module was previously defined
+  --no-debug-info           Does not attach debug info to compiled modules
+  --no-docs                 Does not attach documentation to compiled modules
+  --profile time            Profile the time to compile modules
+  --verbose                 Prints compilation status
+  --warnings-as-errors      Treats warnings as errors and return non-zero exit status
+
+Options given after -- are passed down to the executed code.
+Options can be passed to the Erlang runtime using $ELIXIR_ERL_OPTIONS.
+Options can be passed to the Erlang compiler using $ERL_COMPILER_OPTIONS.
+Usage: elixirc [elixir switches] [compiler switches] [.ex files]
+
+  -h, --help                Prints this message and exits
+  -o                        The directory to output compiled files
+  -v, --version             Prints Elixir version and exits (standalone)
+
+  --ignore-module-conflict  Does not emit warnings if a module was previously defined
+  --no-debug-info           Does not attach debug info to compiled modules
+  --no-docs                 Does not attach documentation to compiled modules
+  --profile time            Profile the time to compile modules
+  --verbose                 Prints compilation status
+  --warnings-as-errors      Treats warnings as errors and return non-zero exit status
+
+Options given after -- are passed down to the executed code.
+Options can be passed to the Erlang runtime using $ELIXIR_ERL_OPTIONS.
+Options can be passed to the Erlang compiler using $ERL_COMPILER_OPTIONS.
+Usage: iex [options] [.exs file] [data]
+
+The following options are exclusive to IEx:
+
+  --dbg pry           Sets the backend for Kernel.dbg/2 to IEx.pry/0
+  --dot-iex "FILE"    Evaluates FILE, line by line, to set up IEx' environment.
+                      Defaults to evaluating .iex.exs or ~/.iex.exs, if any exists.
+                      If FILE is empty, then no file will be loaded.
+  --remsh NAME        Connects to a node using a remote shell.
+
+It accepts all other options listed by "elixir --help".
+env: ‘elixir’: No such file or directory
+
+== /tmp/el 0777 link now
+/work/bin/elixir
+== /tmp/l 0755 directory now
+== /tmp/p 0755 directory now
+== /work/.case 0755 directory now
+== /work/.case/bin 0755 directory now
+== /work/bin 0755 directory now
+== /work/lib 0755 directory now

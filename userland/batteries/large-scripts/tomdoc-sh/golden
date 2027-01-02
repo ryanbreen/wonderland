@@ -1,0 +1,1295 @@
+== status
+0
+== stdout
+== .case/1.sh
+Usage: tomdoc.sh [options] [--] [<shell-script>...]
+
+    -h, --help               show help text
+    --version                show version
+    -t, --text               produce plain text (default format)
+    -m, --markdown           produce markdown
+    -a, --access <level>     filter by access level
+
+Parse TomDoc'd shell scripts and generate pretty documentation from it.
+tomdoc.sh version 0.1.12
+--------------------------------------------------------------------------------
+TOMDOCSH_VERSION
+
+Current version of tomdoc.sh.
+
+--------------------------------------------------------------------------------
+SPACE_RE
+
+Regular expression matching at least one whitespace.
+
+--------------------------------------------------------------------------------
+OPTIONAL_SPACE_RE
+
+Regular expression matching optional whitespace.
+
+--------------------------------------------------------------------------------
+NOT_SPACE_RE
+
+The inverse of the above, must match at least one character
+
+--------------------------------------------------------------------------------
+FUNC_NAME_RE
+
+Regular expression matching shell function or variable name.  Functions may
+use nearly every character.  See [issue #8].  Disallowed characters (hex,
+octal, then a description or a character):
+
+  00 000 null       01 001 SOH        09 011 Tab        0a 012 Newline
+  20 040 Space      22 042 Quote      23 043 #          24 044 $
+  26 046 &          27 047 Apostrophe 28 050 (          29 051 )
+  2d 055 Hyphen     3b 073 ;          3c 074 <          3d 075 =
+  3e 076 >          5b 133 [          5c 134 Backslash  60 140 Backtick
+  7c 174 |          7f 177 Delete
+
+Exceptions allowed as leading character:  \x3d and \x5b
+Exceptions allowed as secondary character: \x23 and \x2d
+
+Must translate to raw characters because Mac OS X's sed does not work with
+escape sequences.  All escapes are handled by printf.
+
+Must use a hyphen first because otherwise it is an invalid range expression.
+
+[issue #8]: https://github.com/tests-always-included/tomdoc.sh/issues/8
+
+--------------------------------------------------------------------------------
+VAR_NAME_RE
+
+Regular expression matching variable names.  Similar to FUNC_NAME_RE.
+Variables are far more restrictive.
+
+Leading characters can be A-Z, _, a-z.
+Secondary characters can be 0-9, A-Z, _, a-z
+
+--------------------------------------------------------------------------------
+FLAGS_RE
+
+Regular expression matching any number of flags, as used by `declare`.
+
+--------------------------------------------------------------------------------
+CR
+
+A carriage return, removed from the end of lines in files with CRLF.
+
+--------------------------------------------------------------------------------
+uncomment()
+
+Strip leading whitespace and '#' from TomDoc strings.
+
+Can not use \?, use \{0,1\} instead to preserve Mac support.
+
+Returns nothing.
+
+--------------------------------------------------------------------------------
+generate_text()
+
+Generate the documentation for a shell function or variable in plain text
+format and write it to stdout.
+
+$1 - Function or variable name
+$2 - TomDoc string
+
+Returns nothing.
+
+--------------------------------------------------------------------------------
+generate_markdown()
+
+Generate the documentation for a shell function or variable in markdown format
+and write it to stdout.
+
+$1 - Function or variable name
+$2 - TomDoc string
+
+Returns nothing.
+
+--------------------------------------------------------------------------------
+parse_code()
+
+Read lines from stdin, look for shell function or variable definition, and
+print function or variable name if found; otherwise, print nothing.
+
+Can not use \?, use \{0,1\} instead to preserve Mac support.
+Can not use \(a\|b\), use two patterns instead for Mac support.
+
+Returns nothing.
+
+--------------------------------------------------------------------------------
+parse_tomdoc()
+
+Read lines from stdin, look for TomDoc'd shell functions and variables, and
+pass them to a generator for formatting.
+
+Returns nothing.
+
+`TOMDOCSH_VERSION`
+------------------
+
+Current version of tomdoc.sh.
+
+
+`SPACE_RE`
+----------
+
+Regular expression matching at least one whitespace.
+
+
+`OPTIONAL_SPACE_RE`
+-------------------
+
+Regular expression matching optional whitespace.
+
+
+`NOT_SPACE_RE`
+--------------
+
+The inverse of the above, must match at least one character
+
+
+`FUNC_NAME_RE`
+--------------
+
+Regular expression matching shell function or variable name.  Functions may use nearly every character.  See [issue #8].  Disallowed characters (hex, octal, then a description or a character):
+
+    00 000 null       01 001 SOH        09 011 Tab        0a 012 Newline
+    20 040 Space      22 042 Quote      23 043 #          24 044 $
+    26 046 &          27 047 Apostrophe 28 050 (          29 051 )
+    2d 055 Hyphen     3b 073 ;          3c 074 <          3d 075 =
+    3e 076 >          5b 133 [          5c 134 Backslash  60 140 Backtick
+    7c 174 |          7f 177 Delete
+
+Exceptions allowed as leading character:  \x3d and \x5b Exceptions allowed as secondary character: \x23 and \x2d
+
+Must translate to raw characters because Mac OS X's sed does not work with escape sequences.  All escapes are handled by printf.
+
+Must use a hyphen first because otherwise it is an invalid range expression.
+
+[issue #8]: https://github.com/tests-always-included/tomdoc.sh/issues/8
+
+
+`VAR_NAME_RE`
+-------------
+
+Regular expression matching variable names.  Similar to FUNC_NAME_RE. Variables are far more restrictive.
+
+Leading characters can be A-Z, _, a-z. Secondary characters can be 0-9, A-Z, _, a-z
+
+
+`FLAGS_RE`
+----------
+
+Regular expression matching any number of flags, as used by `declare`.
+
+
+`CR`
+----
+
+A carriage return, removed from the end of lines in files with CRLF.
+
+
+`uncomment()`
+-------------
+
+Strip leading whitespace and '#' from TomDoc strings.
+
+Can not use \?, use \{0,1\} instead to preserve Mac support.
+
+Returns nothing.
+
+
+`generate_text()`
+-----------------
+
+Generate the documentation for a shell function or variable in plain text format and write it to stdout.
+
+* $1 - Function or variable name
+* $2 - TomDoc string
+
+Returns nothing.
+
+
+`generate_markdown()`
+---------------------
+
+Generate the documentation for a shell function or variable in markdown format and write it to stdout.
+
+* $1 - Function or variable name
+* $2 - TomDoc string
+
+Returns nothing.
+
+
+`parse_code()`
+--------------
+
+Read lines from stdin, look for shell function or variable definition, and print function or variable name if found; otherwise, print nothing.
+
+Can not use \?, use \{0,1\} instead to preserve Mac support. Can not use \(a\|b\), use two patterns instead for Mac support.
+
+Returns nothing.
+
+
+`parse_tomdoc()`
+----------------
+
+Read lines from stdin, look for TomDoc'd shell functions and variables, and pass them to a generator for formatting.
+
+Returns nothing.
+
+
+--------------------------------------------------------------------------------
+TOMDOCSH_VERSION
+
+Current version of tomdoc.sh.
+
+--------------------------------------------------------------------------------
+SPACE_RE
+
+Regular expression matching at least one whitespace.
+
+--------------------------------------------------------------------------------
+OPTIONAL_SPACE_RE
+
+Regular expression matching optional whitespace.
+
+--------------------------------------------------------------------------------
+NOT_SPACE_RE
+
+The inverse of the above, must match at least one character
+
+--------------------------------------------------------------------------------
+FUNC_NAME_RE
+
+Regular expression matching shell function or variable name.  Functions may
+use nearly every character.  See [issue #8].  Disallowed characters (hex,
+octal, then a description or a character):
+
+  00 000 null       01 001 SOH        09 011 Tab        0a 012 Newline
+  20 040 Space      22 042 Quote      23 043 #          24 044 $
+  26 046 &          27 047 Apostrophe 28 050 (          29 051 )
+  2d 055 Hyphen     3b 073 ;          3c 074 <          3d 075 =
+  3e 076 >          5b 133 [          5c 134 Backslash  60 140 Backtick
+  7c 174 |          7f 177 Delete
+
+Exceptions allowed as leading character:  \x3d and \x5b
+Exceptions allowed as secondary character: \x23 and \x2d
+
+Must translate to raw characters because Mac OS X's sed does not work with
+escape sequences.  All escapes are handled by printf.
+
+Must use a hyphen first because otherwise it is an invalid range expression.
+
+[issue #8]: https://github.com/tests-always-included/tomdoc.sh/issues/8
+
+--------------------------------------------------------------------------------
+VAR_NAME_RE
+
+Regular expression matching variable names.  Similar to FUNC_NAME_RE.
+Variables are far more restrictive.
+
+Leading characters can be A-Z, _, a-z.
+Secondary characters can be 0-9, A-Z, _, a-z
+
+--------------------------------------------------------------------------------
+FLAGS_RE
+
+Regular expression matching any number of flags, as used by `declare`.
+
+--------------------------------------------------------------------------------
+CR
+
+A carriage return, removed from the end of lines in files with CRLF.
+
+--------------------------------------------------------------------------------
+uncomment()
+
+Strip leading whitespace and '#' from TomDoc strings.
+
+Can not use \?, use \{0,1\} instead to preserve Mac support.
+
+Returns nothing.
+
+--------------------------------------------------------------------------------
+generate_text()
+
+Generate the documentation for a shell function or variable in plain text
+format and write it to stdout.
+
+$1 - Function or variable name
+$2 - TomDoc string
+
+Returns nothing.
+
+--------------------------------------------------------------------------------
+generate_markdown()
+
+Generate the documentation for a shell function or variable in markdown format
+and write it to stdout.
+
+$1 - Function or variable name
+$2 - TomDoc string
+
+Returns nothing.
+
+--------------------------------------------------------------------------------
+parse_code()
+
+Read lines from stdin, look for shell function or variable definition, and
+print function or variable name if found; otherwise, print nothing.
+
+Can not use \?, use \{0,1\} instead to preserve Mac support.
+Can not use \(a\|b\), use two patterns instead for Mac support.
+
+Returns nothing.
+
+--------------------------------------------------------------------------------
+parse_tomdoc()
+
+Read lines from stdin, look for TomDoc'd shell functions and variables, and
+pass them to a generator for formatting.
+
+Returns nothing.
+
+`TOMDOCSH_VERSION`
+------------------
+
+Current version of tomdoc.sh.
+
+
+`SPACE_RE`
+----------
+
+Regular expression matching at least one whitespace.
+
+
+`OPTIONAL_SPACE_RE`
+-------------------
+
+Regular expression matching optional whitespace.
+
+
+`NOT_SPACE_RE`
+--------------
+
+The inverse of the above, must match at least one character
+
+
+`FUNC_NAME_RE`
+--------------
+
+Regular expression matching shell function or variable name.  Functions may use nearly every character.  See [issue #8].  Disallowed characters (hex, octal, then a description or a character):
+
+    00 000 null       01 001 SOH        09 011 Tab        0a 012 Newline
+    20 040 Space      22 042 Quote      23 043 #          24 044 $
+    26 046 &          27 047 Apostrophe 28 050 (          29 051 )
+    2d 055 Hyphen     3b 073 ;          3c 074 <          3d 075 =
+    3e 076 >          5b 133 [          5c 134 Backslash  60 140 Backtick
+    7c 174 |          7f 177 Delete
+
+Exceptions allowed as leading character:  \x3d and \x5b Exceptions allowed as secondary character: \x23 and \x2d
+
+Must translate to raw characters because Mac OS X's sed does not work with escape sequences.  All escapes are handled by printf.
+
+Must use a hyphen first because otherwise it is an invalid range expression.
+
+[issue #8]: https://github.com/tests-always-included/tomdoc.sh/issues/8
+
+
+`VAR_NAME_RE`
+-------------
+
+Regular expression matching variable names.  Similar to FUNC_NAME_RE. Variables are far more restrictive.
+
+Leading characters can be A-Z, _, a-z. Secondary characters can be 0-9, A-Z, _, a-z
+
+
+`FLAGS_RE`
+----------
+
+Regular expression matching any number of flags, as used by `declare`.
+
+
+`CR`
+----
+
+A carriage return, removed from the end of lines in files with CRLF.
+
+
+`uncomment()`
+-------------
+
+Strip leading whitespace and '#' from TomDoc strings.
+
+Can not use \?, use \{0,1\} instead to preserve Mac support.
+
+Returns nothing.
+
+
+`generate_text()`
+-----------------
+
+Generate the documentation for a shell function or variable in plain text format and write it to stdout.
+
+* $1 - Function or variable name
+* $2 - TomDoc string
+
+Returns nothing.
+
+
+`generate_markdown()`
+---------------------
+
+Generate the documentation for a shell function or variable in markdown format and write it to stdout.
+
+* $1 - Function or variable name
+* $2 - TomDoc string
+
+Returns nothing.
+
+
+`parse_code()`
+--------------
+
+Read lines from stdin, look for shell function or variable definition, and print function or variable name if found; otherwise, print nothing.
+
+Can not use \?, use \{0,1\} instead to preserve Mac support. Can not use \(a\|b\), use two patterns instead for Mac support.
+
+Returns nothing.
+
+
+`parse_tomdoc()`
+----------------
+
+Read lines from stdin, look for TomDoc'd shell functions and variables, and pass them to a generator for formatting.
+
+Returns nothing.
+
+
+== exit: 0
+== .case/2.sh
+== 01-generate.t
+expecting success: 
+    tomdoc.sh --text '/work/test/../tomdoc.sh' >result.txt &&
+    test_cmp '/work/test/fixtures/tomdoc.sh.txt' result.txt
+
+ok 1 - Generate plain text documentation
+
+expecting success: 
+    tomdoc.sh --markdown '/work/test/../tomdoc.sh' >result.md &&
+    test_cmp '/work/test/fixtures/tomdoc.sh.md' result.md
+
+ok 2 - Generate markdown documentation
+
+# passed all 2 test(s)
+1..2
+= 0
+== 02-functions.t
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 1 - Parse 'func()'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 2 - Parse 'func() {}'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 3 - Parse 'function func()'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 4 - Parse '	function	func	()	'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 5 - Parse 'function func {'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 6 - Parse 'function func'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 7 - Parse 'function func { :; }'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 8 - Parse 'function func # comment'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 9 - Parse 'function func ('
+
+# passed all 9 test(s)
+1..9
+= 0
+== 03-variables.t
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 1 - Parse 'param=value'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 2 - Parse 'export param=value'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 3 - Parse 'export param'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 4 - Parse ': ${param=value}'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 5 - Parse ': ${param:=value}'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 6 - Parse '	param=value	foo=bar	'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 7 - Parse 'export param=value foo=bar'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 8 - Parse 'export param foo'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 9 - Parse ': ${param=value} foo=bar'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 10 - Parse 'declare param'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 11 - Parse 'declare param=value'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 12 - Parse 'declare -r param=value'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 13 - Parse 'declare -ra param'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 14 - Parse 'typeset -anythingGoesHere param'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 15 - Parse 'declare -g -A param=value'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 16 - Parse 'declare -- param=value'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 17 - Parse 'readonly param=value'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 18 - Parse 'readonly -a param'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 19 - Parse 'param=value=other'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 20 - Parse 'export param=value=other'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 21 - Parse 'declare param=value=other'
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 22 - Parse 'sed -i 's/^[Unit\]/&\nWants=something/''
+
+# passed all 22 test(s)
+1..22
+= 0
+== 04-access.t
+expecting success: 
+    tomdoc.sh --text script.sh >result &&
+    test_cmp expect result
+
+ok 1 - Match everything
+
+expecting success: 
+    tomdoc.sh --text --access Public script.sh >result &&
+    test_cmp expect result
+
+ok 2 - Match Public
+
+expecting success: 
+    tomdoc.sh --text --access Internal script.sh >result &&
+    test_cmp expect result
+
+ok 3 - Match Internal
+
+expecting success: 
+    tomdoc.sh --text --access Deprecated script.sh >result &&
+    test_cmp expect result
+
+ok 4 - Match Deprecated
+
+# passed all 4 test(s)
+1..4
+= 0
+== 05-comment-parsing.t
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 1 - Comment parsing: Comment with space is valid
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 2 - Comment parsing: Comment without space is not a comment
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 3 - Comment parsing: Multiple lines of comments
+
+expecting success: 
+        tomdoc.sh script >result &&
+        test_cmp expect result
+    
+ok 4 - Comment parsing: Ignore shellcheck
+
+# passed all 4 test(s)
+1..4
+= 0
+== 06-command-line.t
+expecting success: 
+    printf '# Line 1\r\n#\r\n# Line 3\r\nfunc() {\r\n' >script &&
+    tomdoc.sh script >result &&
+    test_cmp expect result
+
+ok 1 - CRLF line endings
+
+expecting success: 
+    printf '# Line 1\n#\n# Line 3\nfunc() { :; }' >script &&
+    tomdoc.sh script >result &&
+    test_cmp expect result
+
+ok 2 - No newline at the end of the file
+
+expecting success: 
+    tomdoc.sh <script >result &&
+    test_cmp expect result &&
+    tomdoc.sh - <script >result &&
+    test_cmp expect result
+
+ok 3 - Standard input
+
+expecting success: 
+    cp script ./-script &&
+    tomdoc.sh -- -script >result &&
+    test_cmp expect result
+
+ok 4 - A file name starting with a hyphen
+
+expecting success: 
+    test_must_fail tomdoc.sh missing script >result 2>errors &&
+    test_cmp expect result &&
+    grep missing errors
+
+error: can not read file 'missing'
+ok 5 - A missing file fails, others are still processed
+
+expecting success: 
+    mkdir directory &&
+    test_must_fail tomdoc.sh directory
+
+ok 6 - A directory fails
+
+expecting success: 
+    (ulimit -t 2 && test_must_fail tomdoc.sh '')
+
+ok 7 - An empty argument fails
+
+expecting success: 
+    test_must_fail tomdoc.sh --invalid script &&
+    test_must_fail tomdoc.sh --access
+
+ok 8 - Invalid options fail
+
+expecting success: 
+    printf '# End of the first file\n' >first &&
+    printf 'other() {\n' >second &&
+    tomdoc.sh first second >result &&
+    test_must_fail test -s result
+
+ok 9 - Comments do not continue in the next file
+
+expecting success: 
+    tomdoc.sh --markdown script >result &&
+    test_cmp expect result
+
+ok 10 - Markdown with special characters
+
+expecting success: 
+    cp '/work/test/../Makefile' '/work/test/../tomdoc.sh' . &&
+    git init -q . &&
+    make install bindir=installed &&
+    installed/tomdoc.sh --version >result &&
+    tomdoc.sh --version >expect &&
+    test_cmp expect result
+
+not ok 11 - The version is installed without git tags
+#	
+#	    cp '/work/test/../Makefile' '/work/test/../tomdoc.sh' . &&
+#	    git init -q . &&
+#	    make install bindir=installed &&
+#	    installed/tomdoc.sh --version >result &&
+#	    tomdoc.sh --version >expect &&
+#	    test_cmp expect result
+#	
+
+expecting success: 
+    tomdoc.sh --version | sed 's/.* //' >expect &&
+    sed -n 's/^version=//p' '/work/test/../bpm.ini' >result &&
+    test_cmp expect result &&
+    sed -n 's/.*"version": "\(.*\)".*/\1/p' '/work/test/../bpkg.json' >result &&
+    test_cmp expect result
+
+ok 12 - The package files have the same version
+
+# failed 1 among 12 test(s)
+1..12
+= 1
+== exit: 0
+
+== stderr
+error: invalid option '--bad'
+error: can not read file 'directory'
+error: can not read file ''
+error: invalid option '--invalid'
+error: --access requires an argument
+./06-command-line.t: 3: eval: git: not found
+
+== /work/.case 0755 directory now
+== /work/test 0755 directory now
+== /work/test/fixtures 0755 directory now
+== /work/test/test-results 0755 directory now
+== /work/test/test-results/01-generate.{pid}.counts 0644 file now
+total 2
+success 2
+fixed 0
+broken 0
+failed 0
+
+
+== /work/test/test-results/02-functions.{pid}.counts 0644 file now
+total 9
+success 9
+fixed 0
+broken 0
+failed 0
+
+
+== /work/test/test-results/03-variables.{pid}.counts 0644 file now
+total 22
+success 22
+fixed 0
+broken 0
+failed 0
+
+
+== /work/test/test-results/04-access.{pid}.counts 0644 file now
+total 4
+success 4
+fixed 0
+broken 0
+failed 0
+
+
+== /work/test/test-results/05-comment-parsing.{pid}.counts 0644 file now
+total 4
+success 4
+fixed 0
+broken 0
+failed 0
+
+
+== /work/test/test-results/06-command-line.{pid}.counts 0644 file now
+total 12
+success 11
+fixed 0
+broken 0
+failed 1
+
+
+== /work/test/trash directory.06-command-line 0755 directory now
+== /work/test/trash directory.06-command-line/-script 0644 file now
+# Line 1
+#
+# Line 3
+func() { :; }
+== /work/test/trash directory.06-command-line/Makefile 0644 file now
+prefix ?= $(HOME)
+bindir ?= $(prefix)/bin
+SHFMT_FLAGS := -i 4 -ln posix
+TESTS := $(wildcard test/*.t)
+
+TOMDOCSH_VERSION := $(shell test -e .git && \
+	git describe --tags --match "v[0-9]*" --abbrev=4 --dirty 2>/dev/null | cut -c2-)
+
+# Without git or tags (like in a shallow clone), use the version in the script.
+ifeq ($(TOMDOCSH_VERSION),)
+TOMDOCSH_VERSION := $(shell sed -n -e "s/^TOMDOCSH_VERSION=\"\(.*\)\"/\1/p" tomdoc.sh)
+endif
+
+all:
+
+lint: tomdoc.sh $(TESTS)
+	shellcheck -x $^
+	shfmt -d $(SHFMT_FLAGS) $^
+	checkbashisms --posix $^
+
+fmt: tomdoc.sh $(TESTS)
+	shfmt -w $(SHFMT_FLAGS) $^
+
+test: all
+	$(MAKE) -C test
+
+install: all
+	mkdir -p '$(DESTDIR)$(bindir)'
+	sed -e "s/\(TOMDOCSH_VERSION\)=.*/\1=\"$(TOMDOCSH_VERSION)\"/" tomdoc.sh > \
+	'$(DESTDIR)$(bindir)/tomdoc.sh'
+	chmod 755 '$(DESTDIR)$(bindir)/tomdoc.sh'
+
+uninstall:
+	$(RM) '$(DESTDIR)$(bindir)/tomdoc.sh'
+
+.PHONY: all fmt install lint test uninstall
+
+== /work/test/trash directory.06-command-line/directory 0755 directory now
+== /work/test/trash directory.06-command-line/errors 0644 file now
+error: can not read file 'missing'
+
+== /work/test/trash directory.06-command-line/expect 0644 file now
+0.1.12
+
+== /work/test/trash directory.06-command-line/first 0644 file now
+# End of the first file
+
+== /work/test/trash directory.06-command-line/result 0644 file now
+0.1.12
+
+== /work/test/trash directory.06-command-line/script 0644 file now
+    # Text with $HOME, `id`, \n, %s, & and \1.
+    # More text.
+    #
+    # $1 - Argument with \t,
+    #      continued.
+    #   nested - Nested argument.
+    #
+    # Examples
+    #
+    #   func "$1" - \
+    #     --option
+    #
+    # * A list
+    func() {
+
+== /work/test/trash directory.06-command-line/second 0644 file now
+other() {
+
+== /work/test/trash directory.06-command-line/tomdoc.sh 0755 file now
+#!/usr/bin/env sh
+#/ Usage: tomdoc.sh [options] [--] [<shell-script>...]
+#/
+#/     -h, --help               show help text
+#/     --version                show version
+#/     -t, --text               produce plain text (default format)
+#/     -m, --markdown           produce markdown
+#/     -a, --access <level>     filter by access level
+#/
+#/ Parse TomDoc'd shell scripts and generate pretty documentation from it.
+#
+# Written by Mathias Lafeldt <mathias.lafeldt@gmail.com>, later project was
+# transfered to Tyler Akins <fidian@rumkin.com>.
+
+set -e
+test -n "$TOMDOCSH_DEBUG" && set -x
+
+# Current version of tomdoc.sh.
+TOMDOCSH_VERSION="0.1.12"
+
+generate=generate_text
+access=
+
+while test "$#" -ne 0; do
+    case "$1" in
+    -h | --h | --he | --hel | --help)
+        grep '^#/' <"$0" | cut -c4-
+        exit 0
+        ;;
+    --version)
+        printf "tomdoc.sh version %s\n" "$TOMDOCSH_VERSION"
+        exit 0
+        ;;
+    -t | --t | --te | --tex | --text)
+        generate=generate_text
+        shift
+        ;;
+    -m | --m | --ma | --mar | --mark | --markd | --markdo | --markdow | --markdown)
+        generate=generate_markdown
+        shift
+        ;;
+    -a | --a | --ac | --acc | --acce | --acces | --access)
+        test "$#" -ge 2 || {
+            printf "error: %s requires an argument\n" "$1" >&2
+            exit 1
+        }
+        access="$2"
+        shift 2
+        ;;
+    --)
+        shift
+        break
+        ;;
+    '' | - | [!-]*)
+        break
+        ;;
+    -*)
+        printf "error: invalid option '%s'\n" "$1" >&2
+        exit 1
+        ;;
+    esac
+done
+
+# Regular expression matching at least one whitespace.
+SPACE_RE='[[:space:]][[:space:]]*'
+
+# Regular expression matching optional whitespace.
+OPTIONAL_SPACE_RE='[[:space:]]*'
+
+# The inverse of the above, must match at least one character
+NOT_SPACE_RE='[^[:space:]][^[:space:]]*'
+
+# Regular expression matching shell function or variable name.  Functions may
+# use nearly every character.  See [issue #8].  Disallowed characters (hex,
+# octal, then a description or a character):
+#
+#   00 000 null       01 001 SOH        09 011 Tab        0a 012 Newline
+#   20 040 Space      22 042 Quote      23 043 #          24 044 $
+#   26 046 &          27 047 Apostrophe 28 050 (          29 051 )
+#   2d 055 Hyphen     3b 073 ;          3c 074 <          3d 075 =
+#   3e 076 >          5b 133 [          5c 134 Backslash  60 140 Backtick
+#   7c 174 |          7f 177 Delete
+#
+# Exceptions allowed as leading character:  \x3d and \x5b
+# Exceptions allowed as secondary character: \x23 and \x2d
+#
+# Must translate to raw characters because Mac OS X's sed does not work with
+# escape sequences.  All escapes are handled by printf.
+#
+# Must use a hyphen first because otherwise it is an invalid range expression.
+#
+# [issue #8]: https://github.com/tests-always-included/tomdoc.sh/issues/8
+FUNC_NAME_RE=$(printf "[^-\\001\\011 \"#$&'();<>\\134\\140|\\177][^\\001\\011 \"$&'();<=>[\\134\\140|\\177]*")
+
+# Regular expression matching variable names.  Similar to FUNC_NAME_RE.
+# Variables are far more restrictive.
+#
+# Leading characters can be A-Z, _, a-z.
+# Secondary characters can be 0-9, A-Z, _, a-z
+VAR_NAME_RE='[A-Z_a-z][0-9A-Z_a-z]*'
+
+# Regular expression matching any number of flags, as used by `declare`.
+FLAGS_RE="\(-[-a-zA-Z]*$SPACE_RE\)*"
+
+# A carriage return, removed from the end of lines in files with CRLF.
+CR=$(printf '\r')
+
+# Strip leading whitespace and '#' from TomDoc strings.
+#
+# Can not use \?, use \{0,1\} instead to preserve Mac support.
+#
+# Returns nothing.
+uncomment() {
+    sed -e "s/^$OPTIONAL_SPACE_RE#[[:space:]]\{0,1\}//"
+}
+
+# Generate the documentation for a shell function or variable in plain text
+# format and write it to stdout.
+#
+# $1 - Function or variable name
+# $2 - TomDoc string
+#
+# Returns nothing.
+generate_text() {
+    cat <<EOF
+--------------------------------------------------------------------------------
+$1
+
+$(printf "%s" "$2" | uncomment)
+
+EOF
+}
+
+# Generate the documentation for a shell function or variable in markdown format
+# and write it to stdout.
+#
+# $1 - Function or variable name
+# $2 - TomDoc string
+#
+# Returns nothing.
+generate_markdown() {
+    printf "%s\n" '`'"$1"'`'
+    printf "%s" " $1 " | tr -c - -
+    printf "\n\n"
+
+    last=""
+    did_newline=false
+    last_was_option=false
+
+    # Everything that needs a regular expression is done by a single sed because
+    # running commands for every line is slow.  It adds one character to the
+    # beginning of each line:
+    #
+    #   +       An argument
+    #   >       An indented argument, indentation is removed
+    #   (space) Any other line
+    printf "%s\n" "$2" | uncomment | sed \
+        -e "s/$SPACE_RE$//" \
+        -e "s/^/ /" \
+        -e "s/^ \($NOT_SPACE_RE$SPACE_RE-$SPACE_RE\)/+\1/" \
+        -e "s/^ $SPACE_RE\($NOT_SPACE_RE$SPACE_RE-$SPACE_RE\)/>\1/" | while IFS='' read -r line; do
+        type="${line%"${line#?}"}"
+        line="${line#?}"
+
+        if test "$type" != " "; then
+            # This is for arguments
+            if ! $did_newline; then
+                printf "\n"
+            fi
+
+            if test "$type" = "+"; then
+                printf "%s" "* $line"
+            else
+                printf "%s" "    * $line"
+            fi
+
+            last_was_option=true
+
+            # shellcheck disable=SC2030
+
+            did_newline=false
+        else
+            case "$line" in
+            "")
+                # Check for end of paragraph / section
+                if ! $did_newline; then
+                    printf "\n"
+                fi
+
+                printf "\n"
+                did_newline=true
+                last_was_option=false
+                ;;
+
+            "  "*)
+                # Examples and option continuation
+                if $last_was_option; then
+                    printf " %s" "${line#"${line%%[! ]*}"}"
+                    did_newline=false
+                else
+                    printf "  %s\n" "$line"
+                    did_newline=true
+                fi
+                ;;
+
+            "* "*)
+                # A list should not continue a previous paragraph.
+                printf "%s\n" "$line"
+                did_newline=true
+                ;;
+
+            *)
+                # Paragraph text (does not start with a space)
+                case "$last" in
+                "")
+                    # Start a new paragraph - no space at the beginning
+                    printf "%s" "$line"
+                    ;;
+
+                *)
+                    # Continue this line - include space at the beginning
+                    printf " %s" "$line"
+                    ;;
+                esac
+
+                did_newline=false
+                last_was_option=false
+                ;;
+            esac
+        fi
+
+        last="$line"
+    done
+
+    # shellcheck disable=SC2031
+
+    if ! $did_newline; then
+        printf "\n"
+    fi
+}
+
+# Read lines from stdin, look for shell function or variable definition, and
+# print function or variable name if found; otherwise, print nothing.
+#
+# Can not use \?, use \{0,1\} instead to preserve Mac support.
+# Can not use \(a\|b\), use two patterns instead for Mac support.
+#
+# Returns nothing.
+parse_code() {
+    sed -n \
+        -e "s/^$OPTIONAL_SPACE_RE\(function$SPACE_RE\)\{0,1\}\($FUNC_NAME_RE\)$OPTIONAL_SPACE_RE().*$/\2()/p" \
+        -e "s/^${OPTIONAL_SPACE_RE}function$SPACE_RE\($FUNC_NAME_RE\)$OPTIONAL_SPACE_RE$/\1()/p" \
+        -e "s/^${OPTIONAL_SPACE_RE}function$SPACE_RE\($FUNC_NAME_RE\)${SPACE_RE}[{(#].*$/\1()/p" \
+        -e "s/^$OPTIONAL_SPACE_RE\(export$SPACE_RE\)\{0,1\}\($VAR_NAME_RE\)=.*$/\2/p" \
+        -e "s/^${OPTIONAL_SPACE_RE}export$SPACE_RE\($VAR_NAME_RE\).*$/\1/p" \
+        -e "s/^$OPTIONAL_SPACE_RE:$SPACE_RE\${\($VAR_NAME_RE\):\{0,1\}=.*$/\1/p" \
+        -e "s/^${OPTIONAL_SPACE_RE}declare$SPACE_RE$FLAGS_RE\($VAR_NAME_RE\).*$/\2/p" \
+        -e "s/^${OPTIONAL_SPACE_RE}typeset$SPACE_RE$FLAGS_RE\($VAR_NAME_RE\).*$/\2/p" \
+        -e "s/^${OPTIONAL_SPACE_RE}readonly$SPACE_RE$FLAGS_RE\($VAR_NAME_RE\).*$/\2/p"
+}
+
+# Read lines from stdin, look for TomDoc'd shell functions and variables, and
+# pass them to a generator for formatting.
+#
+# Returns nothing.
+parse_tomdoc() {
+    doc=
+
+    # The last line might not end in a newline.
+    while read -r line || test -n "$line"; do
+        line="${line%"$CR"}"
+
+        case "$line" in
+        '# shellcheck'*)
+            continue
+            ;;
+
+        '#' | '# '*)
+            doc="$doc$line
+"
+            ;;
+        *)
+            test -n "$line" && test -n "$doc" && {
+                # Match access level if given.
+                test -n "$access" &&
+                    case "$doc" in
+                    "# $access:"*) ;;
+
+                    *)
+                        doc=
+                        continue
+                        ;;
+                    esac
+
+                name="$(printf "%s" "$line" | parse_code)"
+                test -n "$name" && "$generate" "$name" "$doc"
+            }
+            doc=
+            ;;
+        esac
+    done
+}
+
+status=0
+test "$#" -ne 0 || set -- -
+
+for file in "$@"; do
+    if test "$file" = "-"; then
+        parse_tomdoc
+    elif test -r "$file" && test ! -d "$file"; then
+        parse_tomdoc <"$file"
+    else
+        printf "error: can not read file '%s'\n" "$file" >&2
+        status=1
+    fi
+done
+
+exit "$status"
+

@@ -1,0 +1,79 @@
+== status
+0
+== stdout
+== .case/1.sh
+Usage: bash goinstall.sh OPTIONS
+
+OPTIONS:
+  --remove	Remove currently installed version
+  --version	Specify a version number to install
+0
+Unrecognized option: --nosuch
+1
+Downloading go1.21.0.linux-arm64.tar.gz ...
+Extracting File...
+Configuring shell profile in: /home/user/.bashrc
+
+Go 1.21.0 was installed into /home/user/.go.
+Make sure to relogin into your shell or run:
+
+	source /home/user/.bashrc
+
+to update your environment variables.
+Tip: Opening a new terminal window usually just works. :)
+0
+
+# GoLang
+export GOROOT=/home/user/.go
+export PATH=$GOROOT/bin:$PATH
+export GOPATH=/home/user/go
+export PATH=$GOPATH/bin:$PATH
+Detecting latest Go version...
+Could not detect latest version, using fallback: 1.24.4
+The Go install directory (/home/user/.go) already exists. Exiting.
+1
+Go removed.
+0
+
+.bashrc
+go
+Please provide a version number for: --version
+Detecting latest Go version...
+Could not detect latest version, using fallback: 1.24.4
+Downloading go1.24.4.linux-arm64.tar.gz ...
+Extracting File...
+Configuring shell profile in: 
+1
+== exit: 0
+
+== stderr
+[wget https://dl.google.com/go/go1.21.0.linux-arm64.tar.gz -O /tmp/{temporary}/go.tar.gz]
+goinstall.sh: line 81: /bin/zsh: No such file or directory
+goinstall.sh: line 83: /bin/zsh: No such file or directory
+goinstall.sh: line 85: /bin/zsh: No such file or directory
+[wget https://dl.google.com/go/go1.24.4.linux-arm64.tar.gz -O /tmp/{temporary}/go.tar.gz]
+touch: cannot touch '': No such file or directory
+
+== /home/user/.bashrc 0644 file now
+
+
+== /home/user/.go 0755 directory now
+== /home/user/.go/bin 0755 directory now
+== /home/user/.go/bin/go 0644 file now
+x
+
+== /home/user/go 0755 directory now
+== /home/user/go/bin 0755 directory now
+== /home/user/go/pkg 0755 directory now
+== /home/user/go/src 0755 directory now
+== /tmp/q 0755 directory now
+== /tmp/q/go 0755 directory now
+== /tmp/q/go/bin 0755 directory now
+== /tmp/q/go/bin/go 0644 file now
+x
+
+== /tmp/{temporary} 0700 directory now
+== /tmp/{temporary} (1) 0700 directory now
+== /work/.case 0755 directory now
+== /work/.case/bin 0755 directory now
+== /work/.case/home 0755 directory now

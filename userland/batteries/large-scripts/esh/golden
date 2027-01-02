@@ -1,0 +1,270 @@
+== status
+0
+== stdout
+== .case/1.sh
+USAGE:
+  esh [options] [--] <input> [<variable>...]
+  esh <-h | -V>
+
+Process and evaluate an ESH template.
+
+ARGUMENTS:
+  <input>        Path of the template file or "-" to read from STDIN.
+  <variable>     Variable(s) specified as <name>=<value> to pass into the
+                 template (the have higher priority than environment
+                 variables).
+
+OPTIONS:
+  -d             Don't evaluate template, just dump a shell script.
+  -o <file>      Output file or "-" for STDOUT. Defaults to "-".
+  -s <shell>     Command name or path of the shell to use for template
+                 evaluation. It must not contain spaces.
+                 Defaults to "/bin/sh".
+  -h             Show this help message and exit.
+  -V             Print version and exit.
+
+ENVIRONMENT:
+  ESH_AWK        Command name of path of the awk program to use.
+                 It must not contain spaces. Defaults to "awk".
+  ESH_MAX_DEPTH  Maximum include depth. Defaults to 3.
+  ESH_SHELL      Same as -s.
+
+EXIT STATUS:
+   0             Clean exit, no error has encountered.
+   1             Generic error.
+  10             Invalid usage.
+  11             ESH syntax error.
+  12             Include error: file not found.
+  13             Include error: exceeded max include depth (ESH_MAX_DEPTH).
+
+Please report bugs at <https://github.com/jirutka/esh/issues>.
+esh 0.3.2
+A 7
+ i=1
+ i=2
+end
+inc 7
+#!/bin/sh
+set -eu
+if ( set -o pipefail 2>/dev/null ); then set -o pipefail; fi
+__print() { printf '%s' "$*"; }
+
+printf '%s' 'A '  #< t.esh:1
+__print  $X 
+printf '%s' '
+'  #< t.esh:2
+ for i in 1 2; do 
+printf '%s' ' i='  #< t.esh:3
+__print  $i 
+printf '%s' '
+'  #< t.esh:4
+ done 
+printf '%s' ''  #< t.esh:5
+
+printf '%s' 'end
+'  #< t.esh:6
+
+printf '%s' 'inc '  #< inc.esh:1
+__print  $X 
+printf '%s' ''  #< inc.esh:1
+
+printf '%s' '
+'  #< t.esh:6
+A 8
+ i=1
+ i=2
+end
+inc 8
+10
+== exit: 0
+== .case/2.sh
+test-cli-dump................... OK
+test-cli-help................... OK
+test-cli-illegal-argument....... OK
+test-cli-no-args................ OK
+test-cli-read-from-stdin........ OK
+test-cli-unknown-option......... OK
+test-comments................... OK
+test-empty-file................. OK
+test-empty-lines................ OK
+test-escaped-tags............... OK
+test-eval-error-nested.......... OK
+test-eval-error................. OK
+test-include-max-depth.......... OK
+test-include-no-closing......... OK
+test-include-not-found-nested... OK
+test-include-not-found.......... OK
+test-include-recursive.......... OK
+test-include-trim-newline....... OK
+test-include.................... OK
+test-multiline-tags............. OK
+test-print-tag.................. OK
+test-scriplet-tag............... OK
+test-text-escaping.............. OK
+test-trim-newline............... OK
+
+PASSED 24/24
+test-cli-dump................... FAIL
+test-cli-help................... OK
+test-cli-illegal-argument....... OK
+test-cli-no-args................ OK
+test-cli-read-from-stdin........ OK
+test-cli-unknown-option......... OK
+test-comments................... OK
+test-empty-file................. OK
+test-empty-lines................ OK
+test-escaped-tags............... OK
+test-eval-error-nested.......... OK
+test-eval-error................. OK
+test-include-max-depth.......... OK
+test-include-no-closing......... OK
+test-include-not-found-nested... OK
+test-include-not-found.......... OK
+test-include-recursive.......... OK
+test-include-trim-newline....... OK
+test-include.................... OK
+test-multiline-tags............. OK
+test-print-tag.................. OK
+test-scriplet-tag............... OK
+test-text-escaping.............. OK
+test-trim-newline............... OK
+
+========================================================================
+FAILED: test-cli-dump
+-------------------------------- stdout --------------------------------
+--- test-cli-dump.exp
++++ test-cli-dump.err
+@@ -1,17 +1,17 @@
+-#!dash
++#!/usr/bin/env dash
+ set -eu
+ if ( set -o pipefail 2>/dev/null ); then set -o pipefail; fi
+ __print() { printf '%s' "$*"; }
+ 
+ printf '%s' ''  #< test-cli-dump.in:1
+ 
+ printf '%s' 'Hello from '  #< test-cli-dump.in:2
+ __print  $TEST_NAME 
+ printf '%s' '!
+ 
+ '  #< test-cli-dump.in:4
+  if [ 1 = 1 ]; then 
+ printf '%s' 'This is an ESH template.
+ '  #< test-cli-dump.in:6
+  fi 
+ printf '%s' ''  #< test-cli-dump.in:6
+
+-------------------------------- stderr --------------------------------
+
+========================================================================
+
+FAILED 1/24
+test-cli-dump................... FAIL
+test-cli-help................... OK
+test-cli-illegal-argument....... OK
+test-cli-no-args................ OK
+test-cli-read-from-stdin........ OK
+test-cli-unknown-option......... OK
+test-comments................... OK
+test-empty-file................. OK
+test-empty-lines................ OK
+test-escaped-tags............... OK
+test-eval-error-nested.......... OK
+test-eval-error................. OK
+test-include-max-depth.......... OK
+test-include-no-closing......... OK
+test-include-not-found-nested... OK
+test-include-not-found.......... OK
+test-include-recursive.......... OK
+test-include-trim-newline....... OK
+test-include.................... OK
+test-multiline-tags............. OK
+test-print-tag.................. OK
+test-scriplet-tag............... OK
+test-text-escaping.............. OK
+test-trim-newline............... OK
+
+========================================================================
+FAILED: test-cli-dump
+-------------------------------- stdout --------------------------------
+--- test-cli-dump.exp
++++ test-cli-dump.err
+@@ -1,17 +1,17 @@
+-#!bash
++#!/usr/bin/env bash
+ set -eu
+ if ( set -o pipefail 2>/dev/null ); then set -o pipefail; fi
+ __print() { printf '%s' "$*"; }
+ 
+ printf '%s' ''  #< test-cli-dump.in:1
+ 
+ printf '%s' 'Hello from '  #< test-cli-dump.in:2
+ __print  $TEST_NAME 
+ printf '%s' '!
+ 
+ '  #< test-cli-dump.in:4
+  if [ 1 = 1 ]; then 
+ printf '%s' 'This is an ESH template.
+ '  #< test-cli-dump.in:6
+  fi 
+ printf '%s' ''  #< test-cli-dump.in:6
+
+-------------------------------- stderr --------------------------------
+
+========================================================================
+
+FAILED 1/24
+== exit: 1
+
+== stderr
+esh: can't read nosuch: not a file or not readable
+
+== /work/.case 0755 directory now
+== /work/inc.esh 0644 file now
+inc <%= $X %>
+
+== /work/out 0644 file now
+A 8
+ i=1
+ i=2
+end
+inc 8
+
+== /work/t.esh 0644 file now
+A <%= $X %>
+<% for i in 1 2; do -%>
+ i=<%= $i %>
+<% done -%>
+<%# c %>end
+<%+ inc.esh %>
+
+== /work/tests 0755 directory now
+== /work/tests/incl 0755 directory now
+== /work/tests/test-cli-dump.err 0644 file now
+--- test-cli-dump.exp
++++ test-cli-dump.err
+@@ -1,17 +1,17 @@
+-#!bash
++#!/usr/bin/env bash
+ set -eu
+ if ( set -o pipefail 2>/dev/null ); then set -o pipefail; fi
+ __print() { printf '%s' "$*"; }
+ 
+ printf '%s' ''  #< test-cli-dump.in:1
+ 
+ printf '%s' 'Hello from '  #< test-cli-dump.in:2
+ __print  $TEST_NAME 
+ printf '%s' '!
+ 
+ '  #< test-cli-dump.in:4
+  if [ 1 = 1 ]; then 
+ printf '%s' 'This is an ESH template.
+ '  #< test-cli-dump.in:6
+  fi 
+ printf '%s' ''  #< test-cli-dump.in:6
+
+== /work/tests/test-cli-dump.err2 0644 file now
+== /work/tests/test-cli-dump.in 0777 link now
+generic.in
+== /work/tests/test-cli-read-from-stdin.in 0777 link now
+generic.in

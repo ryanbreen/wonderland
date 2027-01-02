@@ -1,0 +1,26 @@
+== status
+0
+== stdout
+== .case/1.sh
+1
+== exit: 0
+== .case/2.sh
+1
+1
+1
+== exit: 0
+
+== stderr
+distributionUrl is not valid, must end with .zip
+distributionUrl is not valid, must end with .zip
+find: ‘/tmp/m2’: No such file or directory
+distributionUrl is not valid, must end with .zip
+distributionUrl is not valid, must end with .zip
+./mvnw: line 138: ./.mvn/wrapper/maven-wrapper.properties: No such file or directory
+
+== /work/.case 0755 directory now
+== /work/maven-wrapper-distribution 0755 directory now
+== /work/maven-wrapper-distribution/src 0755 directory now
+== /work/maven-wrapper-distribution/src/resources 0755 directory now
+== /work/maven-wrapper-distribution/src/resources/.mvn 0755 directory now
+== /work/maven-wrapper-distribution/src/resources/.mvn/wrapper 0755 directory now

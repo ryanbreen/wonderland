@@ -1,0 +1,572 @@
+== status
+0
+== stdout
+== .case/1.sh
+== dash log4sh_ConsoleAppender_test.sh
+log4sh:INFO ConsoleAppender registered
+testNothing
+this is a test
+this is a test
+shunit2:ERROR testNothing() returned non-zero return code.
+
+Ran 1 test.
+
+FAILED (failures=0)
+= 1
+== bash log4sh_ConsoleAppender_test.sh
+log4sh:INFO[14] ConsoleAppender registered
+testNothing
+this is a test
+this is a test
+shunit2:ERROR testNothing() returned non-zero return code.
+
+Ran 1 test.
+
+FAILED (failures=0)
+= 1
+== dash log4sh_base_test.sh
+test__log4sh_getsetValue
+test_log4sh_addLogger
+test__logger_isValid
+test_logger_addAppender
+test_logger_getAppenders
+sed: can't read /^root.newRootAppender.type /d: No such file or directory
+sed: can't read /^custom.newCustomAppender.type /d: No such file or directory
+test__appender_isValid
+test__appender_isValidType
+test_appender_getsetType
+sed: can't read /^root.myConsoleAppender.type /d: No such file or directory
+sed: can't read /^root.myDummyAppender.type /d: No such file or directory
+ASSERT:expected:<DummyAppender> but was:<ConsoleAppender
+DummyAppender>
+shunit2:ERROR test_appender_getsetType() returned non-zero return code.
+testSplitLoggerAppenderMacro
+
+Ran 9 tests.
+
+FAILED (failures=1)
+= 1
+== bash log4sh_base_test.sh
+test__log4sh_getsetValue
+test_log4sh_addLogger
+test__logger_isValid
+test_logger_addAppender
+test_logger_getAppenders
+sed: can't read /^root.newRootAppender.type /d: No such file or directory
+sed: can't read /^custom.newCustomAppender.type /d: No such file or directory
+test__appender_isValid
+test__appender_isValidType
+test_appender_getsetType
+sed: can't read /^root.myConsoleAppender.type /d: No such file or directory
+sed: can't read /^root.myDummyAppender.type /d: No such file or directory
+ASSERT:expected:<DummyAppender> but was:<ConsoleAppender
+DummyAppender>
+shunit2:ERROR test_appender_getsetType() returned non-zero return code.
+testSplitLoggerAppenderMacro
+
+Ran 9 tests.
+
+FAILED (failures=1)
+= 1
+== dash log4sh_test_ascii_charset.sh
+testAsciiCharset
+./log4sh_test_ascii_charset.sh: 1: eval: logger_info: not found
+ASSERT:' !"#$%&'()*+,-./' != '' expected:< !"#$%&'()*+,-./> but was:<>
+./log4sh_test_ascii_charset.sh: 1: eval: logger_info: not found
+ASSERT:'0123456789:;<=>?' != '' expected:<0123456789:;<=>?> but was:<>
+./log4sh_test_ascii_charset.sh: 1: eval: logger_info: not found
+ASSERT:'@ABCDEFGHIJKLMNO' != '' expected:<@ABCDEFGHIJKLMNO> but was:<>
+./log4sh_test_ascii_charset.sh: 1: eval: logger_info: not found
+ASSERT:'PQRSTUVWXYZ[]^_' != '' expected:<PQRSTUVWXYZ[]^_> but was:<>
+./log4sh_test_ascii_charset.sh: 1: eval: logger_info: not found
+ASSERT:'`abcdefghijklmno' != '' expected:<`abcdefghijklmno> but was:<>
+./log4sh_test_ascii_charset.sh: 1: eval: logger_info: not found
+ASSERT:'pqrstuvwxzy{|}~' != '' expected:<pqrstuvwxzy{|}~> but was:<>
+
+Ran 1 test.
+
+FAILED (failures=6)
+= 1
+== bash log4sh_test_ascii_charset.sh
+testAsciiCharset
+./log4sh_test_ascii_charset.sh: line 40: logger_info: command not found
+ASSERT:' !"#$%&'()*+,-./' != '' expected:< !"#$%&'()*+,-./> but was:<>
+./log4sh_test_ascii_charset.sh: line 40: logger_info: command not found
+ASSERT:'0123456789:;<=>?' != '' expected:<0123456789:;<=>?> but was:<>
+./log4sh_test_ascii_charset.sh: line 40: logger_info: command not found
+ASSERT:'@ABCDEFGHIJKLMNO' != '' expected:<@ABCDEFGHIJKLMNO> but was:<>
+./log4sh_test_ascii_charset.sh: line 40: logger_info: command not found
+ASSERT:'PQRSTUVWXYZ[]^_' != '' expected:<PQRSTUVWXYZ[]^_> but was:<>
+./log4sh_test_ascii_charset.sh: line 40: logger_info: command not found
+ASSERT:'`abcdefghijklmno' != '' expected:<`abcdefghijklmno> but was:<>
+./log4sh_test_ascii_charset.sh: line 40: logger_info: command not found
+ASSERT:'pqrstuvwxzy{|}~' != '' expected:<pqrstuvwxzy{|}~> but was:<>
+
+Ran 1 test.
+
+FAILED (failures=6)
+= 1
+== dash log4sh_test_base.sh
+testNothing
+
+Ran 1 test.
+
+OK
+= 0
+== bash log4sh_test_base.sh
+testNothing
+
+Ran 1 test.
+
+OK
+= 0
+== dash log4sh_test_custom_mdc_patterns.sh
+./log4sh_test_custom_mdc_patterns.sh: 123: lib/shunit2: log4sh_resetConfiguration: not found
+./log4sh_test_custom_mdc_patterns.sh: 126: lib/shunit2: logger_setLevel: not found
+./log4sh_test_custom_mdc_patterns.sh: 127: lib/shunit2: logger_addAppender: not found
+./log4sh_test_custom_mdc_patterns.sh: 128: lib/shunit2: appender_setLayout: not found
+shunit2:FATAL setUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 3 tests.
+
+FAILED (failures=1)
+= 2
+== bash log4sh_test_custom_mdc_patterns.sh
+./log4sh_test_custom_mdc_patterns.sh: line 123: log4sh_resetConfiguration: command not found
+./log4sh_test_custom_mdc_patterns.sh: line 126: logger_setLevel: command not found
+./log4sh_test_custom_mdc_patterns.sh: line 127: logger_addAppender: command not found
+./log4sh_test_custom_mdc_patterns.sh: line 128: appender_setLayout: command not found
+shunit2:FATAL setUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 3 tests.
+
+FAILED (failures=1)
+= 2
+== dash log4sh_test_file_appender.sh
+./log4sh_test_file_appender.sh: 182: lib/shunit2: log4sh_resetConfiguration: not found
+shunit2:FATAL setUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 6 tests.
+
+FAILED (failures=1)
+= 2
+== bash log4sh_test_file_appender.sh
+./log4sh_test_file_appender.sh: line 182: log4sh_resetConfiguration: command not found
+shunit2:FATAL setUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 6 tests.
+
+FAILED (failures=1)
+= 2
+== dash log4sh_test_log4j_compatibility.sh
+./log4sh_test_log4j_compatibility.sh: 77: lib/shunit2: log4sh_resetConfiguration: not found
+shunit2:FATAL setUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 2 tests.
+
+FAILED (failures=1)
+= 2
+== bash log4sh_test_log4j_compatibility.sh
+./log4sh_test_log4j_compatibility.sh: line 77: log4sh_resetConfiguration: command not found
+shunit2:FATAL setUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 2 tests.
+
+FAILED (failures=1)
+= 2
+== dash log4sh_test_multiple_appenders.sh
+./log4sh_test_multiple_appenders.sh: 71: lib/shunit2: log4sh_resetConfiguration: not found
+shunit2:FATAL setUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 1 test.
+
+FAILED (failures=1)
+= 2
+== bash log4sh_test_multiple_appenders.sh
+./log4sh_test_multiple_appenders.sh: line 71: log4sh_resetConfiguration: command not found
+shunit2:FATAL setUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 1 test.
+
+FAILED (failures=1)
+= 2
+== dash log4sh_test_pattern_layout.sh
+./log4sh_test_pattern_layout.sh: 227: lib/shunit2: logger_setLevel: not found
+./log4sh_test_pattern_layout.sh: 228: lib/shunit2: appender_setLayout: not found
+shunit2:FATAL oneTimeSetUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 0 tests.
+
+FAILED (failures=1)
+= 2
+== bash log4sh_test_pattern_layout.sh
+./log4sh_test_pattern_layout.sh: line 227: logger_setLevel: command not found
+./log4sh_test_pattern_layout.sh: line 228: appender_setLayout: command not found
+shunit2:FATAL oneTimeSetUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 0 tests.
+
+FAILED (failures=1)
+= 2
+== dash log4sh_test_priority.sh
+testPriorityMatrix
+./log4sh_test_priority.sh: 31: eval: appender_setLevel: not found
+./log4sh_test_priority.sh: 32: eval: appender_activateOptions: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'TRACE' priority appender did not emit a 'TRACE' message
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'TRACE' priority appender did not emit a 'DEBUG' message
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'TRACE' priority appender did not emit a 'INFO' message
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'TRACE' priority appender did not emit a 'WARN' message
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'TRACE' priority appender did not emit a 'ERROR' message
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'TRACE' priority appender did not emit a 'FATAL' message
+./log4sh_test_priority.sh: 31: eval: appender_setLevel: not found
+./log4sh_test_priority.sh: 32: eval: appender_activateOptions: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'DEBUG' priority appender did not emit a 'DEBUG' message
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'DEBUG' priority appender did not emit a 'INFO' message
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'DEBUG' priority appender did not emit a 'WARN' message
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'DEBUG' priority appender did not emit a 'ERROR' message
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'DEBUG' priority appender did not emit a 'FATAL' message
+./log4sh_test_priority.sh: 31: eval: appender_setLevel: not found
+./log4sh_test_priority.sh: 32: eval: appender_activateOptions: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'INFO' priority appender did not emit a 'INFO' message
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'INFO' priority appender did not emit a 'WARN' message
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'INFO' priority appender did not emit a 'ERROR' message
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'INFO' priority appender did not emit a 'FATAL' message
+./log4sh_test_priority.sh: 31: eval: appender_setLevel: not found
+./log4sh_test_priority.sh: 32: eval: appender_activateOptions: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'WARN' priority appender did not emit a 'WARN' message
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'WARN' priority appender did not emit a 'ERROR' message
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'WARN' priority appender did not emit a 'FATAL' message
+./log4sh_test_priority.sh: 31: eval: appender_setLevel: not found
+./log4sh_test_priority.sh: 32: eval: appender_activateOptions: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'ERROR' priority appender did not emit a 'ERROR' message
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'ERROR' priority appender did not emit a 'FATAL' message
+./log4sh_test_priority.sh: 31: eval: appender_setLevel: not found
+./log4sh_test_priority.sh: 32: eval: appender_activateOptions: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+ASSERT:'FATAL' priority appender did not emit a 'FATAL' message
+./log4sh_test_priority.sh: 31: eval: appender_setLevel: not found
+./log4sh_test_priority.sh: 32: eval: appender_activateOptions: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+./log4sh_test_priority.sh: 1: eval: log: not found
+testInvalidPriority
+./log4sh_test_priority.sh: 60: eval: log: not found
+./log4sh_test_priority.sh: 61: eval: LOG4SH_ERROR: parameter not set
+ASSERT:unknown failure encountered running a test
+
+Ran 2 tests.
+
+FAILED (failures=22)
+= 2
+== bash log4sh_test_priority.sh
+testPriorityMatrix
+./log4sh_test_priority.sh: line 31: appender_setLevel: command not found
+./log4sh_test_priority.sh: line 32: appender_activateOptions: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'TRACE' priority appender did not emit a 'TRACE' message
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'TRACE' priority appender did not emit a 'DEBUG' message
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'TRACE' priority appender did not emit a 'INFO' message
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'TRACE' priority appender did not emit a 'WARN' message
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'TRACE' priority appender did not emit a 'ERROR' message
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'TRACE' priority appender did not emit a 'FATAL' message
+./log4sh_test_priority.sh: line 31: appender_setLevel: command not found
+./log4sh_test_priority.sh: line 32: appender_activateOptions: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'DEBUG' priority appender did not emit a 'DEBUG' message
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'DEBUG' priority appender did not emit a 'INFO' message
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'DEBUG' priority appender did not emit a 'WARN' message
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'DEBUG' priority appender did not emit a 'ERROR' message
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'DEBUG' priority appender did not emit a 'FATAL' message
+./log4sh_test_priority.sh: line 31: appender_setLevel: command not found
+./log4sh_test_priority.sh: line 32: appender_activateOptions: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'INFO' priority appender did not emit a 'INFO' message
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'INFO' priority appender did not emit a 'WARN' message
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'INFO' priority appender did not emit a 'ERROR' message
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'INFO' priority appender did not emit a 'FATAL' message
+./log4sh_test_priority.sh: line 31: appender_setLevel: command not found
+./log4sh_test_priority.sh: line 32: appender_activateOptions: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'WARN' priority appender did not emit a 'WARN' message
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'WARN' priority appender did not emit a 'ERROR' message
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'WARN' priority appender did not emit a 'FATAL' message
+./log4sh_test_priority.sh: line 31: appender_setLevel: command not found
+./log4sh_test_priority.sh: line 32: appender_activateOptions: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'ERROR' priority appender did not emit a 'ERROR' message
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'ERROR' priority appender did not emit a 'FATAL' message
+./log4sh_test_priority.sh: line 31: appender_setLevel: command not found
+./log4sh_test_priority.sh: line 32: appender_activateOptions: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+ASSERT:'FATAL' priority appender did not emit a 'FATAL' message
+./log4sh_test_priority.sh: line 31: appender_setLevel: command not found
+./log4sh_test_priority.sh: line 32: appender_activateOptions: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+./log4sh_test_priority.sh: line 41: log: command not found
+testInvalidPriority
+./log4sh_test_priority.sh: line 60: log: command not found
+./log4sh_test_priority.sh: line 62: LOG4SH_ERROR: unbound variable
+ASSERT:unknown failure encountered running a test
+
+Ran 2 tests.
+
+FAILED (failures=22)
+= 2
+== dash log4sh_test_property_config.sh
+./log4sh_test_property_config.sh: 82: lib/shunit2: log4sh_resetConfiguration: not found
+shunit2:FATAL setUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 3 tests.
+
+FAILED (failures=1)
+= 2
+== bash log4sh_test_property_config.sh
+./log4sh_test_property_config.sh: line 82: log4sh_resetConfiguration: command not found
+shunit2:FATAL setUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 3 tests.
+
+FAILED (failures=1)
+= 2
+== dash log4sh_test_rolling_file_appender.sh
+./log4sh_test_rolling_file_appender.sh: 521: lib/shunit2: log4sh_resetConfiguration: not found
+shunit2:FATAL setUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 13 tests.
+
+FAILED (failures=1)
+= 2
+== bash log4sh_test_rolling_file_appender.sh
+./log4sh_test_rolling_file_appender.sh: line 521: log4sh_resetConfiguration: command not found
+shunit2:FATAL setUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 13 tests.
+
+FAILED (failures=1)
+= 2
+== dash log4sh_test_smtp_appender.sh
+./log4sh_test_smtp_appender.sh: 123: lib/shunit2: log4sh_resetConfiguration: not found
+shunit2:FATAL setUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 3 tests.
+
+FAILED (failures=1)
+= 2
+== bash log4sh_test_smtp_appender.sh
+./log4sh_test_smtp_appender.sh: line 123: log4sh_resetConfiguration: command not found
+shunit2:FATAL setUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 3 tests.
+
+FAILED (failures=1)
+= 2
+== dash log4sh_test_syslog_appender.sh
+./log4sh_test_syslog_appender.sh: 245: lib/shunit2: log4sh_resetConfiguration: not found
+shunit2:FATAL setUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 5 tests.
+
+FAILED (failures=1)
+= 2
+== bash log4sh_test_syslog_appender.sh
+./log4sh_test_syslog_appender.sh: line 245: log4sh_resetConfiguration: command not found
+shunit2:FATAL setUp() returned non-zero return code.
+ASSERT:unknown failure encountered running a test
+
+Ran 5 tests.
+
+FAILED (failures=1)
+= 2
+== exit: 0
+== .case/2.sh
+== dash hello_world
+= 1
+== bash hello_world
+= 1
+== dash test-prop
+= 2
+== bash test-prop
+= 127
+hello_world
+log4sh.properties.ex1
+log4sh.properties.ex2
+log4sh.properties.ex3
+== exit: 0
+== .case/3.sh
+INFO|dash|hi
+ERROR|dash|a  b
+DEBUG|dash|yes
+~
+DEBUG
+INFO|bash|hi
+ERROR|bash|a  b
+DEBUG|bash|yes
+~
+DEBUG
+INFO - hi
+ERROR - a  b
+DEBUG - yes
+INFO - hi
+ERROR - a  b
+DEBUG - yes
+== exit: 0
+
+== stderr
+ERROR: could not load (log4sh)
+ERROR: could not load (log4sh)
+dash: 0: cannot open ./test-prop: No such file
+bash: ./test-prop: No such file or directory
+
+== /tmp/l.log 0644 file now
+INFO - hi
+ERROR - a  b
+DEBUG - yes
+INFO - hi
+ERROR - a  b
+DEBUG - yes
+
+== /work/.case 0755 directory now
+== /work/.gitignore 0644 file now
+== /work/.travis.yml 0644 file now
+== /work/CODE_OF_CONDUCT.md 0644 file now
+== /work/CONTRIBUTING.md 0644 file now
+== /work/LICENSE 0644 file now
+== /work/Makefile 0644 file now
+== /work/README-1.5.md 0644 file now
+== /work/README.md 0644 file now
+== /work/bin 0755 directory now
+== /work/bin/docbookPrep.sh 0755 file now
+== /work/bin/extractDocs.pl 0755 file now
+== /work/bin/gen_test_results.sh 0755 file now
+== /work/bin/which 0755 file now
+== /work/build.sh 0755 file now
+== /work/doc 0755 directory now
+== /work/doc/BUILD.txt 0644 file now
+== /work/doc/CHANGES-1.5.md 0644 file now
+== /work/doc/DesignDoc-1.3.txt 0644 file now
+== /work/doc/DesignDoc-1.5.txt 0644 file now
+== /work/doc/FAQ.txt 0644 file now
+== /work/doc/RELEASE.md 0644 file now
+== /work/doc/RELEASE_NOTES-1.5.0.rst 0644 file now
+== /work/doc/TODO.txt 0644 file now
+== /work/doc/coding_standards.txt 0644 file now
+== /work/doc/contributors.txt 0644 file now
+== /work/doc/log4sh.md 0644 file now
+== /work/doc/style.css 0644 file now
+== /work/examples 0755 directory now
+== /work/examples/log4sh.properties.ex1 0644 file now
+== /work/examples/log4sh.properties.ex2 0644 file now
+== /work/examples/log4sh.properties.ex3 0644 file now
+== /work/lib 0755 directory now
+== /work/lib/shlib_relToAbsPath 0644 file now
+== /work/lib/versions 0755 file now
+== /work/log4sh.properties 0644 file now
+log4sh.rootLogger=INFO, out, f
+log4sh.appender.out=ConsoleAppender
+log4sh.appender.out.layout=PatternLayout
+log4sh.appender.out.layout.ConversionPattern=%p|%F|%m%n
+log4sh.appender.f=FileAppender
+log4sh.appender.f.File=/tmp/l.log
+log4sh.appender.f.layout=SimpleLayout
+
+== /work/releases 0755 directory now
+== /work/releases/log4sh-1.5.0.tgz.md5 0644 file now
+== /work/releases/log4sh-1.5.0.tgz.sig 0644 file now
+== /work/test_runner 0755 file now
+== /work/testdata 0755 directory now
+== /work/testdata/ascii_charset.log4sh 0644 file now
+== /work/testdata/file_appender_accessors.log4sh 0644 file now
+== /work/testdata/file_appender_simple.log4sh 0644 file now
+== /work/testdata/file_appender_stderr.log4sh 0644 file now
+== /work/testdata/rolling_file_appender.log4sh 0644 file now
+== /work/testdata/smtp_appender.log4sh 0644 file now
+== /work/testdata/syslog_appender.dat 0644 file now

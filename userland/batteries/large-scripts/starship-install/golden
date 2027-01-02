@@ -1,0 +1,219 @@
+== status
+0
+== stdout
+== .case/1.sh
+
+install.sh [option]
+
+Fetch and install the latest version of starship, if starship is already
+installed it will be updated to the latest version.
+
+Options
+	-V, --verbose
+		Enable verbose output for the installer
+
+	-f, -y, --force, --yes
+		Skip the confirmation prompt during installation
+
+	-p, --platform
+		Override the platform identified by the installer [default: unknown-linux-musl]
+
+	-b, --bin-dir
+		Override the bin installation directory [default: /usr/local/bin]
+
+	-a, --arch
+		Override the architecture identified by the installer [default: aarch64]
+
+	-B, --base-url
+		Override the base URL used for downloading releases [default: https://github.com/starship/starship/releases]
+
+	-v, --version
+		Install a specific version of starship (e.g. v1.2.3) [default: latest]
+
+	-h, --help
+		Display this help message
+
+0
+
+install.sh [option]
+
+Fetch and install the latest version of starship, if starship is already
+installed it will be updated to the latest version.
+
+Options
+	-V, --verbose
+		Enable verbose output for the installer
+
+	-f, -y, --force, --yes
+		Skip the confirmation prompt during installation
+
+	-p, --platform
+		Override the platform identified by the installer [default: unknown-linux-musl]
+
+	-b, --bin-dir
+		Override the bin installation directory [default: /usr/local/bin]
+
+	-a, --arch
+		Override the architecture identified by the installer [default: aarch64]
+
+	-B, --base-url
+		Override the base URL used for downloading releases [default: https://github.com/starship/starship/releases]
+
+	-v, --version
+		Install a specific version of starship (e.g. v1.2.3) [default: latest]
+
+	-h, --help
+		Display this help message
+
+1
+
+  Configuration
+> Bin directory: /tmp/b
+> Platform:      unknown-linux-musl
+> Arch:          aarch64
+
+> Tarball URL: https://github.com/starship/starship/releases/latest/download/starship-aarch64-unknown-linux-musl.tar.gz
+! Bin directory /tmp/b is not in your $PATH
+> Installing Starship, please wait…
+✓ Starship latest installed
+
+> Please follow the steps for your shell to complete the installation:
+  bash
+  Add the following to the end of ~/.bashrc:
+
+	eval "$(starship init bash)"
+
+  zsh
+  Add the following to the end of ~/.zshrc:
+
+	eval "$(starship init zsh)"
+
+  ion
+  Add the following to the end of ~/.config/ion/initrc:
+
+	eval $(starship init ion)
+
+  tcsh
+  Add the following to the end of ~/.tcshrc:
+
+	eval `starship init tcsh`
+
+  xonsh
+  Add the following to the end of ~/.xonshrc:
+
+	execx($(starship init xonsh))
+
+  fish
+  Add the following to the end of ~/.config/fish/config.fish:
+
+	starship init fish | source
+
+  elvish
+  Warning Only elvish v0.17 or higher is supported.
+  And add the following to the end of ~/.config/elvish/rc.elv:
+
+	eval (starship init elvish)
+
+  nushell
+  Warning This will change in the future.
+  Only Nushell v0.96 or higher is supported.
+  And add the following to the end of your nu config file (find it by running $nu.config-path in Nushell):
+
+	mkdir ($nu.data-dir | path join "vendor/autoload")
+        starship init nu | save -f ($nu.data-dir | path join "vendor/autoload/starship.nu")
+
+  PowerShell
+  Add the following to the end of Microsoft.PowerShell_profile.ps1:
+  You can check the location of this file by querying the $PROFILE variable in PowerShell.
+  Typically the path is ~\Documents\PowerShell\Microsoft.PowerShell_profile.ps1 or ~/.config/powershell/Microsoft.PowerShell_profile.ps1 on -Nix.
+
+	Invoke-Expression (&starship init powershell)
+
+  Cmd
+  You need to use Clink (v1.2.30+) with Cmd. Add the following to a file starship.lua and place this file in Clink scripts directory:
+
+	load(io.popen('starship init cmd'):read("*a"))()
+
+
+0
+starship
+
+  Configuration
+> Bin directory: /nosuch
+> Platform:      unknown-linux-musl
+> Arch:          aarch64
+
+> Tarball URL: https://github.com/starship/starship/releases/latest/download/starship-aarch64-unknown-linux-musl.tar.gz
+> Make sure the location exists and is a directory, then try again.
+install.sh [option]
+
+Fetch and install the latest version of starship, if starship is already
+installed it will be updated to the latest version.
+
+Options
+	-V, --verbose
+		Enable verbose output for the installer
+
+	-f, -y, --force, --yes
+		Skip the confirmation prompt during installation
+
+	-p, --platform
+		Override the platform identified by the installer [default: unknown-linux-musl]
+
+	-b, --bin-dir
+		Override the bin installation directory [default: /nosuch]
+
+	-a, --arch
+		Override the architecture identified by the installer [default: aarch64]
+
+	-B, --base-url
+		Override the base URL used for downloading releases [default: https://github.com/starship/starship/releases]
+
+	-v, --version
+		Install a specific version of starship (e.g. v1.2.3) [default: latest]
+
+	-h, --help
+		Display this help message
+
+1
+
+  Configuration
+> Bin directory: /tmp/b
+> Platform:      unknown-linux-musl
+> Arch:          aarch64
+
+> Tarball URL: https://github.com/starship/starship/releases/latest/download/starship-aarch64-unknown-linux-musl.tar.gz
+? Install Starship latest to /tmp/b? [y/N] 1
+
+> If you would like to see a build for your configuration,
+> please create an issue requesting a build for aarch64-nosuch:
+> https://github.com/starship/starship/issues/new/
+
+1
+
+1
+== exit: 0
+
+== stderr
+x Unknown option: --nosuch
+[curl --fail --silent --location --output /tmp/{temporary}.tar.gz https://github.com/starship/starship/releases/latest/download/starship-aarch64-unknown-linux-musl.tar.gz]
+x Installation location /nosuch does not appear to be a directory
+install/install.sh: 275: cannot open /dev/tty: No such device or address
+x Error reading from prompt (please re-run with the '--yes' option)
+x aarch64 builds for nosuch are not yet available for Starship
+
+x Running installation script with non-POSIX `bash` may cause errors.
+x Please use `sh` instead.
+
+== /tmp/b 0755 directory now
+== /tmp/b/starship 0644 file now
+x
+
+== /tmp/q 0755 directory now
+== /tmp/q/starship 0644 file now
+x
+
+== /tmp/{temporary} 0600 file now
+== /work/.case 0755 directory now
+== /work/.case/bin 0755 directory now
+== /work/install 0755 directory now

@@ -1,0 +1,133 @@
+== status
+0
+== stdout
+== .case/1.sh
+tfenv 3.2.2
+  1.6.0 (unknown)
+  1.5.7 (unknown)
+  0.13.7 (unknown)
+Usage: tfenv <command> [<options>]
+
+Commands:
+   install       Install a specific version of Terraform
+   use           Switch a version to use
+   uninstall     Uninstall one or more versions of Terraform
+   list          List all installed versions
+   list-remote   List all installable versions
+   version-name  Print current version
+   init          Update environment to use tfenv correctly.
+   pin           Write the current active version to ./.terraform-version
+
+== exit: 0
+== .case/2.sh
+1.5.7
+Terraform v1.5.7 plan
+  1.6.0 (unknown)
+* 1.5.7 (unknown) (set by /work/version)
+  0.13.7 (unknown)
+== exit: 0
+== .case/3.sh
+Terraform v1.5.7 version
+/work/proj/.terraform-version
+1.5.7
+== exit: 0
+== .case/4.sh
+1.7.0-beta1
+1.6.0
+1.5.7
+1.5.6
+0.13.7
+0.11.15
+latest:^0
+== exit: 0
+== .case/5.sh
+[32m/work/libexec/tfenv-use: Switching default version to v1.6.0[0m
+[32m/work/libexec/tfenv-use: Default version (when not overridden by .terraform-version or TFENV_TERRAFORM_VERSION) is now: 1.6.0[0m
+st 1
+== exit: 0
+== .case/6.sh
+== exit: 0
+
+== stderr
+tfenv 3.2.2
+Usage: tfenv <command> [<options>]
+
+Commands:
+   install       Install a specific version of Terraform
+   use           Switch a version to use
+   uninstall     Uninstall one or more versions of Terraform
+   list          List all installed versions
+   list-remote   List all installable versions
+   version-name  Print current version
+   init          Update environment to use tfenv correctly.
+   pin           Write the current active version to ./.terraform-version
+
+tfenv: No default set. Set with 'tfenv use <version>'
+tfenv: Switching default version to v1.5.7
+tfenv: Default version (when not overridden by .terraform-version or TFENV_TERRAFORM_VERSION) is now: 1.5.7
+tfenv: Pinned version by writing "1.5.7" to /work/proj/.terraform-version
+tfenv: Switching default version to v1.5.7
+tfenv: Default version (when not overridden by .terraform-version or TFENV_TERRAFORM_VERSION) is now: 1.5.7
+tfenv: [ERROR] Failure to resolve version from min-required
+[DEBUG] Sourcing helpers from /work/lib/helpers.sh
+[34mbin/tfenv: DEBUG trap set[0m
+[34mbin/tfenv: Helpers sourced successfully[0m
+[34mbin/tfenv: $PATH does not contain '/work/libexec', prepending and exporting it now[0m
+[34mbin/tfenv: $PATH does not contain '/work/bin', prepending and exporting it now[0m
+[34mbin/tfenv: Setting TFENV_DIR to /work[0m
+[34mbin/tfenv: tfenv argument is: use[0m
+[34mbin/tfenv: Long argument provided: use[0m
+[34mbin/tfenv: Resulting command-path: /work/libexec/tfenv-use[0m
+[34mbin/tfenv: Exec: "/work/libexec/tfenv-use" "1.6.0"[0m
+[34m/work/libexec/tfenv-use: TFENV_HELPERS is set, not sourcing helpers again[0m
+[34m/work/libexec/tfenv-use: $PATH already contains '/work/libexec', not adding it again[0m
+[34m/work/libexec/tfenv-use: $PATH already contains '/work/bin', not adding it again[0m
+[34m/work/libexec/tfenv-use: Looking for a version file in /work[0m
+[34m/work/libexec/tfenv-use: Not found at /work/.terraform-version[0m
+[34m/work/libexec/tfenv-use: Not found at /.terraform-version[0m
+[34m/work/libexec/tfenv-use: No version file found in /work[0m
+[34m/work/libexec/tfenv-use: Looking for a version file in /home/user[0m
+[34m/work/libexec/tfenv-use: Not found at /home/user/.terraform-version[0m
+[34m/work/libexec/tfenv-use: Not found at /home/.terraform-version[0m
+[34m/work/libexec/tfenv-use: Not found at /.terraform-version[0m
+[34m/work/libexec/tfenv-use: No version file found in /home/user[0m
+[34m/work/libexec/tfenv-use: No version file found in search paths. Defaulting to TFENV_CONFIG_DIR: /work/version[0m
+[34m/work/libexec/tfenv-use: Resolving version with: tfenv-resolve-version 1.6.0[0m
+[34m/work/libexec/tfenv-resolve-version: TFENV_HELPERS is set, not sourcing helpers again[0m
+[34m/work/libexec/tfenv-resolve-version: $PATH already contains '/work/libexec', not adding it again[0m
+[34m/work/libexec/tfenv-resolve-version: $PATH already contains '/work/bin', not adding it again[0m
+[34m/work/libexec/tfenv-resolve-version: Version requested on command line: 1.6.0[0m
+[34m/work/libexec/tfenv-resolve-version: Version Requested: 1.6.0[0m
+[34m/work/libexec/tfenv-resolve-version: Version is explicit: 1.6.0. Regex enforces the version: ^1.6.0$[0m
+[34m/work/libexec/tfenv-use: Resolved to: 1.6.0:^1.6.0$[0m
+[34m/work/libexec/tfenv-use: Searching /work/versions/ for latest version matching ^1.6.0$[0m
+[34m/work/libexec/tfenv-use: Found version: 1.6.0[0m
+[34m/work/libexec/tfenv-use: target_path is /work/versions/1.6.0[0m
+[34m/work/libexec/tfenv-use: Saving previous version '1.5.7' to /work/version.prev[0m
+[34m/work/libexec/tfenv-use: Writing "1.6.0" to "/work/version"[0m
+tfenv: Uninstall Terraform v1.5.7
+tfenv: Terraform v1.5.7 is successfully uninstalled
+tfenv: No installed versions of terraform matched '9.9.9:^9.9.9$'. Trying to install a matching version since TFENV_AUTO_INSTALL=true
+tfenv: [ERROR] No versions matching '9.9.9' found in remote
+tfenv: [ERROR] Installing a matching version failed
+tfenv: No installed versions of terraform matched '1.5.0:^1.5.0$'. Trying to install a matching version since TFENV_AUTO_INSTALL=true
+tfenv: [ERROR] No versions matching '1.5.0' found in remote
+tfenv: [ERROR] Installing a matching version failed
+tfenv: Switching default version to v1.6.0
+tfenv: Default version (when not overridden by .terraform-version or TFENV_TERRAFORM_VERSION) is now: 1.6.0
+
+== /work/.case 0755 directory now
+== /work/.case/bin 0755 directory now
+== /work/bin 0755 directory now
+== /work/lib 0755 directory now
+== /work/libexec 0755 directory now
+== /work/proj 0755 directory now
+== /work/version 0644 file now
+1.6.0
+
+== /work/version.prev 0644 file now
+1.5.7
+
+== /work/versions 0755 directory now
+== /work/versions/0.13.7 0755 directory now
+== /work/versions/1.6.0 0755 directory now

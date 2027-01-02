@@ -1,0 +1,56 @@
+== status
+0
+== stdout
+== .case/1.sh
+Usage: jqmd [--out FILE] [ --compile | --eval ] markdownfile [args...]
+
+Run and/or compile code blocks from markdownfile(s) to bash.
+Use a filename of `-` to run or compile from stdin.
+
+Options:
+  -h, --help                Show this help message and exit
+  -c, --compile MDFILE...   Compile MDFILE(s) to bash and output on stdout.
+  -E, --eval MDFILE         Compile one file w/a shelldown-support footer line
+
+64
+== exit: 0
+== .case/2.sh
+{"x":5,"y":"\"z\"","k":[1,2]}
+To process YAML, must have one of: yaml2json, PyYAML, or yaml2json.php
+== exit: 69
+
+== stderr
+ln: failed to create symbolic link 'script/clean': No such file or directory
+ln: failed to create symbolic link 'script/cibuild': No such file or directory
+ln: failed to create symbolic link 'script/setup': No such file or directory
+ln: failed to create symbolic link 'script/server': No such file or directory
+ln: failed to create symbolic link 'script/console': No such file or directory
+ln: failed to create symbolic link 'script/test': No such file or directory
+ln: failed to create symbolic link 'script/update': No such file or directory
+To process YAML, must have one of: yaml2json, PyYAML, or yaml2json.php
+To process YAML, must have one of: yaml2json, PyYAML, or yaml2json.php
+jqmd: unrecognized option: --bad
+
+== /work/.case 0755 directory now
+== /work/bin 0755 directory now
+== /work/t.md 0644 file now
+```json
+{"a":{"b":1}}
+```
+
+```yaml
+c: 2
+```
+
+```jq
+.a.d = (.a.b + 1)
+```
+
+```jq defs
+def f: . + 10;
+```
+
+```jq
+.e = (1|f)
+```
+
