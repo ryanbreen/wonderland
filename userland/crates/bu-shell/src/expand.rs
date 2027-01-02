@@ -313,7 +313,12 @@ impl Shell {
         };
         let ignored = self.ignored_names.as_ref();
         let Some(ignored) = ignored.filter(|ignored| !ignored.is_empty()) else {
-            return pattern::glob(field, &how, &|| self.collation());
+            let mut found = pattern::glob(field, &how, &|| self.collation());
+            if self.dash {
+                // It has the names in the order of their bytes in every locale.
+                found.sort_unstable();
+            }
+            return found;
         };
         how.itself = false;
         let charset = how.rules.charset;

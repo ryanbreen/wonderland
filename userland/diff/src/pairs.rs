@@ -1,4 +1,5 @@
 //! The names that two directories share, and a quick look at the files behind them.
+use bu_collate::Collation;
 use bu_sys::{Child, Entry};
 use std::{
     collections::BTreeMap,
@@ -12,11 +13,19 @@ use std::{
 /// The indices of a name in the lists of two directories.
 pub type Pair = [Option<usize>; 2];
 
-/// Pair the names of two directories, in their order. With FOLD, names that differ only in
+/// Pair the names of two directories, in the order of the locale. With FOLD, names that differ only in
 /// case are a pair too, where neither has one that is the same.
-pub fn pairs(lists: &mut [Vec<Child>; 2], fold: bool) -> Vec<Pair> {
+pub fn pairs(lists: &mut [Vec<Child>; 2], fold: bool, collation: &Collation) -> Vec<Pair> {
+    let compare = |a: &Child, b: &Child| {
+        let (a, b) = (a.name.as_encoded_bytes(), b.name.as_encoded_bytes());
+        let by_locale = match fold {
+            true => std::cmp::Ordering::Equal,
+            false => collation.compare(a, b),
+        };
+        by_locale.then_with(|| a.cmp(b))
+    };
     for list in lists.iter_mut() {
-        list.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        list.sort_unstable_by(compare);
     }
     let [left, right] = &*lists;
     if fold {
@@ -34,7 +43,7 @@ pub fn pairs(lists: &mut [Vec<Child>; 2], fold: bool) -> Vec<Pair> {
             (None, None) => return pairs,
             (Some(_), None) => std::cmp::Ordering::Less,
             (None, Some(_)) => std::cmp::Ordering::Greater,
-            (Some(l), Some(r)) => l.name.cmp(&r.name),
+            (Some(l), Some(r)) => compare(l, r),
         };
         let (l, r) = (order.is_le().then_some(i), order.is_ge().then_some(j));
         i += usize::from(l.is_some());

@@ -94,6 +94,7 @@ pub enum Own {
     StrongRandom,
     Statuses,
     Subshell,
+    WordBreaks,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -123,6 +124,26 @@ impl Own {
         use Own::*;
         let kept = matches!(self, ArgumentCounts | Arguments | CallLines | Sources);
         (kept || matches!(self, Functions | Groups), kept)
+    }
+
+    /// Whether it has a value only from the moment that a script asks for it.
+    fn waits(self) -> bool {
+        use Own::*;
+        matches!(
+            self,
+            Argument0
+                | Command
+                | EpochRealTime
+                | EpochSeconds
+                | HistoryNumber
+                | Line
+                | Process
+                | Random
+                | Seconds
+                | StrongRandom
+                | Subshell
+                | WordBreaks
+        )
     }
 }
 
@@ -401,8 +422,49 @@ impl Shell {
             followed = self.follow(name).0;
             variable = self.variables.get(&followed)?;
         }
+        if let Some(own) = variable.own {
+            self.read.set(self.read.get() | 1 << own as u32);
+        }
+        Some(self.with_computed(variable, use_it))
+    }
+
+    /// What a list of all variables has for this one. Most that the shell computes have
+    /// no value there until a script has asked for one.
+    pub fn with_listed<T>(&self, name: &[u8], use_it: impl FnOnce(&Variable) -> T) -> Option<T> {
+        let variable = self.variables.get(name)?;
+        let empty = match variable.own {
+            _ if variable.reference => None,
+            Some(own) if own.waits() && self.read.get() >> own as u32 & 1 == 0 => {
+                Some(Value::Unset)
+            }
+            Some(own @ (Own::Aliases | Own::Commands)) if self.read.get() >> own as u32 & 1 == 0 => {
+                Some(Value::Map(Map::default()))
+            }
+            Some(own @ (Own::Directories | Own::Groups)) if self.read.get() >> own as u32 & 1 == 0 => {
+                Some(Value::List(BTreeMap::new()))
+            }
+            Some(Own::ArgumentCounts | Own::Arguments)
+                if self.arguments.is_empty() && self.first_arguments.get().is_none() =>
+            {
+                Some(Value::List(BTreeMap::new()))
+            }
+            _ => None,
+        };
+        Some(match empty {
+            None => self.with_computed(variable, use_it),
+            Some(value) => use_it(&Variable {
+                value,
+                // It counts as a number once it has one.
+                integer: variable.integer && variable.own != Some(Own::Seconds),
+                ..variable.clone()
+            }),
+        })
+    }
+
+    /// The variable itself, or what the shell computes for it.
+    pub fn with_computed<T>(&self, variable: &Variable, use_it: impl FnOnce(&Variable) -> T) -> T {
         match variable.own {
-            None => Some(use_it(variable)),
+            None => use_it(variable),
             Some(own) => {
                 let mut computed = Variable {
                     value: self.compute(own, &variable.value),
@@ -412,7 +474,7 @@ impl Shell {
                     // Outside every function it is an array without a value.
                     computed.bare = matches!(&computed.value, Value::List(l) if l.is_empty());
                 }
-                Some(use_it(&computed))
+                use_it(&computed)
             }
         }
     }
@@ -638,6 +700,7 @@ impl Shell {
                     .map(|status| status.to_string().into())
                     .collect(),
             ),
+            Own::WordBreaks => stored.clone(),
             Own::Subshell => text((self.subshells - usize::from(self.outside)).to_string()),
         }
     }
@@ -836,7 +899,12 @@ impl Shell {
                 return Ok(());
             }
             self.set_own(own, &value);
-            return Ok(());
+            if own != Own::Argument0 {
+                self.read.set(self.read.get() | 1 << own as u32);
+            }
+            if own != Own::WordBreaks {
+                return Ok(());
+            }
         }
         let mut value = value;
         if integer {

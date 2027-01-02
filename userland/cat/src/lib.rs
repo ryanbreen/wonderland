@@ -79,13 +79,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         );
     }
     let mut closed_input = false;
-    // Refuse to feed an append redirection from another name for the same file.
     let output = identity(io::stdout());
     let result = bu_diag::stdout(|out| {
         let mut buf = vec![0; BUFFER];
         for path in files {
+            if output.is_some() {
+                out.flush()?;
+            }
             let mut input: Box<dyn Read> = if path == "-" {
-                if output.is_some() && identity(io::stdin()) == output {
+                if feeds_itself(io::stdin(), output) {
                     diag.error("-: input file is output file", 1);
                     failed = true;
                     continue;
@@ -100,11 +102,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 }
             } else {
                 match File::open(path) {
-                    Ok(f)
-                        if output.is_some()
-                            && identity(&f) == output
-                            && f.metadata()?.len() != 0 =>
-                    {
+                    Ok(f) if feeds_itself(&f, output) => {
                         diag.error(
                             format!("{}: input file is output file", bu_diag::input_name(path)),
                             1,
@@ -174,6 +172,29 @@ use std::{
 };
 /// How much is read at a time.
 const BUFFER: usize = 1 << 18;
+/// Whether the input is the output's own file, and has yet to reach the place where the
+/// output writes: it would read what it wrote, again and again.
+fn feeds_itself(input: impl std::os::fd::AsFd, output: Option<(u64, u64)>) -> bool {
+    use std::io::{Seek, SeekFrom};
+    use std::os::fd::AsFd;
+    if output.is_none() || identity(&input) != output {
+        return false;
+    }
+    let place = |fd: std::os::fd::BorrowedFd, from| {
+        let mut file = File::from(fd.try_clone_to_owned().ok()?);
+        file.seek(from).ok()
+    };
+    let out = io::stdout();
+    let appends = bu_sys::change_status(out.as_fd(), 0, 0)
+        .is_ok_and(|flags| flags as u32 & bu_sys::shell::O_APPEND != 0);
+    let from = if appends {
+        SeekFrom::End(0)
+    } else {
+        SeekFrom::Current(0)
+    };
+    place(input.as_fd(), SeekFrom::Current(0)) < place(out.as_fd(), from)
+}
+
 fn identity(fd: impl std::os::fd::AsFd) -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     let m = File::from(fd.as_fd().try_clone_to_owned().ok()?)

@@ -106,13 +106,18 @@ fn evaluate_at(
         reader.token = reader.pos;
         return reader.fail(match next {
             b'=' => "attempted assignment to non-variable",
-            b if b.is_ascii_alphanumeric() || b"_()~!:?".contains(&b) => {
-                "syntax error in expression"
-            }
-            _ => "syntax error: invalid arithmetic operator",
+            b if begins_token(b) => "syntax error in expression",
+            _ => NO_OPERATOR,
         });
     }
     Ok(value)
+}
+
+const NO_OPERATOR: &str = "syntax error: invalid arithmetic operator";
+
+/// Whether an expression can have this byte outside of a name, a number, and a subscript.
+fn begins_token(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b"_()~!:?=*/%+-<>&^|,".contains(&b)
 }
 
 fn is_blank(b: u8) -> bool {
@@ -146,6 +151,15 @@ impl<'a> Reader<'a> {
 
     fn here(&self, operator: &str) -> bool {
         self.text[self.pos..].starts_with(operator.as_bytes())
+    }
+
+    /// What follows a name or a number is read before the value counts for anything.
+    fn look_ahead(&mut self) -> Result<(), Bytes> {
+        if self.peek().is_some_and(|b| !begins_token(b)) {
+            self.token = self.pos;
+            return self.fail(NO_OPERATOR);
+        }
+        Ok(())
     }
 
     fn take(&mut self, operator: &str) -> bool {
@@ -349,6 +363,7 @@ impl<'a> Reader<'a> {
             self.token = self.pos;
             self.pos += name.len();
             let subscript = self.subscript(name)?;
+            self.look_ahead()?;
             let target = self.target(name, subscript, live)?;
             for (operator, step) in [("++", 1), ("--", -1)] {
                 if self.take(operator) {
@@ -359,7 +374,11 @@ impl<'a> Reader<'a> {
             return if live { self.read(&target) } else { Ok(0) };
         }
         match self.peek() {
-            Some(b) if b.is_ascii_digit() => self.number(),
+            Some(b) if b.is_ascii_digit() => {
+                let value = self.number()?;
+                self.look_ahead()?;
+                Ok(value)
+            }
             Some(_) => {
                 self.token = self.pos;
                 self.fail("syntax error: operand expected")

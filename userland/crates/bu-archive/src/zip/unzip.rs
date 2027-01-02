@@ -168,7 +168,9 @@ fn archives(o: &mut Options, talk: &mut Talk, work: &mut Work) -> Result<u8> {
     }
     if several.is_empty() {
         let [name, lower, upper] = names.map(|n| talk.shown(&n));
-        if !opened {
+        if !opened && o.mode == Mode::Pipe {
+            // -p says nothing of its own here, as in the original.
+        } else if !opened {
             let [comma, or]: [&[u8]; 2] = [b", ", b" or "];
             let start = b":  cannot find or open ";
             talk.warn(&[program, start, &name, comma, &lower, or, &upper, b".\n"])?;

@@ -349,7 +349,7 @@ impl Shell {
                 drop(other);
                 self.levels += 1;
                 self.substitutes = true;
-                self.finish_child(|shell| shell.list(list, true));
+                self.finish_child(|shell| shell.undone(|shell| shell.list(list, true)));
             }
             Fork::Parent(pid) => job.join(pid),
         }

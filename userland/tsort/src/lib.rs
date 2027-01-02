@@ -84,8 +84,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut ready: VecDeque<_> = names.iter().map(|&(_, i)| i).collect();
     ready.retain(|&i| graph[i].incoming == 0);
     let mut waiting = names.iter().map(|&(_, i)| i).peekable();
-    // The words that hold back each one, once there is a loop.
-    let mut holders: Vec<VecDeque<usize>> = Vec::new();
+    // The words that hold back each one, by their places in the order of the names, once
+    // there is a loop.
+    let mut holders: Vec<Vec<usize>> = Vec::new();
+    let mut places = vec![0; names.len()];
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
         loop {
@@ -106,42 +108,57 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             };
             failed = true;
             if holders.is_empty() {
-                holders.resize_with(graph.len(), VecDeque::new);
-                for &(_, i) in &names {
+                holders.resize_with(graph.len(), Vec::new);
+                for (place, &(_, i)) in names.iter().enumerate() {
                     for &to in &graph[i].next {
-                        holders[to].push_back(i);
+                        holders[to].push(place);
                     }
+                    places[i] = place;
                 }
             }
-            // Something holds back every word that is left. Going back from one to the next
-            // must come to a word again, even if the first one is behind a loop.
-            let mut chain = Vec::new();
-            let mut seen = HashMap::new();
+            // Something holds back every word that is left. From the first one, go to the next
+            // in the order of the names that holds it back, which starts over after the last
+            // name, and from there again, until one comes for the second time.
+            let mut held = HashMap::new();
             let mut at = first;
-            let start = loop {
-                if let Some(place) = seen.insert(at, chain.len()) {
-                    break place;
+            let from = loop {
+                let after = |&place: &usize| (place + names.len() - places[at] - 1) % names.len();
+                holders[at].retain(|&place| !graph[names[place].1].done);
+                let next = holders[at].iter().copied().min_by_key(after);
+                // No word can wait for nothing here.
+                let Some(next) = next.map(|place| names[place].1) else {
+                    return Ok(());
+                };
+                if held.contains_key(&next) {
+                    break next;
                 }
-                chain.push(at);
-                while holders[at].front().is_some_and(|&from| graph[from].done) {
-                    holders[at].pop_front();
-                }
-                at = holders[at][0];
+                held.insert(next, at);
+                at = next;
             };
+            out.flush()?;
             diag.error(
                 format_args!("{}: input contains a loop:", bu_diag::input_name(path)),
                 1,
             );
             let mut err = std::io::stderr().lock();
-            for &i in std::iter::once(&at).chain(chain[start + 1..].iter().rev()) {
+            let mut shown = at;
+            loop {
                 err.write_all(b"tsort: ")?;
-                err.write_all(words[i])?;
+                err.write_all(words[shown])?;
                 writeln!(err)?;
+                if shown == from {
+                    break;
+                }
+                shown = held[&shown];
             }
-            let from = holders[at][0];
-            holders[at].retain(|&holder| holder != from);
-            graph[from].next.retain(|&to| to != at);
-            graph[at].incoming = holders[at].iter().filter(|&&i| !graph[i].done).count();
+            // Only one of the same pairs goes, the last one.
+            if let Some(last) = graph[from].next.iter().rposition(|&to| to == at) {
+                graph[from].next.remove(last);
+            }
+            if let Some(one) = holders[at].iter().position(|&place| place == places[from]) {
+                holders[at].swap_remove(one);
+            }
+            graph[at].incoming -= 1;
             if graph[at].incoming == 0 {
                 ready.push_back(at);
             }

@@ -116,6 +116,7 @@ def folder(seed):
     items = ["widget", "gadget", "bolt M4", "nut", "câble", "screw, long", "tape 1/2\""]
     quote = lambda s: '"' + s.replace('"', '""') + '"' if re.search('[,"]', s) else s
     f("data/sales.csv", ["date,region,item,qty,price"] + [f"2024-{r.randint(1, 12):02}-{r.randint(1, 28):02},{r.choice(('north', 'south', 'east', 'West', ''))},{quote(r.choice(items))},{r.randrange(1, 50)},{r.randrange(10**4) / 100:.2f}" for _ in range(n)])
+    f("data/few.csv", out[-1][2].decode().split("\n")[:r.randint(5, 14)])
     f("data/people.csv", "\r\n".join(["id,name,city,email"] + [f"{i},{r.choice(NAMES)},{r.choice(CITIES)},u{i}@example.{r.choice(('com', 'org'))}" for i in range(1, 15)]) + "\r\n")
     f("data/stock.tsv", ["sku\tname\tcount\tcost"] + [f"{r.choice('ABC')}-{r.randrange(1000):03}\t{r.choice(items)}\t{r.randrange(500)}\t{r.choice(('', '1.5', '20', '3.25', '100'))}" for _ in range(12)])
     people = [{"id": i, "name": r.choice(NAMES), "email": f"u{i}@example.com", "age": r.choice((None, 17, 25, 31, 42, 64)), "active": r.random() < 0.6, "score": r.choice((0, 1.5, 88.25, 100, -3, 1e3)), "tags": r.sample(("admin", "dev", "ops", "été", "new user"), r.randrange(4)), "address": {"city": r.choice(CITIES), "zip": f"{r.randrange(99999):05}"}, "joined": f"20{r.randint(18, 24)}-{r.randint(1, 12):02}-{r.randint(1, 28):02}T{r.randrange(24):02}:30:00Z"} for i in range(1, r.choice((4, 9, 30)))]
@@ -135,6 +136,7 @@ def folder(seed):
     d("docs")
     f("docs/README.md", f"# Title\n\n{words(20, 60)}\n\n## Usage\n\n* one\n* two `code`\n\n1. {words(3, 9)}\n2. {words(3, 9)}\n\n```sh\nmake all\n```\n\n[link](http://example.com/a_b) and **bold**\n")
     f("docs/unicode.txt", r.sample(LANGS, r.randint(6, 14)))
+    f("few.txt", [words(0, 7) for _ in range(r.randint(4, 9))])
     f("notes.txt", [words(0, 14) if r.random() < 0.85 else "" for _ in range(r.randint(8, 40))])
     f("long.txt", [words(60, 200), "", words(1, 3), "x" * r.choice((80, 500, 9000))])
     f("words.txt", [r.choice(WORDS + NAMES) for _ in range(n * 3)])
@@ -200,7 +202,7 @@ SOURCES = {t: lines_of(s) for t, s in {
     "app": "4 cat ‹app›\n3 grep -h‹¦i¦v¦w¦n¦c¦E› 'ERROR' ‹app›\n1 grep -‹A1¦B1¦C2¦A2 -n¦B2 --no-group-separator› WARN logs/app.log\n1 cat logs/app.log{,.1}\n1 tail -n +‹2-9› logs/app.log\n1 tac logs/app.log",
     "pw": "3 cat etc/passwd\n1 grep -v nologin etc/passwd\n1 cat etc/group\n1 getent passwd root\n1 sort -t: -k3n etc/passwd\n1 cat -- etc/passwd etc/group",
     "csv": "3 cat data/sales.csv\n2 tail -n +2 data/sales.csv\n1 sed 1d data/sales.csv\n1 tr -d '\\r' < data/people.csv\n1 cat data/people.csv",
-    "words": "3 cat words.txt\n2 tr -s ‹' '¦'[:space:]'¦' \\t'› '\\n' < ‹notes.txt¦docs/README.md¦'my notes.txt'›\n1 grep -oE '‹\\w+¦[[:alpha:]]+¦[a-z]{4,}›' ‹txt›\n1 tr -cs 'A-Za-z' '\\n' < ‹txt›\n1 grep -o‹¦w¦i¦b¦n› '‹bre›' ‹txt›\n1 cut -d' ' -f1 ‹txt›\n1 printf '%s\\n' ‹word› b a \"c d\" *.txt\n1 awk '{for(i=1;i<=NF;i++)print $i}' ‹txt›\n1 fold -w‹1-9› ‹txt›\n1 xargs -n1 < notes.txt\n1 strings ‹-n 4¦-t d¦› bytes.bin",
+    "words": "3 cat words.txt\n2 tr -s ‹' '¦'[:space:]'¦' \\t'› '\\n' < ‹notes.txt¦docs/README.md¦'my notes.txt'›\n1 grep -oE '‹\\w+¦[[:alpha:]]+¦[a-z]{4,}›' ‹txt›\n1 tr -cs 'A-Za-z' '\\n' < ‹txt›\n1 grep -o‹¦w¦i¦b¦n› '‹bre›' ‹txt›\n1 cut -d' ' -f1 ‹txt›\n1 printf '%s\\n' ‹word› b a \"c d\" *.txt\n1 awk '{for(i=1;i<=NF;i++)print $i}' ‹txt›\n1 fold -w‹1-9› ‹table.txt¦left.txt¦etc/app.conf›\n1 xargs -n1 < notes.txt\n1 strings ‹-n 4¦-t d¦› bytes.bin",
     "nums": "3 cat numbers.txt\n2 seq ‹1-50›\n1 seq ‹1¦0¦-5› ‹2¦3¦0.5› ‹10-40›\n1 seq -w ‹1-12›\n1 seq -f '%0‹3-5›g' ‹3-9›\n1 seq -s, ‹2-9›\n1 awk -F, 'NR>1{print $(NF-1)}' data/sales.csv\n1 cut -d: -f3 etc/passwd\n1 shuf -i 1-‹5-50› --random-source=bytes.bin\n1 echo ‹1-99› ‹1-99› ‹1-99› | tr ' ' '\\n'\n1 wc -‹l¦c¦w¦m¦L› *.txt\n1 printf '%d\\n' 0x1f 010 \"'a\" 7\n1 factor ‹2-999› ‹1000-99999›\n1 cut -f3 data/stock.tsv\n1 ls | awk '{print length($0)}'",
     "cols": "3 cat table.txt\n2 cat left.txt\n1 cat dates.txt\n1 cat sizes.txt\n1 paste left.txt right.txt\n1 ls -l‹a¦A¦n¦h¦S¦r¦G¦t¦R¦p¦F¦d› ‹--time-style=long-iso ¦--time-style=+%F ¦› src\n1 wc ‹*.txt¦src/*.c¦-l logs/*¦-c *.txt›\n1 join left.txt right.txt\n1 join -a1 -a2 -e- -o 0,1.2,2.2 left.txt right.txt\n1 du -ab ‹dir›\n1 stat -c '%s %A %n %Y' *.txt\n1 find ‹dir› -type f -printf '%s %TY-%Tm %p\\n'\n1 nl ‹txt›\n1 ls -s --block-size=1 src/*.c",
     "names": "5 find ‹dir› ‹¦-type f¦-type d¦-maxdepth ‹1-2›¦-mindepth 1¦-not -path './src/*'› ‹¦-name '‹glob›'¦-iname '*.‹ext›'¦-size +‹1-3›‹k¦c¦›¦-newer notes.txt¦-empty¦-perm -u+x¦-name '*.c' -o -name '*.h'¦! -name '*.txt'¦-mtime +‹1-900›¦-path '*s*' -prune -o -print¦-type l¦-samefile words.txt¦-regex '.*[0-9].*'›\n3 ls‹¦ -1¦ -A¦ -t¦ -S¦ -r¦ -R¦ -X¦ -v¦ -d */¦ -p¦ -F¦ -Q¦ -m¦ -b¦ -C -w 60¦ -x -w 50¦ --group-directories-first¦ -q¦ -N› ‹¦¦src¦pics¦'My Documents'¦logs data›\n2 grep -rl‹¦i¦w¦E¦F› '‹word›' ‹dir›\n1 printf '%s\\n' ‹*¦*.txt¦src/*¦*/¦.[!.]*¦pics/*.???›\n1 find . -name '*.‹ext›' | sort\n1 tar cf - ‹src¦logs¦docs¦'My Documents'› | tar tf -\n1 grep -L 'the' *.txt\n1 cd src && ls\n1 du -a ‹src¦docs› | cut -f2\n1 echo *",
@@ -216,7 +218,7 @@ STAGES = {t: [l.rsplit(" -> ", 1) for l in lines_of(s)] for t, s in {
     "nums": "3 sort -‹n¦rn¦g¦nu¦h› -> nums\n2 awk '{s+=$1} END {‹print s¦print s/NR¦printf \"%.2f\\n\", s¦print NR, s, s/NR›}' -> nums\n2 paste -sd+ ‹-¦› | bc‹¦ -l› -> nums\n1 awk 'NR==1||$1>m{m=$1} END{print m}' -> nums\n1 numfmt --to=‹si¦iec¦iec-i›‹¦ --suffix=B¦ --padding=8¦ --format='%.1f'¦ --round=down› 2>/dev/null -> words\n1 xargs -n‹2-5› -> cols\n1 awk '{print $1 ‹%¦*¦/¦^¦+¦-› ‹2-7›}' -> nums\n1 tr '\\n' ' ' -> text\n1 awk '{printf \"‹fmtnum›\\n\", $1}' -> text\n1 xargs printf '‹fmtnum›\\n' 2>&1 -> text\n1 sed 's/$/*2/' | bc -> nums\n1 awk '{a[NR]=$1} END {print a[int((NR+1)/2)]}' -> nums\n1 sort -n | awk '{a[NR]=$1} END {n=asort(a,b); print b[1], b[n], n}' -> cols\n1 jq -s ‹add¦'add/length'¦'sort|.[0:3]'¦max¦-c 'map(.*2)'¦length› -> text\n1 factor 2>&1 -> text\n1 while read -r n; do echo $((${n%%.*} * 2)); done -> nums\n1 numfmt --grouping -> words\n1 dc -e '? p [z 0 <a p] sa ? p' 2>&1 -> text\n1 ‹head¦tail› -n ‹n› -> nums\n1 awk '$1 > 50 && $1 % 2 == 0' -> nums\n1 pr -‹3¦5› -t -l10 -> text",
     "cols": "4 awk '{print $‹1¦2¦3¦NF¦1, $3¦2, $1¦NF-1›}' -> words\n2 sort -k‹1¦2¦3n¦2,2n¦2nr¦3,3h¦2,2 -k1,1r› -> cols\n2 column -t‹¦¦ -o ' | '¦ -R 2¦ -N a,b,c¦ -J -N a,b¦ -H 1 -N a,b› -> text\n1 tr -s ' ' -> cols\n1 tr -s ' ' '\\t' -> text\n1 cut ‹cutc› -> text\n1 awk 'NR>1 {s+=$‹2¦3›} END {print s}' -> nums\n1 sed -E 's/^([^ ]+) +([^ ]+)/\\2 \\1/' -> cols\n1 awk '{$1=\"\"; print}' -> text\n1 awk '{$2=$2+1; print}' OFS=\"‹\\t¦,¦ ›\" -> text\n1 while read -r a b c; do echo \"$c|$a\"; done -> text\n1 head -n ‹n› -> cols\n1 awk 'NF{NF--}1' -> text\n1 expand -t‹4¦8¦2,10› -> text\n1 unexpand -a‹¦ -t4› -> text\n1 join -‹1 1¦o 1.1,2.2¦v1¦a1› - right.txt 2>&1 -> text\n1 grep -‹v¦i¦c¦w› ‹word› -> cols\n1 sed -n '2,$p' -> cols\n1 uniq -f1 ‹-c¦› -> text\n1 awk '{m[$1]=m[$1] \" \" $2} END {for (k in m) print k \":\" m[k]}' | sort -> text",
     "names": "3 sort‹¦ -r¦ -V¦ -f¦ -t/ -k2¦ -u› -> names\n2 xargs ‹¦-d '\\n' ¦-r ¦-n1 ¦-I{} -d '\\n' ›‹wc -l¦ls -d¦echo¦basename -a¦dirname¦grep -l the¦head -n1¦file -b¦stat -c %s¦md5sum¦cat› 2>&1 -> text\n1 tr '\\n' '\\0' | xargs -0 ‹wc -c¦ls -ld --time-style=+%s¦grep -c e¦printf '[%s]\\n'¦du -b¦sha1sum¦realpath --relative-to=.¦-n2 echo¦cat› 2>&1 -> text\n1 sed 's/.*\\.//' -> words\n1 sed -E 's|.*/||; s/\\.[^.]*$//' -> words\n1 awk -F. 'NF>1 {print $NF}' -> words\n1 awk -F/ '{print NF-1, $NF}' -> counts\n1 while IFS= read -r f; do ‹[ -f \"$f\" ] && echo \"$f\"¦echo \"${f##*/}\"¦echo \"${f%.*}\"¦printf '%s %s\\n' \"$(wc -c < \"$f\" 2>/dev/null)\" \"$f\"¦[[ -d $f ]] && echo \"d $f\" || echo \"- $f\"¦dirname \"$f\"¦echo \"${#f} $f\"¦test -x \"$f\" && echo \"x $f\"›; done -> text\n1 grep -‹v¦E¦i¦c› '‹\\.txt$¦(c|h)$¦s›' -> names\n1 tar cf - ‹¦--sort=name ›-T - 2>/dev/null | tar tvf - | awk '{print $1, $3, $NF}' -> cols\n1 wc -l -> nums\n1 cpio -o‹¦ -H newc› 2>/dev/null | cpio -it‹¦v› 2>&1 | sort -> names\n1 xargs -d '\\n' -I% sh -c 'echo \"$1\" | tr a-z A-Z' _ % -> names\n1 head -n‹n› -> names\n1 nl -> counts\n1 sed 's/[^/]*\\//  /g' -> text",
-    "text": "3 head‹¦ -n ‹n›¦ -c ‹1-300›¦ -n -‹n›› -> text\n2 tail‹¦ -n ‹n›¦ -c ‹1-300›¦ -n +‹n›› -> text\n3 grep ‹¦-i¦-v¦-n¦-c¦-w¦-x¦-in¦-vn¦--color=always¦-m2¦-A1¦-b¦-o¦-T› '‹bre›' -> text\n2 grep -E‹¦i¦v¦o¦n¦c¦ow¦x› '‹ere›' -> text\n1 grep -P‹¦o¦v¦n¦on› '‹pcre›' -> text\n3 sed ‹'s/‹bre›/‹rep›/‹¦g¦2¦gI›'¦-n '/‹bre›/p'¦'/‹bre›/d'¦-E 's/‹ere›/‹rep›/g'¦'‹n›,‹n›d'¦'$d'¦'1!G;h;$!d'¦'y/abc/xyz/'¦'/^$/d'¦-n '$='¦'s/^[ \\t]*//;s/[ \\t]*$//'¦'n;d'¦'/‹bre›/,/‹bre›/s/a/b/'¦-s '1i\\--'¦'2q'¦'0~3a\\==='¦-e '/‹bre›/{' -e 's/$/ <-/' -e '}'¦'$!N;P;D'¦l¦-n l¦'s/\\(.*\\) \\(.*\\)/\\2 \\1/'¦'=' › -> text\n2 tr ‹a-z A-Z¦-d '[:digit:]'¦-s ' '¦-s '\\n'¦' ' '\\n'¦-cd '[:print:]\\n'¦'\\t' ' '¦-d '\\n'¦'\\n' ','¦-c '[:alnum:]' '[\\n*]'› -> text\n1 wc‹¦ -l¦ -w¦ -c¦ -m¦ -L¦ -lw› -> nums\n1 cat -‹n¦A¦b¦s¦E¦T¦v¦ns¦et› -> text\n1 nl ‹-ba¦-bt¦-b'p‹a¦t›'¦-s' '¦-nln¦-i2¦-w3› -> text\n1 fold -‹w ‹5-60›¦sw ‹10-70›¦bw 20› -> text\n1 fmt‹¦ -w ‹10-80›¦ -s¦ -u¦ -t¦ -c› -> text\n1 rev -> text\n1 tac‹¦ -s ' '¦ -b› -> text\n1 cut ‹‹cutc›¦-d' ' -f‹1¦2-¦1,3¦-2›¦-b1-9¦-f1¦-d: -f2 -s¦--complement -c1-3› -> text\n1 awk ‹'NR%2'¦'{print NR\": \"$0}'¦'length > ‹10-70›'¦'{$1=$1}1'¦'NF'¦'/‹a¦e¦[0-9]+›/{n++} END{print n+0}'¦'{gsub(/‹[aeiou]¦ +¦[[:punct:]]›/,\"‹-¦¦<&>›\")}1'¦'{print toupper(substr($0,1,1)) substr($0,2)}'¦'{w+=NF} END{print w, NR}'¦-v n=‹2-5› 'NR%n==1{print \"--\"} {print}'¦'{print $NF}'¦'BEGIN{RS=\"\"}{print NR, $1, NF}'¦'{l[NR%3]=$0} END{for(i=1;i<=3;i++)print l[(NR+i)%3]}'› -> text\n1 ‹base64¦base64 -w‹0-40›¦base32¦xxd -p¦od -An -tx1 -v¦od -c¦xxd¦hexdump -C¦od -tx2z¦od -A d -t u1¦hexdump -e '8/1 \"%02x \" \"\\n\"'› -> text\n1 ‹gzip | gunzip¦gzip -9 | zcat¦xz | xz -d¦zstd -q | zstd -dc¦bzip2 | bzip2 -d¦base64 | base64 -d¦xxd | xxd -r¦openssl enc -base64 | openssl enc -base64 -d¦iconv -f utf-8 -t utf-16 | iconv -f utf-16 -t utf-8¦uuencode -m x 2>/dev/null | uudecode -o - 2>/dev/null¦xxd -p | xxd -r -p¦lzma | unlzma¦iconv -c -t ascii¦iconv -f utf-8 -t ascii//TRANSLIT 2>&1¦split -b 100 - out/p. ; cat out/p.*¦cat > out/t; cat out/t¦tee out/copy | cat› -> text\n1 ‹sum› -> text\n1 column -t -> text\n1 expand -t ‹1-9› -> text\n1 unexpand ‹-a¦--first-only¦-t 4› -> text\n1 paste -‹sd' '¦d'|' - -¦s› ‹¦-› -> text\n1 sort -> text\n1 tee out/‹a¦b› -> text\n1 colrm ‹2-9› ‹10-20› -> text\n1 col -b‹¦x› -> text\n1 ‹sort› -> text\n1 openssl dgst -‹md5¦sha256¦sha1› -> text\n1 pr‹ -h x -l 30 | tail -n +4¦ -t -n¦ -T -o 4¦ -t -2 -w 70¦ -t -d› -> text\n1 dd bs=‹1-50› count=‹1-9› ‹¦skip=1 ¦conv=ucase ¦conv=swab ›iflag=fullblock 2>/dev/null -> text\n1 diff - ‹txt› -> text\n1 cat > out/e; printf '%s\\n' 1,2d 's/a/b/' ,p ‹Q¦w¦wq¦.=› | ed‹¦ -s› out/e 2>&1 -> text\n1 envsubst -> text\n1 tr -d '\\0' | less -> text\n1 sed 's/‹a¦e¦the¦ ›/\\n/' -> text\n1 ts 2>/dev/null | cut -c17- -> text",
+    "text": "3 head‹¦ -n ‹n›¦ -c ‹1-300›¦ -n -‹n›› -> text\n2 tail‹¦ -n ‹n›¦ -c ‹1-300›¦ -n +‹n›› -> text\n3 grep ‹¦-i¦-v¦-n¦-c¦-w¦-x¦-in¦-vn¦--color=always¦-m2¦-A1¦-b¦-o¦-T› '‹bre›' -> text\n2 grep -E‹¦i¦v¦o¦n¦c¦ow¦x› '‹ere›' -> text\n1 grep -P‹¦o¦v¦n¦on› '‹pcre›' -> text\n3 sed ‹'s/‹bre›/‹rep›/‹¦g¦2¦gI›'¦-n '/‹bre›/p'¦'/‹bre›/d'¦-E 's/‹ere›/‹rep›/g'¦'‹n›,‹n›d'¦'$d'¦'1!G;h;$!d'¦'y/abc/xyz/'¦'/^$/d'¦-n '$='¦'s/^[ \\t]*//;s/[ \\t]*$//'¦'n;d'¦'/‹bre›/,/‹bre›/s/a/b/'¦-s '1i\\--'¦'2q'¦'0~3a\\==='¦-e '/‹bre›/{' -e 's/$/ <-/' -e '}'¦'$!N;P;D'¦l¦-n l¦'s/\\(.*\\) \\(.*\\)/\\2 \\1/'¦'=' › -> text\n2 tr ‹a-z A-Z¦-d '[:digit:]'¦-s ' '¦-s '\\n'¦' ' '\\n'¦-cd '[:print:]\\n'¦'\\t' ' '¦-d '\\n'¦'\\n' ','¦-c '[:alnum:]' '[\\n*]'› -> text\n1 wc‹¦ -l¦ -w¦ -c¦ -m¦ -L¦ -lw› -> nums\n1 cat -‹n¦A¦b¦s¦E¦T¦v¦ns¦et› -> text\n1 nl ‹-ba¦-bt¦-b'p‹a¦t›'¦-s' '¦-nln¦-i2¦-w3› -> text\n1 fold -‹w ‹5-60›¦sw ‹10-70›¦bw 20› -> text\n1 fmt‹¦ -w ‹10-80›¦ -s¦ -u¦ -t¦ -c› -> text\n1 rev -> text\n1 tac‹¦ -s ' '¦ -b› -> text\n1 cut ‹‹cutc›¦-d' ' -f‹1¦2-¦1,3¦-2›¦-b1-9¦-f1¦-d: -f2 -s¦--complement -c1-3› -> text\n1 awk ‹'NR%2'¦'{print NR\": \"$0}'¦'length > ‹10-70›'¦'{$1=$1}1'¦'NF'¦'/‹a¦e¦[0-9]+›/{n++} END{print n+0}'¦'{gsub(/‹[aeiou]¦ +¦[[:punct:]]›/,\"‹-¦¦<&>›\")}1'¦'{print toupper(substr($0,1,1)) substr($0,2)}'¦'{w+=NF} END{print w, NR}'¦-v n=‹2-5› 'NR%n==1{print \"--\"} {print}'¦'{print $NF}'¦'BEGIN{RS=\"\"}{print NR, $1, NF}'¦'{l[NR%3]=$0} END{for(i=1;i<=3;i++)print l[(NR+i)%3]}'› -> text\n1 ‹base64¦base64 -w‹0-40›¦base32¦xxd -p¦od -An -tx1 -v¦od -c¦xxd¦hexdump -C¦od -tx2z¦od -A d -t u1¦hexdump -e '8/1 \"%02x \" \"\\n\"'› -> text\n1 ‹gzip | gunzip¦gzip -9 | zcat¦xz | xz -d¦zstd -q | zstd -dc¦bzip2 | bzip2 -d¦base64 | base64 -d¦xxd | xxd -r¦openssl enc -base64 | openssl enc -base64 -d¦iconv -f utf-8 -t utf-16 | iconv -f utf-16 -t utf-8¦uuencode -m x 2>/dev/null | uudecode -o - 2>/dev/null¦xxd -p | xxd -r -p¦lzma | unlzma¦iconv -c -t ascii¦iconv -f utf-8 -t ascii//TRANSLIT 2>&1¦split -b 100 - out/p. ; cat out/p.*¦cat > out/t; cat out/t¦tee out/copy | cat› -> text\n1 ‹sum› -> text\n1 column -t -> text\n1 expand -t ‹1-9› -> text\n1 unexpand ‹-a¦--first-only¦-t 4› -> text\n1 paste -‹sd' '¦d'|' - -¦s› ‹¦-› -> text\n1 sort -> text\n1 tee out/‹a¦b› -> text\n1 colrm ‹2-9› ‹10-20› -> text\n1 col -b‹¦x› -> text\n1 ‹sort› -> text\n1 openssl dgst -‹md5¦sha256¦sha1› -> text\n1 pr‹ -h x -l 30 | tail -n +4¦ -t -n¦ -T -o 4¦ -t -2 -w 70¦ -t -d› -> text\n1 dd bs=‹1-50› count=‹1-9› ‹¦skip=1 ¦conv=ucase ¦conv=swab ›iflag=fullblock 2>/dev/null -> text\n1 diff - ‹txt› -> text\n1 { t=$(mktemp); cat > $t; printf '%s\\n' 1,2d 's/a/b/' ,p ‹Q¦w¦wq¦.=› | ed‹¦ -s› $t 2>&1; rm $t; } -> text\n1 envsubst -> text\n1 tr -d '\\0' | less -> text\n1 sed 's/‹a¦e¦the¦ ›/\\n/' -> text\n1 ts 2>/dev/null | cut -c17- -> text",
 }.items()}
 SINKS = lines_of("""
 4 > out/r.txt; cat out/r.txt
@@ -229,7 +231,7 @@ SINKS = lines_of("""
 1 | (read a b; echo "$b"; tail -n1)
 1 | xargs -d '\\n' printf '%s;'
 1 | mapfile -t m; echo "${#m[@]}"
-1 | tar cf - -T - 2>/dev/null | tar xf - -C out 2>/dev/null; find out | sort
+1 | sed 's,^/*,,' | tar cf - -T - 2>/dev/null | tar xf - -C out 2>/dev/null; find out | sort
 1 | tee >(sort > out/s) > out/u; sleep 0.05; cmp out/s out/u | head -c 30
 1 && echo yes || echo no
 1 | cat > "out/a b.txt"; ls -l --time-style=+ out
@@ -249,9 +251,9 @@ WHOLE = lines_of("""
 2 diff -u src/util.c src/util.h > out/p; cp src/util.c out/u.c; patch ‹¦-s ¦-b ¦--dry-run ›out/u.c out/p; ‹cmp out/u.c src/util.h¦patch -R out/u.c out/p; cmp out/u.c src/util.c¦ls out›
 2 find . -name '*.‹c¦txt¦h¦sh›' -exec ‹grep -l ‹the¦a› {} +¦wc -l {} +¦basename {} \\;¦sh -c 'for f; do echo "${f%.*}"; done' _ {} +¦ls -l --time-style=+ {} \\;¦head -n1 {} +¦cp -t out {} +› | sort
 2 for f in ‹*.txt¦src/*¦*¦pics/*¦logs/*.log›; do ‹[ -s "$f" ] || continue; echo "$f: $(wc -l < "$f")"¦cp "$f" out/"${f##*/}.bak"¦mv "$f" "out/$(basename "$f" | tr ' A-Z' '_a-z')"¦gzip -k "$f"¦echo ${f%.*}¦head -n1 "$f" | tr -d '\\0'¦stat -c '%n %s %F' "$f"¦ln -s "../$f" out/¦[ "$f" -nt notes.txt ] && echo "$f"›; done 2>&1‹¦; ls -l --time-style=+ out› | sort
-2 cp -‹r¦a¦rL¦rp¦rs¦al¦ru› ‹src¦docs¦'My Documents'¦logs src›‹¦/.› out‹¦/new› 2>&1; find out -printf '%y %m %n %s %f %l\\n' | sort; diff -r src out/src 2>&1 | head
+2 cp -‹r¦a¦rL¦rp¦rs¦al¦ru› ‹src¦docs¦'My Documents'¦logs src›‹¦/.› out‹¦/new› 2>&1 | sort; find out -printf '%y %m %n %s %f %l\\n' | sort; diff -r src out/src 2>&1 | head
 1 rsync -a‹v¦¦r -n -i¦ --delete -i¦ --exclude='*.c' -i› src/ out/ | sed '/bytes/d;/speedup/d'; rsync -ai src/ out/; ls -R out
-1 zip -qr out/a.zip ‹src¦'My Documents'¦*.txt¦docs -x '*.md'› && unzip -‹l¦Z1¦qo› out/a.zip ‹¦-d out› | sed 's/20..-..-.. ..:../T/'; unzip -p out/a.zip ‹'*.c'¦'*.txt'› | wc; find out | sort
+1 zip -qr out/a.zip ‹src¦'My Documents'¦*.txt¦docs -x '*.md'› && unzip -‹l¦Z1¦qo› out/a.zip ‹¦-d out› | sed 's/20..-..-.. ..:../T/' | sort; unzip -p out/a.zip ‹'*.c'¦'*.txt'› | wc; find out | sort
 1 find src docs -depth -print | cpio -pd‹m¦u¦v› out 2>&1 | sort; find out -type f | sort | xargs cat | md5sum
 1 cat ‹src/main.c¦notes.txt› | openssl enc -aes-256-cbc -pbkdf2 -k secret | openssl enc -d -aes-256-cbc -pbkdf2 -k secret | cmp - ‹src/main.c¦notes.txt› && echo same
 1 sed -i‹¦.bak¦ -E› ‹'s/‹a¦the›/‹rep›/g'¦'/^$/d'¦'1i\\top'¦'$a\\end'¦'2d'› ‹notes.txt src/*.c¦'my notes.txt'¦link.txt¦*.txt›; ls -l --time-style=+ *.txt* | head -30; md5sum *.txt src/*
@@ -336,7 +338,8 @@ STATEMENTS = lines_of("""
 1 trap 'echo got' USR1; kill -USR1 $$; echo after
 1 eval "‹sv›=\\"‹word›\\"; echo \\$‹sv›"
 1 eval 'echo ‹exp›'
-1 set ‹-e¦-u¦+e¦+u¦-f¦+f¦-x¦+x¦-eu¦-n¦-v¦-a¦-C›
+1 set ‹-e¦-u¦+e¦+u¦-f¦+f¦-x¦+x¦-eu¦-v¦-a¦-C›
+1 (set -n; ‹out›)
 1 unset ‹sv›
 1 readonly R=‹word›; (R=2) 2>/dev/null; echo "$? $R"
 1 ‹wsrc› > out/list‹¦; sort -o out/list out/list¦; wc -l out/list¦; cmp out/list words.txt›
@@ -396,12 +399,12 @@ BASH = lines_of("""
 """)
 BLOCKS = lines_of("""
 3 for ‹sv› in ‹‹glob›¦a b "c d"¦"$@"¦$(seq ‹2-4›)¦$‹sv›¦"$‹sv›" x¦$(‹wsrc› | head -n 3)›; do§§done‹end›
-2 while IFS=‹¦ :¦,› read -r ‹sv›‹¦ ‹sv›¦ rest›; do§§done < ‹‹txt›¦etc/passwd¦data/sales.csv› | head -n ‹3-9›
+2 while IFS=‹¦:¦,› read -r ‹sv›‹¦ ‹sv›¦ rest›; do§§done < ‹few.txt¦few.txt¦etc/app.conf¦data/few.csv› | head -n ‹3-9›
 2 if [ ‹test› ]; then§§fi
 1 if [ ‹test› ]; then§echo yes§else⏎echo "no ‹exp›"⏎fi
 1 if ‹grep -q ‹word› ‹txt›¦! true¦cmp -s notes.txt words.txt¦cd nosuch 2>/dev/null›; then§§elif [ ‹test› ]; then⏎echo elif⏎else⏎echo else⏎fi
-2 i=0; while [ "$i" -lt ‹2-5› ]; do§§i=$((i+1))⏎done‹end›
-1 until [ "${i:-9}" -ge ‹2-5› ]; do§§i=$((i+1))⏎done
+2 ¿=0; while [ "$¿" -lt ‹2-5› ]; do⏎¿=$((¿+1)) i=$¿§§done‹end›
+1 ¿=0; until [ "$¿" -ge ‹2-5› ]; do⏎¿=$((¿+1)); i=$¿§§done
 2 case "$‹sv›" in⏎‹pat›|‹word›)§§;;⏎[0-9]*) echo num ;;⏎"") echo empty ;;⏎*) echo "other $‹sv›" ;;⏎esac
 1 (§§)‹end›
 1 {§§}‹end›
@@ -409,11 +412,11 @@ BLOCKS = lines_of("""
 1 for ‹sv› in 1 2 3 4; do⏎[ "$‹sv›" = ‹1-4› ] && ‹continue¦break¦exit 4¦continue 2›§§done
 """)
 BBLOCKS = lines_of("""
-2 for ((i = ‹0-3›; i < ‹4-7›; i++)); do§§done‹end›
+2 for ((¿ = ‹0-3›; ¿ < ‹4-7›; ¿++)); do⏎i=$¿§§done‹end›
 2 if [[ ‹btest› ]]; then§§else⏎echo not⏎fi
-1 while (( n-- > ‹0-5› )) && (( count++ < 6 )); do§§done
+1 ¿=‹4-9›; while (( ¿-- > ‹0-5› )) && (( count++ < 20 )); do⏎n=$¿§§done
 1 for ‹sv› in "${‹av›[§]}" {1..2}; do§§done‹end›
-1 while IFS=, read -r date region item qty price; do⏎[[ $qty =~ ^[0-9]+$ ]] || continue⏎map[${region:-none}]=$(( ${map[${region:-none}]:-0} + qty ))§§done < data/sales.csv
+1 while IFS=, read -r date region item qty price; do⏎[[ $qty =~ ^[0-9]+$ ]] || continue⏎map[${region:-none}]=$(( ${map[${region:-none}]:-0} + qty ))§§done < data/few.csv
 1 if (( ‹bar› )); then§§fi
 1 function g1 {⏎local -a v=("$@")§§}; g1 ‹word› "‹str›"
 """)
@@ -430,7 +433,7 @@ done; shift $((OPTIND - 1)); echo "left $# $*"
 
 def block(r, bash, depth=0):
     if r.random() < (0.22 if depth < 3 else 0):
-        head, first, *tail = x(r, r.choice(BBLOCKS if bash and r.random() < 0.4 else BLOCKS)).split("§")
+        head, first, *tail = x(r, r.choice(BBLOCKS if bash and r.random() < 0.4 else BLOCKS)).replace("¿", f"q{r.randint(1, 99)}").split("§")
         inner = [block(r, bash, depth + 1) for _ in range(r.choice((1, 1, 2, 2, 3)))]
         return (head, ([first] if first else []) + inner, "\n".join(tail))
     return x(r, r.choice(BASH if bash and r.random() < 0.45 else STATEMENTS))
@@ -484,7 +487,7 @@ def awk(r):
         return x(r, "‹ast›")
     for _ in range(r.choice((1, 2, 3, 4, 6, 9, 14))):
         nodes.append((x(r, "‹¦‹cond›¦‹cond›¦NR == ‹1-20›¦NR == ‹1-9›, /‹are›/¦/‹are›/¦FNR > 1¦NR % ‹2-5› == 0¦/‹are›/, /‹are›/¦!seen[‹sf›]++› {"), [rule(0) for _ in range(r.choice((1, 2, 2, 3, 5)))], "}"))
-    nodes.append(("END {", [x(r, "‹aend›") for _ in range(r.choice((1, 2, 3, 5)))], "}"))
+    nodes.append(("END {", [x(r, "‹aend›") for _ in range(r.choice((1, 2, 3, 5)))] + ['close("sort")'], "}"))
     files = [data] + ([r.choice(list(AWKDATA))] if r.random() < 0.15 else [])
     return nodes, ["/usr/bin/" + r.choice(("awk", "awk", "gawk")), "-f", "/p/s"] + (["-v", x(r, "x=‹1-9›")] if r.random() < 0.1 else []) + files
 

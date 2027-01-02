@@ -528,6 +528,7 @@ pub fn leave(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     // The action for EXIT sees the statuses of the pipeline before `exit`.
     shell.halted = true;
+    shell.leaves = true;
     Err(Unwind::Exit)
 }
 

@@ -1,9 +1,11 @@
 //! stdbuf(1) exports canonical decimal byte counts or L. Keep ordinary
 //! streams on their existing paths when the caller makes no request.
 use std::{
+    cell::RefCell,
     fs::File,
     io::{self, BufRead, LineWriter, Read, Write},
     os::fd::AsFd,
+    rc::Rc,
     sync::{Arc, Mutex, OnceLock},
 };
 
@@ -102,8 +104,31 @@ impl<W: Write> Drop for Block<W> {
 /// The size of a block, unless somebody asks for another one.
 const USUAL: usize = 8192;
 
+/// The block that `standard_output` fills, for a message that must come after it.
+trait Held {
+    fn send(&self);
+}
+impl<W: Write> Held for RefCell<Block<W>> {
+    fn send(&self) {
+        if let Ok(mut block) = self.try_borrow_mut() {
+            // What cannot be written is an error of the next write.
+            let _ = block.send();
+        }
+    }
+}
+thread_local! {
+    static HELD: RefCell<Option<Rc<dyn Held>>> = const { RefCell::new(None) };
+}
+/// Write what standard output holds, so that a message comes in its place where both go to
+/// one file or terminal.
+pub fn send_held() {
+    if let Some(held) = HELD.with(|held| held.borrow().clone()) {
+        held.send();
+    }
+}
+
 pub enum Output<W: Write> {
-    Block(Block<W>),
+    Block(Rc<RefCell<Block<W>>>),
     Line(LineWriter<W>),
 }
 impl<W: Write> Output<W> {
@@ -120,26 +145,26 @@ impl<W: Write> Output<W> {
         let asked = size(&mode);
         let mut block = Block::new(asked.unwrap_or(USUAL), sink);
         block.grows = asked.is_none() && key == "_STDBUF_O";
-        Self::Block(block)
+        Self::Block(Rc::new(RefCell::new(block)))
     }
 }
 impl<W: Write> Write for Output<W> {
     fn write(&mut self, b: &[u8]) -> io::Result<usize> {
         match self {
-            Self::Block(w) => w.write(b),
+            Self::Block(w) => w.borrow_mut().write(b),
             Self::Line(w) => w.write(b),
         }
     }
     #[inline]
     fn write_all(&mut self, b: &[u8]) -> io::Result<()> {
         match self {
-            Self::Block(w) => w.write_all(b),
+            Self::Block(w) => w.borrow_mut().write_all(b),
             Self::Line(w) => w.write_all(b),
         }
     }
     fn flush(&mut self) -> io::Result<()> {
         match self {
-            Self::Block(w) => w.flush(),
+            Self::Block(w) => w.borrow_mut().flush(),
             Self::Line(w) => w.flush(),
         }
     }
@@ -147,16 +172,21 @@ impl<W: Write> Write for Output<W> {
 pub fn stderr() -> io::Result<Output<bu_sys::Shown<io::StderrLock<'static>>>> {
     Ok(Output::new(bu_sys::stderr()?, "_STDBUF_E", "0"))
 }
-pub fn standard_output<W: Write>(
+pub fn standard_output<W: Write + 'static>(
     sink: W,
     f: impl FnOnce(&mut Output<W>) -> io::Result<()>,
 ) -> io::Result<()> {
     let _lock = io::stdout().lock();
     let mut out = Output::stdout(sink);
+    let outer = match &out {
+        Output::Block(block) => HELD.replace(Some(block.clone())),
+        Output::Line(_) => None,
+    };
     let result = f(&mut out).and(out.flush());
     // After an error, nothing more is written.
-    if let Output::Block(w) = &mut out {
-        w.len = 0;
+    if let Output::Block(w) = &out {
+        w.borrow_mut().len = 0;
+        HELD.replace(outer);
     }
     result
 }

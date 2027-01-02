@@ -405,7 +405,7 @@ fn settle(e: &mut Member, level: u8, text: bool) {
 fn store(e: &mut Member) {
     e.method = 0;
     e.needed = 10;
-    e.flags = 0;
+    e.flags &= super::update::UTF8;
 }
 
 /// Text has a character that is neither a control nor only a separator, and

@@ -431,15 +431,16 @@ impl Paragraph {
                     break;
                 }
             }
-            if self.words.len() == WORDS {
-                self.print_part(opts, out, col)?;
-            }
             let mut next = col;
             let mut tabs = false;
             take_while(input, blank, |blanks| {
                 next = column(next, blanks);
                 tabs |= blanks.contains(&b'\t');
             })?;
+            // The column is the one after the blanks.
+            if self.words.len() == WORDS {
+                self.print_part(opts, out, next)?;
+            }
             self.tabs |= tabs;
             last = line_end(input)?;
             let word = Word::new(self.held, &self.text[self.held..], next - col, last, opts);

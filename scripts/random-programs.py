@@ -10,7 +10,7 @@ SEED gives the same programs each time. It runs as root in a Debian container wi
 commands under the names that Debian uses, and it starts each program as the user with the number 1000, without a
 network, in a folder of its own. For a week's round, with the folder OURS from `sh scripts/install.sh OURS`:
 
-    docker run --rm --cap-add SYS_ADMIN --tmpfs /t:size=1500m -v OURS:/ours:ro -v "$PWD/scripts:/s0:ro" IMAGE \\
+    docker run --rm --cap-add SYS_ADMIN --cap-add NET_ADMIN --tmpfs /t:size=1500m -v OURS:/ours:ro -v "$PWD/scripts:/s0:ro" IMAGE \\
         python3 /s0/random-programs.py all "$(date +%G%V)" 50000
 
 A copy of what passes between two commands of a pipeline is kept, so the first command that differs is known. What
@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import random_programs_text as text  # noqa: E402
 
 ROOT, NEUTRAL = "/t", "/neutral"
-LIMIT, ORDER = 10, "HPXTOE"
+LIMIT, ORDER = 5, "HPXTOE"
 libc = ctypes.CDLL(None, use_errno=True)
 NEWNS, NEWPID, NEWNET, NEWIPC = 0x20000, 0x20000000, 0x40000000, 0x8000000
 
@@ -77,7 +77,7 @@ def opened(data, depth=0):
     if data.startswith(b"PK\x03\x04"):
         try:
             z = zipfile.ZipFile(io.BytesIO(data))
-            return b"ZIP " + repr([(i.filename, z.read(i), i.external_attr) for i in z.infolist()]).encode()
+            return b"ZIP " + repr(sorted((i.filename, z.read(i), i.external_attr) for i in z.infolist())).encode()
         except Exception as e:
             return b"ZIP " + repr(e).encode()
     return data
@@ -266,6 +266,7 @@ class Box:
             with open(f"{where}.s/{n}", "rb") as f:
                 got[n] = opened(f.read(1 << 25))
                 got[n] = re.sub(rb"\b141\b", b"0", got[n])  # whether a writer learns that its reader left is chance
+                got[n] = re.sub(rb"(?m)^(\++ p=)\d+$", rb"\1N", got[n])
         tree = describe(where, look(where), self.pristine[name], began)
         tree[b"/tmp"] = len(os.listdir(where + ".tmp"))
         status = 0 if status == 141 else status
@@ -298,7 +299,7 @@ class Box:
         b["step"] = next((n for n in sorted((n for n in {*a, *b} if n.isdigit()), key=int) if a.get(n) != b.get(n)), None)
         if a["out"] != b["out"] or b["step"]:
             kinds += "O"
-        if a["err"] != b["err"] and not b"Usage: " in a["err"]:
+        if a["err"] != b["err"] and not b"Usage: " in a["err"] and not (b"+ " in a["err"] and sorted(a["err"].split(b"\n")) == sorted(b["err"].split(b"\n"))):  # the traces of a pipeline come in any order
             kinds += "E"
         return "".join(sorted(kinds, key=ORDER.index)), a, b
 
@@ -307,16 +308,16 @@ class Box:
 
     def shorten(self, prog, kinds, step=None, budget=300):
         """Take away lines, then words, then characters, as long as the same kind of difference stays."""
-        best, left = prog, budget
+        best, left, until = prog, budget, time.time() + 30
         errors = lambda a: {blur(l.decode("utf-8", "replace")) for l in a["err"].split(b"\n")}
         known = errors(self.both(prog)[0])
 
         def attempt(nodes):
             nonlocal best, left
-            left -= 1
+            left = left - 1 if time.time() < until else 0
             new = {**best, "nodes": nodes}
-            k, a, _ = self.differs(new)
-            if k and k[0] == kinds[0] and errors(a) <= known:
+            k, a, b = self.differs(new)
+            if k and k[0] == kinds[0] and errors(a) <= known and not purpose(new, k, a, b):
                 best = new
                 return True
             return False
@@ -346,7 +347,7 @@ class Box:
                     if attempt(nodes):
                         again = True
                         break
-        left = max(left, 0) + budget // 2
+        left, until = max(left, 0) + budget // 2, until + 15
         for split in (r"\s*[^\s]+", r"[^\w\s]|\w+|\s+", r"(?s).")[:3 if budget > 400 else 2]:
             for path in reversed(list(walk(best["nodes"]))):
                 for which in (0, 2):
@@ -425,6 +426,31 @@ def first(a, b):
     return "", None, None
 
 
+# What our commands do otherwise on purpose, as their pages say: the command, what such a difference shows, and why.
+PURPOSE = (
+    ("fold|expand|unexpand|pr|rev|colrm", r"\\x[c-f][0-9a-f]|fgetwc", "columns and characters of UTF-8 in every locale"),
+    ("col", r"\\xcc", "a mark stays with its letter"),
+    ("numfmt", r"\d\.\d", "the decimal number that is written is rounded"),
+    ("sed", r"\\xff", "a part of a character has no capital"),
+    ("file", "OpenPGP|Public Key", "a name for random bytes"),
+    ("dc", "dc: dc:", "the name of the program comes once"),
+    ("col", "theirs: b''", "the last line can lack its end"),
+    (r"[a-z]\w*", r"Usage: [^|]*ours: b\"(Try '|\w+: )", "a plain message about wrong use"),
+)
+
+
+def purpose(prog, kinds, a, b):
+    """Why a difference is on purpose, if it is."""
+    r = record(prog, kinds, a, b)
+    shown = "\n".join(r["diff"])
+    if prog["kind"] == "sed" and kinds == "T" and a["status"] in (1, 2, 4):
+        return "a script with an error makes no file"
+    lines = lambda x: [re.sub(rb"(line |err )\d+", rb"\1N", x[n]) for n in ("out", "err")]
+    if prog["argv"][0].endswith("bash") and "T" not in kinds and a["status"] == b["status"] and lines(a) == lines(b):
+        return "the numbers of the lines after a pipeline in a group"
+    return next((why for name, what, why in PURPOSE if re.search(rf"(?<![\w./-])({name})(?![\w./])", r["culprit"]) and re.search(what, shown)), None)
+
+
 def record(prog, kinds, a, b):
     out = {"kinds": kinds, "id": prog["id"], "run": f"{os.path.basename(prog['argv'][0])} {' '.join(prog['argv'][1:])}", "lc": prog["env"]["LC_ALL"], "tz": prog["env"]["TZ"], "folder": prog["folder"], "text": source(prog), "diff": []}
     if a["status"] != b["status"]:
@@ -443,6 +469,7 @@ def record(prog, kinds, a, b):
         culprit = source(prog).split(f"/n/tee -p /s/{b['step']} ")[0].rsplit("/s/", 1)[-1]
     words = re.findall(r"(?<![\w./-])[a-z][a-z0-9_-]+(?![\w/.])", culprit or source(prog))
     names = [w for w in words if os.path.exists("/usr/bin/" + w)] if prog["kind"] in ("pipe", "script") else re.findall(r"\b[a-z]\w+\b", source(prog))
+    out["culprit"] = culprit or source(prog)
     message = blur(out["diff"][-2] + "/" + out["diff"][-1])[:150] if kinds[0] in "E" and len(out["diff"]) > 1 else ""
     out["group"] = f"{prog['kind']} {kinds[0]} {' '.join(dict.fromkeys(names))[:60] or blur(source(prog))[:60]} {message}".strip()
     return out
@@ -455,18 +482,19 @@ def work(job):
     for i in range(count):
         kind = kinds_of[i % len(kinds_of)]
         prog = text.program(kind, seed, number, i)
-        if time.time() - globals().get("LAST", 1e12) > 1.5: print("SLOW", round(time.time() - LAST, 1), source(OLD)[:500], file=sys.stderr)
-        globals()["LAST"], globals()["OLD"] = time.time(), prog
         stats[kind] += 1
         try:
             kinds, a, b = box.differs(prog)
+            stats["ended by the limit in Debian's"] += a["status"] == "hang"
             if b["used"] > 2 * a["used"] + 0.1 and a["status"] == b["status"]:
                 slow.append((round(a["used"], 2), round(b["used"], 2), prog["id"], source(prog)))
             if not kinds:
                 continue
             if any(not box.steady(prog) for _ in range(4 if kinds == "E" else 2)) or not (again := box.differs(prog))[0] or again[0][0] != kinds[0]:
                 stats["unsteady " + kind] += 1
-                print("UNSTEADY", kinds, source(prog)[:600], record(prog, kinds, a, b)["diff"][:4], file=sys.stderr)
+                continue
+            if why := purpose(prog, kinds, a, b):
+                stats[f"on purpose ({why})"] += 1
                 continue
             stats["differ " + kind] += 1
             small = prog
@@ -481,7 +509,6 @@ def work(job):
             groups.setdefault(new["group"], []).append(new)
         except Exception as e:
             stats["broken"] += 1
-            import traceback; traceback.print_exc()
             print(f"broken: {prog['id']}: {e!r}", file=sys.stderr, flush=True)
             box = Box(number, ours)
     return stats, groups, slow
@@ -495,7 +522,8 @@ def main():
     for d in ("/w", "/p", "/s", "/n"):
         os.makedirs(d, exist_ok=True)
     for n in ("tee", "gzip", "xz", "zstd", "bzip2"):
-        shutil.copy("/usr/bin/" + n, NEUTRAL)
+        if not os.path.exists(f"{NEUTRAL}/{n}"):
+            shutil.copy("/usr/bin/" + n, NEUTRAL)
     os.sched_setaffinity(0, range(min(6, os.cpu_count())))
     if args[0] == "--try" or "--only" in args:
         if args[0] == "--try":

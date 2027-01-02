@@ -219,7 +219,9 @@ pub fn try_help(name: &str) -> Message {
 
 pub struct Diagnostics<'a>(pub &'a str);
 impl Diagnostics<'_> {
+    /// Report an error, after what standard output holds.
     pub fn error(&self, reason: impl Say, status: u8) -> ExitCode {
+        bu_io::send_held();
         if let Ok(mut err) = bu_io::stderr() {
             let message = bu_quote::message_marks(&text!("%s: %s\n", program(self.0), reason.said()));
             let _ = err.write_all(&message);

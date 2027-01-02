@@ -416,7 +416,11 @@ pub fn hold_pages() {
 fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
     let (mut ends, mut entries) = (0, shell.entries);
     loop {
-        let result = shell.run(&mut input, label);
+        let result = if label == "-c" {
+            shell.undone(|shell| shell.run(&mut input, label))
+        } else {
+            shell.run(&mut input, label)
+        };
         if matches!(result, Err(Unwind::Restart)) && label != "-c" {
             continue;
         }

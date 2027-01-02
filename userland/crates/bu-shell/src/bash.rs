@@ -155,6 +155,7 @@ impl Shell {
         self.variables.insert(b"SHLVL".to_vec(), shown);
         if !self.variables.contains_key(&b"COMP_WORDBREAKS"[..]) {
             self.set_default("COMP_WORDBREAKS", crate::complete::BREAKS);
+            self.variable(b"COMP_WORDBREAKS").own = Some(Own::WordBreaks);
         }
         if self.interactive && !self.variables.contains_key(&b"MAILCHECK"[..]) {
             self.set_default("MAILCHECK", b"60");

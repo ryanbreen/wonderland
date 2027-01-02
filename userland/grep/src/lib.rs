@@ -39,6 +39,7 @@ fn unseen() -> io::Result<bool> {
 }
 
 fn report(message: Message) {
+    bu_io::send_held();
     text!("grep: %s\n", message).tell();
 }
 fn report_error(path: &OsStr, error: &io::Error) {
@@ -921,10 +922,13 @@ impl<W: Write> Run<'_, W> {
             printer.out.flush()?;
             report(tr!("%s: binary file matches", shown(name.text())));
         }
-        printer.summary(count)?;
-        if let Some(e) = read_error {
-            self.error(name.text(), e)
+        // As in the original, the count or the name comes after the message.
+        let failed = read_error.is_some();
+        if let (Some(e), false) = (read_error, self.opts.silent) {
+            report_error(name.text(), &e);
         }
+        printer.summary(count)?;
+        self.failed |= failed;
         Ok(())
     }
 }

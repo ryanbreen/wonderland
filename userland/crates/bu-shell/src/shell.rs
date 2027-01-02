@@ -336,6 +336,8 @@ pub struct Shell {
     /// Whether the last command stopped or was `exit`, which leaves `PIPESTATUS`
     /// as it was.
     pub halted: bool,
+    /// Whether the last command was an `exit` that ends the shell.
+    pub leaves: bool,
     /// The state of `RANDOM`.
     pub random: Cell<u64>,
     /// When the shell started, and what `SECONDS` was then.
@@ -354,6 +356,8 @@ pub struct Shell {
     /// The parameters of the script in the same order, from when the script
     /// first wanted them.
     pub first_arguments: OnceCell<Vec<Bytes>>,
+    /// The variables that the shell computes and a script has read, as bits by `Own`.
+    pub read: Cell<u32>,
     /// The arrays that the arguments of the current commands assign. A word
     /// for one has the name, a NUL, a plus sign if it adds to the array, and
     /// the place in this list.
@@ -594,6 +598,7 @@ impl Shell {
             level: LEVEL,
             statuses: Vec::new(),
             halted: false,
+            leaves: false,
             random: Cell::new(first_random(pid)),
             started: (Instant::now(), 0),
             born: crate::prompt::now(),
@@ -625,6 +630,7 @@ impl Shell {
             pushed: false,
             arguments: Vec::new(),
             first_arguments: OnceCell::new(),
+            read: Cell::new(0),
             last_word: Bytes::new(),
             source: name.clone(),
             name,

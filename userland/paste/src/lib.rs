@@ -204,8 +204,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 };
                 if let [&[separator]] = separators[..] {
                     let read = row(&mut *input.text, term, separator, out)?;
-                    diag.input_result(file, read, &mut failed);
                     out.write_all(&[term])?;
+                    diag.input_result(file, read, &mut failed);
                     continue;
                 }
                 for i in 0.. {

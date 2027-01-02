@@ -15,6 +15,10 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", None, Arg::Flag),
 ];
 
+/// How many bytes of results wait, as in the original. A message about a wrong number comes
+/// before those that wait, where both go to one file.
+const WAITING: usize = 4096;
+
 /// The longest number, in bytes.
 const LIMIT: usize = 64 * 1024;
 
@@ -96,6 +100,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let powers = !parsed.options.is_empty();
     let mut failed = false;
     let (mut line, mut words) = (Vec::new(), Vec::new());
+    let waiting = match std::io::stdout().is_terminal() {
+        true => 0,
+        false => WAITING,
+    };
+    let mut held = Vec::new();
     let result = bu_diag::stdout(|out| {
         let mut print = |token: &[u8]| -> io::Result<()> {
             if token.len() > LIMIT {
@@ -111,7 +120,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 words.clear();
                 bu_num::word_factors(n, &mut words);
                 show(&mut line, &n, &words, powers)?;
-                return out.write_all(&line);
+                return keep(&line, &mut held, waiting, out);
             }
             let number = std::str::from_utf8(digits)
                 .ok()
@@ -132,7 +141,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 .factors()
                 .map_err(|_| io::Error::other("invalid integer"))?;
             show(&mut line, &n, &factors, powers)?;
-            out.write_all(&line)
+            keep(&line, &mut held, waiting, out)
         };
         if parsed.operands.is_empty() {
             let reading = |e| bu_diag::labeled("error reading input", e);
@@ -143,16 +152,30 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 print(n.as_bytes())?;
             }
         }
-        Ok(())
+        out.write_all(&held)
     });
     diag.finish(result, failed.into())
 }
 use std::{
     ffi::OsStr,
     fmt::Display,
-    io::{self, BufRead, Write},
+    io::{self, BufRead, IsTerminal, Write},
     os::unix::ffi::OsStrExt,
 };
+
+/// Hold a line back, and write the whole lines of each full part.
+fn keep(line: &[u8], held: &mut Vec<u8>, most: usize, out: &mut impl Write) -> io::Result<()> {
+    held.extend_from_slice(line);
+    if held.len() <= most {
+        return Ok(());
+    }
+    let end = held[..most].iter().rposition(|&b| b == b'\n');
+    // A longer line goes out whole.
+    let end = end.map_or(held.len(), |end| end + 1);
+    out.write_all(&held[..end])?;
+    held.drain(..end);
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests {

@@ -285,13 +285,19 @@ impl Source<'_> {
         Ok(())
     }
     /// Go to the next row, which can have to come after this one, now `last`.
-    fn take(&mut self, check: Option<bool>, unpaired: bool) -> io::Result<()> {
+    fn take(
+        &mut self,
+        out: &mut Lines<impl Write>,
+        check: Option<bool>,
+        unpaired: bool,
+    ) -> io::Result<()> {
         self.advance()?;
-        self.check(None, check, unpaired)
+        self.check(out, None, check, unpaired)
     }
     /// Say so if the current row should have come before this one, or else `last`.
     fn check(
         &mut self,
+        out: &mut Lines<impl Write>,
         before: Option<&Row>,
         check: Option<bool>,
         unpaired: bool,
@@ -302,6 +308,9 @@ impl Source<'_> {
             && check.unwrap_or(unpaired)
             && self.compare(before, self.current.key()).is_gt()
         {
+            // The message comes after the rows before it, where both go to one file.
+            out.flush()?;
+            out.out.flush()?;
             // GNU prints the record verbatim, including malformed bytes.
             let mut err = io::stderr().lock();
             err.write_all(b"join: ")?;
@@ -648,8 +657,8 @@ fn pair(
                 keep(mine, &mut count, &mut left.last);
                 if !is_more {
                     // The original reads the left first, so its message is the first.
-                    left.check(mine[..count].last(), check, unpaired)?;
-                    right.check(others.last(), check, unpaired)?;
+                    left.check(out, mine[..count].last(), check, unpaired)?;
+                    right.check(out, others.last(), check, unpaired)?;
                 } else if size < WAITING || check == Some(true) {
                     continue;
                 }
@@ -675,7 +684,7 @@ fn pair(
             pair[side] = mine.row();
             cfg.emit(out, pair)?
         }
-        mine.take(check, unpaired)?;
+        mine.take(out, check, unpaired)?;
         unpaired |= other.live;
     }
     if left.warned || right.warned {

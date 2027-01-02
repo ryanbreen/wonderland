@@ -264,6 +264,8 @@ pub(super) enum Unicode {
     Warn,
     Ignore,
     No,
+    /// Warn, and show such a name with the numbers of its characters.
+    Escape,
     Utf8,
 }
 
@@ -811,7 +813,8 @@ impl Options {
             "UN" => {
                 self.unicode = match value.first().map(u8::to_ascii_lowercase) {
                     Some(b'q') => Unicode::Quit,
-                    Some(b'w' | b'e') => Unicode::Warn,
+                    Some(b'w') => Unicode::Warn,
+                    Some(b'e') => Unicode::Escape,
                     Some(b'i') => Unicode::Ignore,
                     Some(b'n') => Unicode::No,
                     Some(b'u') => Unicode::Utf8,

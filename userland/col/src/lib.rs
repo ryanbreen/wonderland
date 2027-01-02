@@ -80,8 +80,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let mut data = Vec::new();
             let (mut y, mut x, mut top) = (0i64, 0usize, 0i64);
             let mut alt = false;
+            let ascii = bu_table::ascii_only();
             while input.read_until(b'\n', &mut data)? != 0 {
                 let row = if fine { y } else { y + (y & 1) };
+                show_bytes(&mut data, ascii);
                 let text = data.strip_suffix(b"\n").unwrap_or(&data);
                 if x == 0 && !alt && !page.rows.contains_key(&row) && is_plain(text) {
                     if text.iter().any(|b| !matches!(b, b' ' | b'\t')) {
@@ -169,6 +171,27 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }),
         0,
     )
+}
+/// Write each byte that is not text as \xHH. In the C locale only ASCII is text.
+fn show_bytes(line: &mut Vec<u8>, ascii: bool) {
+    if line.is_ascii() || !ascii && std::str::from_utf8(line).is_ok() {
+        return;
+    }
+    let mut shown = Vec::with_capacity(line.len() * 2);
+    for chunk in line.utf8_chunks() {
+        let (text, rest) = match ascii {
+            true => (&b""[..], [chunk.valid().as_bytes(), chunk.invalid()].concat()),
+            false => (chunk.valid().as_bytes(), chunk.invalid().to_vec()),
+        };
+        shown.extend_from_slice(text);
+        for byte in rest {
+            match byte.is_ascii() {
+                true => shown.push(byte),
+                false => shown.extend_from_slice(format!("\\x{byte:02x}").as_bytes()),
+            }
+        }
+    }
+    *line = shown;
 }
 use bu_bytes::ByteSlice;
 use std::{
