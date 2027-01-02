@@ -635,21 +635,23 @@ mod tests {
     }
 }
 fn writable(path: &Path) -> io::Result<File> {
-    let f = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(path)?;
-    // utmp(5) and wtmp(5) are public. btmp(5) holds what people typed at a
-    // login prompt. Set the mode on a new file whatever the caller's umask is.
-    if f.metadata()?.len() == 0 {
-        let private = path.file_name() == Path::new(FAILED).file_name();
-        let mode = if private { 0o600 } else { 0o644 };
-        f.set_permissions(fs::Permissions::from_mode(mode))?;
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).mode(0o600);
+    // A file that is there keeps the mode that the administrator gave it.
+    match options.create_new(true).open(path) {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            return options.create_new(false).create(true).open(path);
+        }
+        new => {
+            let f = new?;
+            // utmp(5) and wtmp(5) are public. btmp(5) holds what people typed
+            // at a login prompt. The caller's umask does not count.
+            let private = path.file_name() == Path::new(FAILED).file_name();
+            let mode = if private { 0o600 } else { 0o644 };
+            f.set_permissions(fs::Permissions::from_mode(mode))?;
+            Ok(f)
+        }
     }
-    Ok(f)
 }
 
 /// PID 1 must keep serving requests while another process holds the lock.

@@ -223,6 +223,12 @@ mod tests {
         };
         let modes = [LIVE, HISTORY, LASTLOG, FAILED].map(mode);
         assert_eq!(modes, [0o644, 0o644, 0o644, 0o600]);
+        // logrotate makes an empty file with the mode that its rules name.
+        let failed = dir.join(&FAILED[1..]);
+        fs::write(&failed, "").unwrap();
+        fs::set_permissions(&failed, fs::Permissions::from_mode(0o660)).unwrap();
+        store.refused(&line, 9, b"ua").unwrap();
+        assert_eq!((load(FAILED).len(), mode(FAILED)), (1, 0o660));
         fs::remove_dir_all(dir).unwrap();
     }
 }
