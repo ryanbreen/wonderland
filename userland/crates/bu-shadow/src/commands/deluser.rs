@@ -208,6 +208,35 @@ fn quoted(name: &[u8]) -> String {
 }
 
 
+/// An option behind --comment or --gecos is no profile, which is empty then.
+fn with_profile(argv: &[OsString]) -> Vec<OsString> {
+    let end = argv.iter().position(|word| word == "--").unwrap_or(argv.len());
+    let value = |word: &OsString| word == "-" || !word.as_bytes().starts_with(b"-");
+    let mut out = argv.to_vec();
+    for (i, word) in out[..end].iter_mut().enumerate() {
+        if (*word == "--comment" || *word == "--gecos") && !argv.get(i + 1).is_some_and(value) {
+            word.push("=");
+        }
+    }
+    out
+}
+
+#[test]
+fn a_profile_is_no_option() {
+    let words = |text: &str| text.split(' ').map(OsString::from).collect::<Vec<_>>();
+    for (given, taken) in [
+        ("--comment --quiet a", "--comment= --quiet a"),
+        ("a --gecos", "a --gecos="),
+        ("--comment - a", "--comment - a"),
+        ("--gecos --comment x --gecos", "--gecos= --comment x --gecos="),
+        ("--comment --gecos", "--comment= --gecos="),
+        ("--comment a --comment", "--comment a --comment="),
+        ("-- --comment --quiet", "-- --comment --quiet"),
+    ] {
+        assert_eq!(with_profile(&words(given)), words(taken), "{given}");
+    }
+}
+
 pub(crate) fn main(tool: &str, version: &str, argv: &[OsString]) -> ExitCode {
     let diag = Diagnostics(tool);
     let (help, specs) = match tool {
@@ -216,6 +245,7 @@ pub(crate) fn main(tool: &str, version: &str, argv: &[OsString]) -> ExitCode {
         "delgroup" => (DELGROUP, DELETE),
         _ => (DELUSER, DELETE),
     };
+    let argv = &with_profile(argv);
     let args = match bu_opt::getopt_native(specs, argv) {
         Ok(args) => Args(args),
         Err(e) => return diag.usage_os(&e, USAGE),

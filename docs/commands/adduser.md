@@ -66,7 +66,7 @@ Only a process without elevated IDs may select an offline tree.
   Skip directory creation.
 
 - **`--comment TEXT`**, **`--gecos TEXT`**\
-  Set the public profile.
+  Set the public profile. An option or nothing behind it leaves the profile empty.
 
 - **`--ingroup GROUP`**\
   Select an existing primary group.

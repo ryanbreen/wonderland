@@ -9,7 +9,7 @@ A block names logs before an opening brace, and holds the directives for them. A
 Start a name with a slash, or put it in double quotes. Patterns with *, ?, and [ ] match in every part of a path.
 A comment starts with # on a line of its own.
 .PP
-A wrong line in a block is reported, and the block is skipped. Outside of a block, it drops the blocks of its file. An unknown directive is reported and ignored.
+A wrong line in a block is reported, and the block is skipped. Outside of a block, it ends the file: the blocks before it count, and those after it do not. An unknown directive is reported and ignored.
 A file that its group or others can write is refused when root runs the command, and so is one that is not root's.
 .SH WHEN TO ROTATE
 .TP
