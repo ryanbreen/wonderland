@@ -71,7 +71,8 @@ fn kept(elf: &Elf, size: u64) -> Option<Vec<(u64, u64)>> {
 /// A file below this size is read whole.
 const LARGE: u64 = 1 << 18;
 
-/// The bytes of the file. The parts that were not asked for can be zero.
+/// The bytes of the file. The parts that were not asked for can be zero, and of a large file
+/// that is no ELF file and is only to be shown, all but its first bytes, which tell that.
 pub fn load(mut input: File, parts: Parts) -> io::Result<Vec<u8>> {
     let about = input.metadata()?;
     if parts != Parts::All && about.is_file() && about.len() >= LARGE {
@@ -83,16 +84,25 @@ pub fn load(mut input: File, parts: Parts) -> io::Result<Vec<u8>> {
     input.read_to_end(&mut bytes)?;
     Ok(bytes)
 }
+/// As many zeros, if the system has the memory. Memory that nothing was written to takes no room.
+fn zeros(size: usize) -> Option<Vec<u8>> {
+    // Without this question, a refusal would end the program.
+    let mut probe = Vec::<u8>::new();
+    probe.try_reserve_exact(size).ok()?;
+    drop(std::hint::black_box(probe));
+    Some(vec![0; size])
+}
 /// None for a file with anything unusual, whose bytes then tell what it is.
 fn some(input: &File, size: usize, parts: Parts) -> Option<Vec<u8>> {
-    // Memory that nothing was written to takes no room.
-    let mut bytes = vec![0; size];
+    let mut bytes = zeros(size)?;
     let fill = |bytes: &mut [u8], range: Range<usize>| {
         let at = range.start as u64;
         input.read_exact_at(bytes.get_mut(range)?, at).ok()
     };
     fill(&mut bytes, 0..4096)?;
-    let l = Layout::of(&bytes)?;
+    let Some(l) = Layout::of(&bytes) else {
+        return (parts != Parts::Kept).then_some(bytes);
+    };
     let half = |bytes: &[u8], place| usize::from(l.half(bytes, l.at(place)));
     // Both are 0 in a file with too many for these fields.
     let (count, names) = (half(&bytes, file::SHNUM), half(&bytes, file::SHSTRNDX));
@@ -134,6 +144,11 @@ fn some(input: &File, size: usize, parts: Parts) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+#[test]
+fn memory_that_is_not_there_is_no_end() {
+    assert_eq!(zeros(5000), Some(vec![0; 5000]));
+    assert_eq!(zeros(isize::MAX as usize), None);
+}
 #[test]
 fn a_part_of_a_file_has_the_same_symbols() {
     let path = std::env::current_exe().unwrap();

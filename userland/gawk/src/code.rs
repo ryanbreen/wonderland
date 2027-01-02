@@ -1106,7 +1106,9 @@ impl<'a> Compiler<'a> {
 
     /// Take back the operation before, if it pushes a variable that a small integer N follows.
     fn variable_before(&mut self, n: f64) -> Option<(Op, i32)> {
-        let whole = Some(n as i32).filter(|i| f64::from(*i) == n && self.landed < self.here())?;
+        // No integer stands for the zero with a sign.
+        let is_same = |i: &i32| f64::from(*i).to_bits() == n.to_bits();
+        let whole = Some(n as i32).filter(|i| is_same(i) && self.landed < self.here())?;
         match self.code.ops.last() {
             Some(Op::Global(_) | Op::Local(_)) => Some((self.code.ops.pop()?, whole)),
             _ => None,
