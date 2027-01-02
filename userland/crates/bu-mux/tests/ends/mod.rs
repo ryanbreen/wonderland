@@ -185,6 +185,7 @@ fn through(program: &Program, scene: &Scene, folder: &Path, master: &mut File, (
     if !wait_for(|| modes(slave) != before) { return Err("the terminal was never taken".to_owned()); }
     // The keys have to be bound, and the signals to be waited for.
     std::thread::sleep(Duration::from_millis(if scene.slow { 20 } else { 200 }));
+    let mut resumed = None;
     for (at, step) in scene.steps.iter().enumerate() {
         match *step {
             Keys(keys) => master.write_all(keys).unwrap(),
@@ -193,13 +194,18 @@ fn through(program: &Program, scene: &Scene, folder: &Path, master: &mut File, (
                 // One that stops itself puts its terminal right before, and what comes in between does nothing.
                 if signal == signal::SIGCONT && !wait_for(|| is_stopped(client)) { return Err(format!("not stopped at step {at}")); }
                 signal::kill(client, signal).unwrap();
+                resumed = (signal == signal::SIGCONT).then_some(client);
             }
             Server(signal) => {
                 let server = (program.server)(folder).ok_or("there is no server")?;
                 signal::kill(server, signal).unwrap();
             }
             Other(words) => run(program, folder, words),
-            Before(is_before) => if !wait_for(|| (modes(slave) == before) == is_before) { return Err(format!("nothing happened at step {at}")); },
+            Before(is_before) => if !wait_for(|| {
+                // macOS says that a process is stopped a moment before it is, and loses what resumes it in that moment.
+                if let Some(client) = resumed.filter(|_| cfg!(target_os = "macos")) { let _ = signal::kill(client, signal::SIGCONT); }
+                (modes(slave) == before) == is_before
+            }) { return Err(format!("nothing happened at step {at}")); },
             Wait(time) => std::thread::sleep(Duration::from_millis(time)),
             Full => {
                 output.waits.store(true, Ordering::SeqCst);
