@@ -39,10 +39,7 @@ pub fn charge_scratch(root: &Path, remaining: &mut u64) -> io::Result<()> {
     // then name no file, or pass through a file. The next poll, or the check
     // after exit, sees the tree as it settled.
     let moved = |e: &io::Error| {
-        matches!(
-            e.kind(),
-            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-        )
+        matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
     };
     while let Some(path) = pending.pop() {
         let meta = match fs::symlink_metadata(&path) {

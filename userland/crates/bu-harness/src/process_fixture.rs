@@ -24,9 +24,7 @@ fn image_name(role: char) -> String {
 /// Whether this file of a case is the copy of the runner that a worker of this process runs.
 pub fn is_image(scratch: &Path, file: &Path) -> bool {
     file.parent() == Some(scratch)
-        && ['a', 'b', 'h']
-            .iter()
-            .any(|&role| file.file_name() == Some(image_name(role).as_ref()))
+        && ['a', 'b', 'h'].iter().any(|&role| file.file_name() == Some(image_name(role).as_ref()))
 }
 
 struct Worker {

@@ -42,56 +42,25 @@ pub const COMMANDS: &[(&str, &str, u8)] = &[
     ("writelock", "01", WINDOW), ("xoff", "0", WINDOW), ("xon", "0", WINDOW), ("zmodem", "012", 0), ("zombie", "012", 0), ("zombie_timeout", "01", 0),
 ];
 
-pub fn find(name: &str) -> Option<&'static (&'static str, &'static str, u8)> {
-    COMMANDS
-        .binary_search_by(|(known, ..)| (*known).cmp(name))
-        .ok()
-        .map(|at| &COMMANDS[at])
-}
+pub fn find(name: &str) -> Option<&'static (&'static str, &'static str, u8)> { COMMANDS.binary_search_by(|(known, ..)| (*known).cmp(name)).ok().map(|at| &COMMANDS[at]) }
 
 /// What is wrong with so many words, if anything is.
 pub fn wrong_count(counts: &str, count: usize) -> Option<String> {
     let any = counts.strip_suffix('+');
-    let fits = match any {
-        Some(least) => count >= least.parse().unwrap_or(0),
-        None => counts
-            .bytes()
-            .any(|digit| usize::from(digit - b'0') == count),
-    };
-    if fits {
-        return None;
-    }
+    let fits = match any { Some(least) => count >= least.parse().unwrap_or(0), None => counts.bytes().any(|digit| usize::from(digit - b'0') == count) };
+    if fits { return None; }
     const NAMES: [&str; 5] = ["no", "one", "two", "three", "four"];
     let name = |digit: u8| NAMES[usize::from(digit - b'0').min(4)];
     let digits = any.unwrap_or(counts).as_bytes();
     Some(match (any, digits) {
-        (Some(_), [least, ..]) => format!(
-            "at least {} argument{} required",
-            name(*least),
-            if *least == b'1' { "" } else { "s" }
-        ),
-        (None, b"1" | b"01") => format!(
-            "{} argument required",
-            if digits.len() == 1 {
-                "one"
-            } else {
-                "no or one"
-            }
-        ),
+        (Some(_), [least, ..]) => format!("at least {} argument{} required", name(*least), if *least == b'1' { "" } else { "s" }),
+        (None, b"1" | b"01") => format!("{} argument required", if digits.len() == 1 { "one" } else { "no or one" }),
         (None, [first, last]) => format!("{} or {} arguments required", name(*first), name(*last)),
         (None, [rest @ .., last]) if !rest.is_empty() => {
             let rest: Vec<&str> = rest.iter().map(|&digit| name(digit)).collect();
-            format!(
-                "{} or {} argument{} required",
-                rest.join(", "),
-                name(*last),
-                if rest.len() > 2 { "" } else { "s" }
-            )
+            format!("{} or {} argument{} required", rest.join(", "), name(*last), if rest.len() > 2 { "" } else { "s" })
         }
-        _ => format!(
-            "{} arguments required",
-            digits.first().map_or("no", |&digit| name(digit))
-        ),
+        _ => format!("{} arguments required", digits.first().map_or("no", |&digit| name(digit))),
     })
 }
 
@@ -100,22 +69,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn commands_are_in_order() {
-        assert!(COMMANDS.is_sorted_by(|a, b| a.0 < b.0));
-    }
+    fn commands_are_in_order() { assert!(COMMANDS.is_sorted_by(|a, b| a.0 < b.0)); }
 
     #[test]
     fn counts() {
-        for (counts, count, text) in [
-            ("1", 2, "one argument required"),
-            ("01", 2, "no or one argument required"),
-            ("12", 0, "one or two arguments required"),
-            ("1+", 0, "at least one argument required"),
-            ("2+", 1, "at least two arguments required"),
-            ("1234", 0, "one, two, three or four argument required"),
-            ("0", 1, "no arguments required"),
-            ("24", 3, "two or four arguments required"),
-        ] {
+        for (counts, count, text) in [("1", 2, "one argument required"), ("01", 2, "no or one argument required"), ("12", 0, "one or two arguments required"), ("1+", 0, "at least one argument required"),
+            ("2+", 1, "at least two arguments required"), ("1234", 0, "one, two, three or four argument required"), ("0", 1, "no arguments required"), ("24", 3, "two or four arguments required")] {
             assert_eq!(wrong_count(counts, count).unwrap(), text);
         }
         assert_eq!((wrong_count("0+", 9), wrong_count("24", 4)), (None, None));

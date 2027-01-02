@@ -40,18 +40,10 @@ pub struct Context {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Flow {
-    Auto,
-    On,
-    Off,
-}
+pub enum Flow { Auto, On, Off }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lock {
-    Off,
-    Auto,
-    On,
-}
+pub enum Lock { Off, Auto, On }
 
 /// What a new window has.
 #[derive(Clone)]
@@ -264,19 +256,10 @@ pub struct User {
 }
 
 /// A display whose user has yet to type the password.
-pub struct Pending {
-    pub password: String,
-    pub pick: Option<String>,
-    pub typed: Vec<u8>,
-}
+pub struct Pending { pub password: String, pub pick: Option<String>, pub typed: Vec<u8> }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Hard {
-    Last,
-    First,
-    Message,
-    Ignore,
-}
+pub enum Hard { Last, First, Message, Ignore }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Timer {
@@ -432,25 +415,16 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn counted(&mut self) -> u64 {
-        self.count += 1;
-        self.count
-    }
+    pub fn counted(&mut self) -> u64 { self.count += 1; self.count }
 
     pub fn after(&mut self, wait: Duration, timer: Timer) {
         let number = self.counted();
         self.timers.insert((Instant::now() + wait, number), timer);
     }
 
-    pub fn window(&self, id: Option<Id>) -> Option<&Window> {
-        self.windows.get(&id?)
-    }
-    pub fn window_mut(&mut self, id: Option<Id>) -> Option<&mut Window> {
-        self.windows.get_mut(&id?)
-    }
-    pub fn numbered(&self, number: u32) -> Option<&Window> {
-        self.windows.values().find(|window| window.number == number)
-    }
+    pub fn window(&self, id: Option<Id>) -> Option<&Window> { self.windows.get(&id?) }
+    pub fn window_mut(&mut self, id: Option<Id>) -> Option<&mut Window> { self.windows.get_mut(&id?) }
+    pub fn numbered(&self, number: u32) -> Option<&Window> { self.windows.values().find(|window| window.number == number) }
 
     /// Windows in the order of their numbers.
     pub fn in_order(&self) -> Vec<&Window> {
@@ -461,102 +435,47 @@ impl Session {
 
     /// The window that was used last, of those that suit.
     pub fn latest(&self, suits: impl Fn(&Window) -> bool) -> Option<Id> {
-        self.windows
-            .values()
-            .filter(|window| suits(window))
-            .max_by_key(|window| (window.used, std::cmp::Reverse(window.number)))
-            .map(|window| window.id)
+        self.windows.values().filter(|window| suits(window)).max_by_key(|window| (window.used, std::cmp::Reverse(window.number))).map(|window| window.id)
     }
 
     /// Displays that show a window.
-    pub fn showing(&self, window: Id) -> impl Iterator<Item = &Display> {
-        self.displays
-            .values()
-            .filter(move |display| display.layout.shows(window))
-    }
+    pub fn showing(&self, window: Id) -> impl Iterator<Item = &Display> { self.displays.values().filter(move |display| display.layout.shows(window)) }
 
     pub fn redraw_window(&mut self, window: Id) {
-        for display in self
-            .displays
-            .values_mut()
-            .filter(|display| display.layout.shows(window))
-        {
-            display.dirty = true;
-        }
+        for display in self.displays.values_mut().filter(|display| display.layout.shows(window)) { display.dirty = true; }
     }
 
-    pub fn redraw_all(&mut self) {
-        for display in self.displays.values_mut() {
-            display.dirty = true;
-        }
-    }
+    pub fn redraw_all(&mut self) { for display in self.displays.values_mut() { display.dirty = true; } }
 
     /// The name of the session without its number.
-    pub fn name(&self) -> &str {
-        &self.start.name
-    }
-    pub fn full_name(&self) -> String {
-        format!("{}.{}", self.pid, self.start.name)
-    }
+    pub fn name(&self) -> &str { &self.start.name }
+    pub fn full_name(&self) -> String { format!("{}.{}", self.pid, self.start.name) }
 }
 
 impl Visitor {
-    pub fn new(id: Id, peer: Peer, uid: u32) -> Self {
-        Self {
-            id,
-            peer,
-            uid,
-            greeted: false,
-            ending: false,
-            status: 0,
-            waits: false,
-            hello: None,
-        }
-    }
+    pub fn new(id: Id, peer: Peer, uid: u32) -> Self { Self { id, peer, uid, greeted: false, ending: false, status: 0, waits: false, hello: None } }
 }
 
 impl Display {
-    pub fn region(&self) -> &Region {
-        self.layout.focused()
-    }
-    pub fn region_mut(&mut self) -> &mut Region {
-        self.layout.focused_mut()
-    }
-    pub fn window(&self) -> Option<Id> {
-        self.region().window
-    }
+    pub fn region(&self) -> &Region { self.layout.focused() }
+    pub fn region_mut(&mut self) -> &mut Region { self.layout.focused_mut() }
+    pub fn window(&self) -> Option<Id> { self.region().window }
 
     /// What lies over the window with the focus and takes the keys.
-    pub fn over(&mut self) -> Option<&mut Over> {
-        self.region_mut().over.last_mut()
-    }
+    pub fn over(&mut self) -> Option<&mut Over> { self.region_mut().over.last_mut() }
 
     /// Bytes that a program sends as often as it likes. A terminal that is lent, or that is far behind, misses them.
-    pub fn offer(&mut self, bytes: &[u8]) {
-        if !self.stopped && !self.ending {
-            self.peer.offer(&self.recoded(bytes));
-        }
-    }
+    pub fn offer(&mut self, bytes: &[u8]) { if !self.stopped && !self.ending { self.peer.offer(&self.recoded(bytes)); } }
 
     /// What is drawn in UTF-8 for a terminal with another encoding. Only one for ISO 8859-1 is drawn like that.
-    fn recoded<'a>(&self, bytes: &'a [u8]) -> std::borrow::Cow<'a, [u8]> {
-        if self.encoding.has_table() {
-            self.encoding.draw(bytes)
-        } else {
-            bytes.into()
-        }
-    }
+    fn recoded<'a>(&self, bytes: &'a [u8]) -> std::borrow::Cow<'a, [u8]> { if self.encoding.has_table() { self.encoding.draw(bytes) } else { bytes.into() } }
 
     /// What the session itself has for the terminal, which there is little of while that does not keep up.
     pub fn send_raw(&mut self, bytes: &[u8]) {
-        for part in self.recoded(bytes).chunks(1 << 16) {
-            self.peer.send(bu_mux::wire::Kind::Output, part);
-        }
+        for part in self.recoded(bytes).chunks(1 << 16) { self.peer.send(bu_mux::wire::Kind::Output, part); }
     }
 }
 
 impl Window {
-    pub fn size(&self) -> (usize, usize) {
-        self.vt.size()
-    }
+    pub fn size(&self) -> (usize, usize) { self.vt.size() }
 }
