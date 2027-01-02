@@ -164,12 +164,12 @@ pub(crate) fn kind_of_word(editor: &Editor, line: &[u8]) -> (usize, Vec<u8>) {
                 };
             }
             "edit" | "ex" | "visual" | "view" | "next" | "read" | "write" | "update" | "wq"
-            | "Explore" | "Sexplore" | "Vexplore" | "Texplore"
-            | "xit" | "exit" | "saveas" | "split" | "vsplit" | "sview" | "new" | "vnew"
-            | "tabnew" | "tabedit" | "source" | "recover" | "args" | "argadd" | "argedit"
-            | "badd" | "balt" | "arglocal" | "argglobal" | "mksession" | "mkview" | "mkexrc"
-            | "mkvimrc" | "file" | "wnext" | "diffsplit" | "diffpatch" | "cfile" | "lfile"
-            | "make" | "grep" | "vimgrep" | "find" | "sfind" => {
+            | "Explore" | "Sexplore" | "Vexplore" | "Texplore" | "xit" | "exit" | "saveas"
+            | "split" | "vsplit" | "sview" | "new" | "vnew" | "tabnew" | "tabedit" | "source"
+            | "recover" | "args" | "argadd" | "argedit" | "badd" | "balt" | "arglocal"
+            | "argglobal" | "mksession" | "mkview" | "mkexrc" | "mkvimrc" | "file" | "wnext"
+            | "diffsplit" | "diffpatch" | "cfile" | "lfile" | "make" | "grep" | "vimgrep"
+            | "find" | "sfind" => {
                 if let Some(shell) = words.strip_prefix(b"!") {
                     return shell_word(line, shell);
                 }

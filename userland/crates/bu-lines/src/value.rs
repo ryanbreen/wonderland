@@ -210,7 +210,8 @@ impl List {
         for next in self.nexts.borrow().iter().filter_map(Weak::upgrade) {
             let Some(at) = next.get() else { continue };
             // The one after it has the turn of one that went away.
-            let place = |wanted: &dyn Fn(usize) -> bool| from.iter().position(|f| f.is_some_and(wanted));
+            let place =
+                |wanted: &dyn Fn(usize) -> bool| from.iter().position(|f| f.is_some_and(wanted));
             let now = place(&|from| from == at).or_else(|| place(&|from| from > at));
             next.set(Some(now.unwrap_or(from.len())));
         }
@@ -256,7 +257,10 @@ impl<T: Default + Items> Drop for Shared<T> {
 }
 impl Drop for Callee {
     fn drop(&mut self) {
-        let last = self.function.as_ref().is_some_and(|own| Rc::strong_count(own) == 1);
+        let last = self
+            .function
+            .as_ref()
+            .is_some_and(|own| Rc::strong_count(own) == 1);
         if last || !self.given.is_empty() || self.own.is_some() {
             let mut left = Vec::new();
             self.give(&mut left);

@@ -9,17 +9,27 @@ const VALUES: u32 = 0x10_fd00;
 /// A program can print those characters too, and they stand for nothing then.
 pub fn as_value(value: &str) -> String {
     let as_value = |c: char| match c {
-        c if c.is_ascii() && !c.is_ascii_alphanumeric() => char::from_u32(VALUES + u32::from(c)).unwrap_or(c),
+        c if c.is_ascii() && !c.is_ascii_alphanumeric() => {
+            char::from_u32(VALUES + u32::from(c)).unwrap_or(c)
+        }
         c if own_char(c) != c => char::REPLACEMENT_CHARACTER,
         c => c,
     };
     value.chars().map(as_value).collect()
 }
 
-fn own_char(c: char) -> char { u32::from(c).checked_sub(VALUES).and_then(|n| u8::try_from(n).ok()).filter(u8::is_ascii).map_or(c, char::from) }
+fn own_char(c: char) -> char {
+    u32::from(c)
+        .checked_sub(VALUES)
+        .and_then(|n| u8::try_from(n).ok())
+        .filter(u8::is_ascii)
+        .map_or(c, char::from)
+}
 
 /// The text with its values as they were.
-pub fn with_values(text: &str) -> String { text.chars().map(own_char).collect() }
+pub fn with_values(text: &str) -> String {
+    text.chars().map(own_char).collect()
+}
 
 /// What was typed where a text with values stood at first. What is left of that text has its values still.
 pub fn typed_over(first: &str, typed: &str) -> String {
@@ -27,7 +37,12 @@ pub fn typed_over(first: &str, typed: &str) -> String {
     let mut out: Vec<char> = typed.chars().collect();
     let same = |(old, new): &(&char, &char)| own_char(**old) == **new;
     let start = first.iter().zip(&out).take_while(same).count();
-    let end = first[start..].iter().rev().zip(out[start..].iter().rev()).take_while(same).count();
+    let end = first[start..]
+        .iter()
+        .rev()
+        .zip(out[start..].iter().rev())
+        .take_while(same)
+        .count();
     let from = out.len() - end;
     out[..start].copy_from_slice(&first[..start]);
     out[from..].copy_from_slice(&first[first.len() - end..]);
@@ -45,7 +60,14 @@ struct Parts<'a> {
 }
 
 impl<'a> Parts<'a> {
-    fn of(text: &'a str) -> Self { Self { rest: text, pairs: 0, pair: "", is_cut: false } }
+    fn of(text: &'a str) -> Self {
+        Self {
+            rest: text,
+            pairs: 0,
+            pair: "",
+            is_cut: false,
+        }
+    }
 }
 
 impl<'a> Iterator for Parts<'a> {
@@ -61,9 +83,17 @@ impl<'a> Iterator for Parts<'a> {
         if c == '#' {
             let marks = self.rest.len() - self.rest.trim_start_matches('#').len();
             // The last one of an odd number belongs to a style.
-            let own = if self.rest[marks..].starts_with('[') { marks / 2 * 2 } else { marks };
+            let own = if self.rest[marks..].starts_with('[') {
+                marks / 2 * 2
+            } else {
+                marks
+            };
             if own > 0 {
-                (self.rest, self.pairs, self.pair) = (&self.rest[own..], own.div_ceil(2), if marks == 1 { "#" } else { "##" });
+                (self.rest, self.pairs, self.pair) = (
+                    &self.rest[own..],
+                    own.div_ceil(2),
+                    if marks == 1 { "#" } else { "##" },
+                );
                 return self.next();
             }
             let Some(close) = self.rest.find(']') else {
@@ -82,7 +112,11 @@ impl<'a> Iterator for Parts<'a> {
 pub fn styled_width(text: &str) -> usize {
     let mut parts = Parts::of(text);
     let width = parts.by_ref().map(|part| part.1).sum();
-    if parts.is_cut { 0 } else { width }
+    if parts.is_cut {
+        0
+    } else {
+        width
+    }
 }
 
 /// The start of a text that shows in so many columns.
@@ -92,7 +126,9 @@ pub fn styled_start(text: &str, most: usize) -> String {
     for (part, width) in Parts::of(text) {
         let styles = width == 0 && part.len() > 1;
         // A style and the marks right before it stay together.
-        if used + width > most || used >= most && !(styles && after_mark) { break; }
+        if used + width > most || used >= most && !(styles && after_mark) {
+            break;
+        }
         after_mark = part == "##";
         used += width;
         out.push_str(part);
@@ -103,11 +139,15 @@ pub fn styled_start(text: &str, most: usize) -> String {
 /// The end of a text that shows in so many columns, and all styles before it.
 pub fn styled_end(text: &str, most: usize) -> String {
     let skip = styled_width(text).saturating_sub(most);
-    if skip == 0 { return text.to_owned(); }
+    if skip == 0 {
+        return text.to_owned();
+    }
     let mut before = 0;
     let mut out = String::new();
     for (part, width) in Parts::of(text) {
-        if width == 0 && part.len() > 1 || before >= skip { out.push_str(part); }
+        if width == 0 && part.len() > 1 || before >= skip {
+            out.push_str(part);
+        }
         before += width;
     }
     out
@@ -129,13 +169,21 @@ pub fn quoted(text: &str) -> String {
         ""
     };
     let mut out = quote.to_owned();
-    if text.starts_with('~') && quote.is_empty() { out.push('\\'); }
+    if text.starts_with('~') && quote.is_empty() {
+        out.push('\\');
+    }
     let mut rest = text.chars().peekable();
     while let Some(c) = rest.next() {
         match c {
             '\\' => out.push_str("\\\\"),
             '"' if quote == "\"" => out.push_str("\\\""),
-            '$' if quote == "\"" && rest.peek().is_some_and(|&c| c == '{' || c == '_' || c.is_ascii_alphabetic()) => out.push_str("\\$"),
+            '$' if quote == "\""
+                && rest
+                    .peek()
+                    .is_some_and(|&c| c == '{' || c == '_' || c.is_ascii_alphabetic()) =>
+            {
+                out.push_str("\\$")
+            }
             c if c.is_ascii_control() => escape_control(c, &mut out),
             c => out.push(c),
         }

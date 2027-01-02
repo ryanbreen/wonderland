@@ -223,8 +223,8 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<bool> {
         use WindowCommand::{
-            Alternate, Cells, Declaration, Describe, Histories, History, Indentation,
-            ListPlaces, Nest, Pointer, Screen, Shows, Trails,
+            Alternate, Cells, Declaration, Describe, Histories, History, Indentation, ListPlaces,
+            Nest, Pointer, Screen, Shows, Trails,
         };
         match command {
             Alternate(_) | WindowCommand::Compare | Describe | History { .. } | Shows(_) => {}

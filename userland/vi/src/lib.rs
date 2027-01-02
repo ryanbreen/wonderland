@@ -41,10 +41,10 @@ mod paint;
 mod pairs;
 mod places;
 mod popups;
-mod prompt;
-mod prompt_text;
 #[cfg(test)]
 mod program_tests;
+mod prompt;
+mod prompt_text;
 #[cfg(test)]
 mod random;
 #[cfg(test)]

@@ -52,9 +52,7 @@ impl Editor {
         for (name, entry) in scope.names.borrow().iter() {
             let value = match entry {
                 Entry::Var(var) if var.exported.get() => var.value(),
-                Entry::Function(def) if def.exported.get() => {
-                    super::named_def(self, def)
-                }
+                Entry::Function(def) if def.exported.get() => super::named_def(self, def),
                 Entry::Class(class, true) => Value::Class(Some(class.clone())),
                 _ => continue,
             };

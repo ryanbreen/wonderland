@@ -570,7 +570,9 @@ impl Editor {
     /// Whether the text is another one than when it was asked about.
     fn is_past_asking(&self) -> bool {
         let now = (self.number, self.buffer.revision());
-        self.asking.as_ref().is_some_and(|asking| asking.asked != now)
+        self.asking
+            .as_ref()
+            .is_some_and(|asking| asking.asked != now)
     }
 
     /// Go to the next match to ask about, or end. Returns whether there is one.

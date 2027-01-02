@@ -491,12 +491,12 @@ impl Editor {
             false => whole(&self.name, self.buffer.modified())?,
         };
         let others = self.others.iter();
-        let others = others.map(
-            |other| match fixed(&other.name, other.local.text("buftype")) && !is_folder(&other.name) {
+        let others = others.map(|other| {
+            match fixed(&other.name, other.local.text("buftype")) && !is_folder(&other.name) {
                 true => Ok(None),
                 false => whole(&other.name, other.is_modified()),
-            },
-        );
+            }
+        });
         let others = others.collect::<Result<Vec<_>>>()?;
         let lists = self.argument_lists.values().flatten();
         let arguments = self.arguments.iter().chain(lists);
@@ -2491,7 +2491,14 @@ impl Editor {
                 None => Ok(()),
             });
             let mut nothing = std::io::empty();
-            editor.settle_window(from, made, result, None, &mut Input::typed(&mut nothing), out)
+            editor.settle_window(
+                from,
+                made,
+                result,
+                None,
+                &mut Input::typed(&mut nothing),
+                out,
+            )
         })
     }
     /// Run the first command in a new window, which goes away again if its file could not
@@ -2777,7 +2784,9 @@ impl Editor {
         let others = others.filter(|other| other.is_modified() && like(&other.recovery));
         let own = self.buffer.modified() && like(&self.recovery);
         let own = own.then_some(self.number);
-        own.into_iter().chain(others.map(|other| other.number)).collect()
+        own.into_iter()
+            .chain(others.map(|other| other.number))
+            .collect()
     }
     /// Whether any file has unsaved text.
     pub fn any_modified(&self) -> bool {

@@ -501,7 +501,9 @@ pub(super) fn item_of_map(given: &[Value], free: Free) -> Option<Rc<Type>> {
 /// The same where map() is called by its name or by a value that has it.
 pub(super) fn item_of_called(callee: &Value, given: &[Value]) -> Option<Rc<Type>> {
     let (name, first) = match callee {
-        Value::Function(callee) if callee.function.is_none() => (&callee.name, callee.given.first()),
+        Value::Function(callee) if callee.function.is_none() => {
+            (&callee.name, callee.given.first())
+        }
         Value::Text(name) => (name, None),
         _ => return None,
     };

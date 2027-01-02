@@ -104,6 +104,8 @@ struct Visit {
     /// the bottom of the screen.
     marks: BTreeMap<u8, (OsString, usize, bool)>,
     history: History,
+    /// The last pattern of the history is one of a filter.
+    filtered: bool,
     /// The lines of the other questions, which only this session keeps.
     typed: Vec<Vec<u8>>,
     /// The last command of `!`.
@@ -140,10 +142,16 @@ impl Visit {
     }
 
     /// The last pattern of the history, which can come from an earlier less or
-    /// from a filter. It counts as the last search where there was none.
-    fn last_search(&self, opt: &Options) -> Option<Search> {
-        let pattern = self.history.search.last()?;
-        Search::new(pattern, false, opt, &[search::LITERAL]).ok()
+    /// from a filter. It counts as the last search where there was none, also
+    /// when it is not valid.
+    fn last_search(&self, opt: &Options) -> Result<Option<Search>, ()> {
+        let Some(pattern) = self.history.search.last() else {
+            return Ok(None);
+        };
+        let search = Search::new(pattern, false, opt, &[search::LITERAL]);
+        let mut search = search.map_err(drop)?;
+        search.of_filter = self.filtered;
+        Ok(Some(search))
     }
 
     /// Save the history, and the marks of files that have a name.
@@ -542,7 +550,7 @@ fn view(
     let mut shift = 0usize;
     let mut top = visit.at;
     // Where '' goes back to.
-    let mut last = Position::default();
+    let mut last: Option<Position> = None;
     let mut skip = if startup { opt.start } else { 0 };
     let mut initial_pattern = startup && opt.pattern.is_some();
     let mut message = visit.message.take();
@@ -577,6 +585,8 @@ fn view(
     let mut setup = false;
     let mut initial_target = None;
     let mut bottom_align = false;
+    // Whether a key or an interrupt came since the first screen.
+    let mut touched = false;
     // The row of the line that the mouse marked, if it was the last to set that mark.
     let mut clicked = None;
     let mut filtered = !opt.filters.is_empty();
@@ -587,6 +597,8 @@ fn view(
     // What each row of the screen has, as it was drawn last.
     let mut drawn: Vec<Option<layout::Place>> = Vec::new();
     let mut still = false;
+    // Whether the painted rows stand at the bottom.
+    let mut lowered = false;
     // The width of the screen, and the byte where a top row inside a line starts.
     let mut folded = None;
     // The file that takes the place of the one that is followed.
@@ -845,7 +857,7 @@ fn view(
                 out.flush()?;
                 return Ok(Action::Next);
             }
-            if first {
+            if first && !touched {
                 // The first short input scrolls up from the bottom. A jump,
                 // a header or a subsequent file paints from row one.
                 bottom_align = startup
@@ -856,6 +868,9 @@ fn view(
                     && opt.header == 0
                     && opt.columns == 0
                     && !opt.clear;
+            } else if touched && message.is_some() {
+                // Measured: what has a message to show draws from row one from then on.
+                bottom_align = false;
             }
             let info = PromptInfo {
                 opt,
@@ -918,11 +933,25 @@ fn view(
                     std::iter::repeat_n(Vec::new(), full - page.rows.len()),
                 );
             }
-            still &= edit || message.is_some();
+            if (edit || message.is_some()) && display.raised > 0 && (still || page.rows == painted)
+            {
+                // Measured: what stands on the screen stays, with the rows of a long message that
+                // moved the text up.
+                match edit {
+                    true => {
+                        display.prompt(&label, if part { b"" } else { editor.after_cursor() })?
+                    }
+                    false => display.tell(opt, &label)?,
+                }
+                changed = false;
+                continue;
+            }
+            still &= edit || message.is_some() && lowered == bottom_align;
             if still {
                 page.rows.clone_from(&painted)
             } else {
                 painted.clone_from(&page.rows);
+                lowered = bottom_align;
                 drawn.clone_from(&page.places);
                 if page.short {
                     // Only the terminal knows which rows these are.
@@ -978,19 +1007,24 @@ fn view(
             ..layout
         };
         let mut said = unmet.take();
+        if display.drawn && !touched && !matches!(input, Input::Timeout | Input::Eof) {
+            touched = true;
+        }
         let key = match input {
             Input::Key(key) => key,
             Input::Eof => return Ok(Action::Quit),
             Input::Signal(SIGINT) if opt.quit_intr => return Ok(Action::Status(2)),
             Input::Signal(SIGINT) => {
                 if following {
-                    if std::mem::take(&mut bottom_align) {
+                    // Measured: a short file stays at the bottom, and a pipe does not.
+                    if bottom_align || !src.pipe {
                         top = layout.bottom(src)?
                     } else {
                         top.lead = 0
                     }
                     to_end = !opt.filters.is_empty();
                 }
+                bottom_align = false;
                 ahead.clear();
                 advance = 0;
                 // What the first screen waits for did not come, so the start of the text is there.
@@ -1036,9 +1070,16 @@ fn view(
                 continue;
             }
             Input::Resize => {
+                bottom_align = false;
+                top.lead = 0;
                 // The end stays on the screen.
                 to_end |= following;
-                message = said.or(message);
+                // Measured: a message is gone with the old size, and so is what is typed.
+                message = said;
+                editing = None;
+                waiting = None;
+                editor.take();
+                number.clear();
                 if opt.header > 0 {
                     body = src.line(
                         header_start,
@@ -1152,6 +1193,7 @@ fn view(
             if edited == Edited::Cancel {
                 editing = None;
                 editor.take();
+                number.clear();
                 changed = true;
                 continue;
             }
@@ -1243,8 +1285,10 @@ fn view(
                         let first = layout.covered(src, top)?;
                         if line.is_empty() {
                             opt.filters.clear();
+                            visit.filtered = false;
                         } else {
                             visit.history.add_search(&line, opt);
+                            visit.filtered = true;
                             // Only ! and the control characters are switches here.
                             modifiers.push(search::LITERAL);
                             match Search::new(&line, false, opt, &modifiers) {
@@ -1370,7 +1414,7 @@ fn view(
                     Ask::Search(mark) => {
                         if line.is_empty() {
                             // The last pattern, as n does it.
-                            let last = || visit.last_search(opt);
+                            let last = || visit.last_search(opt).ok().flatten();
                             if let Some(query) = search.take().or_else(last) {
                                 let mut query = query;
                                 query.refused = true;
@@ -1386,6 +1430,7 @@ fn view(
                             }
                         } else {
                             visit.history.add_search(&line, opt);
+                            visit.filtered = false;
                             match Search::new(&line, mark == b'?', opt, &modifiers) {
                                 Ok(query) => *search = Some(query),
                                 Err(_) => {
@@ -1577,7 +1622,7 @@ fn view(
                         Key::Byte(b'$') => Ok((start, src.len)),
                         Key::Byte(id) => {
                             let at = match id {
-                                b'\'' => Some(last.byte),
+                                b'\'' => Some(last.unwrap_or_default().byte),
                                 id => marks.get(&id).map(|mark| mark.0),
                             };
                             match at {
@@ -1609,9 +1654,11 @@ fn view(
                         let pair = [open, c];
                         let n = count(&std::mem::take(&mut number)).max(1);
                         match layout.bracket(src, &page, pair, forward, n)? {
-                            Ok(to) => {
-                                last = top;
+                            Ok((to, line)) => {
+                                last = Some(top);
                                 top = to;
+                                bottom_align = false;
+                                unread = opt.unread.then_some(line);
                             }
                             Err(why) => message = say(why),
                         }
@@ -1640,17 +1687,28 @@ fn view(
                 }
                 (Wait::Mark(cmd), Key::Byte(id)) => {
                     let before = top;
+                    if cmd == b'\'' {
+                        bottom_align = false;
+                        unread = None;
+                    }
                     match (cmd, id) {
                         (b'm' | b'M', b'\'') => {
-                            last = top;
+                            last = Some(top);
                             continue;
                         }
                         (b'u', b'\'') | (b'\'', b'.') => (),
-                        (b'\'', b'\'') => top = last,
+                        // Measured: without an earlier place, the start of the text comes to the
+                        // row of -j.
+                        (b'\'', b'\'') => {
+                            top = last.unwrap_or(Position {
+                                lead: opt.target(full).saturating_sub(header_rows),
+                                ..Position::at(body)
+                            })
+                        }
                         (b'\'', b'^') => top = Position::at(body),
                         (b'\'', b'$') => {
                             waiting_end = true;
-                            last = top;
+                            last = Some(top);
                         }
                         // The line that a click marked goes back to its row.
                         (b'\'', b'#') if clicked.is_some() && marks.contains_key(&id) => {
@@ -1713,7 +1771,7 @@ fn view(
                     }
                     if top != before {
                         if !near(&layout, src, &page, before, top)? {
-                            last = before
+                            last = Some(before)
                         }
                     } else if cmd == b'\'' && message.is_none() && !waiting_end {
                         display.bell(opt, true)?
@@ -1728,8 +1786,10 @@ fn view(
                         opt.shift.size(width, width / 2)
                     };
                     if matches!(key, Key::Byte(b'(' | b')' | b'{' | b'}')) {
-                        unread = None
+                        unread = None;
                     }
+                    bottom_align &=
+                        !matches!(key, Key::Byte(b'(' | b')' | b'{' | b'}' | b'u' | b'U'));
                     let command = match key {
                         Key::Byte(b')') => {
                             shift = shift.saturating_add(amount);
@@ -1757,7 +1817,9 @@ fn view(
                         }
                         Key::Byte(b'u') => {
                             match search {
-                                Some(search) if !search.cleared => search.hidden = !search.hidden,
+                                Some(search) if !(search.cleared || search.of_filter) => {
+                                    search.hidden = !search.hidden
+                                }
                                 _ => message = say("No previous regular expression"),
                             }
                             None
@@ -1781,7 +1843,7 @@ fn view(
                             following = true;
                             to_end = true;
                             unread = None;
-                            last = top;
+                            last = Some(top);
                             until = match &*search {
                                 Some(query) => Some(query.onward(src, src.len, 1, display, opt)?),
                                 None => None,
@@ -1789,7 +1851,7 @@ fn view(
                             None
                         }
                         Key::Byte(b'G') => {
-                            last = top;
+                            last = Some(top);
                             top = layout.bottom(src)?;
                             None
                         }
@@ -1847,6 +1909,15 @@ fn view(
             }
             if !number.is_empty() {
                 match key {
+                    // Measured: these move in the number.
+                    Key::Home => {
+                        display.prompt(b":", &number)?;
+                        continue;
+                    }
+                    Key::End => {
+                        display.prompt(&[b":", number.as_slice()].concat(), b"")?;
+                        continue;
+                    }
                     Key::Backspace => {
                         number.pop();
                         changed = true;
@@ -1888,6 +1959,7 @@ fn view(
             let ask = match key {
                 Key::Byte(b'&') => Some(Ask::Filter),
                 Key::Byte(b'+') => Some(Ask::First),
+                Key::Byte(b'E') if !opt.closed.has(Feature::Examine) => Some(Ask::Examine),
                 Key::Byte(mark @ (b'!' | b'#')) if !opt.closed.has(Feature::Shell) => {
                     Some(Ask::Shell(mark))
                 }
@@ -1914,7 +1986,7 @@ fn view(
             changed |= !typed.is_empty();
             let n = count(&typed);
             let default = |v| if n == 0 { v } else { n };
-            let key = if n != 0 && key == Key::Byte(b'G') {
+            let key = if n != 0 && matches!(key, Key::Byte(b'G' | b'>')) {
                 Key::Byte(b'g')
             } else {
                 key
@@ -2014,7 +2086,7 @@ fn view(
                         }
                         unread = opt.unread.then_some(at);
                         if !near(&layout, src, &page, before, Position::at(at))? {
-                            last = before
+                            last = Some(before)
                         }
                     }
                 }
@@ -2024,6 +2096,12 @@ fn view(
                     // the wait is ended.
                     let enough = |src: &mut Source, _: &Display| Ok(byte && n < src.len);
                     pending_input = wait_for(src, opt, display, &mut ahead, enough)?;
+                    let given = !byte || !typed.is_empty();
+                    if src.len == 0 && src.eof && given {
+                        message = say("Cannot seek to that file position");
+                        changed = true;
+                        continue;
+                    }
                     if pending_input.is_some() && byte {
                         unmet = say("Cannot seek to that file position");
                         continue;
@@ -2035,7 +2113,7 @@ fn view(
                     if top == before {
                         display.bell(opt, true)?;
                     } else if !near(&layout, src, &page, before, Position::at(at))? {
-                        last = before
+                        last = Some(before)
                     }
                 }
                 Key::Byte(b'G' | b'F' | b'>') | Key::End => {
@@ -2046,7 +2124,7 @@ fn view(
                     waiting_end = !following;
                     to_end = following;
                     unread = None;
-                    last = before;
+                    last = Some(before);
                 }
                 Key::Right | Key::Left => {
                     unread = None;
@@ -2097,15 +2175,17 @@ fn view(
                     } else {
                         default(1)
                     };
+                    unread = None;
                     top = if key == Key::Byte(b'w') {
                         layout.back(src, top, delta)?
                     } else {
                         // Past the start too, as long as a line is on the screen.
                         let to = layout.back_over(src, top, delta)?;
-                        if to.lead < height {
-                            to
-                        } else {
-                            Position::at(to.byte)
+                        match to.lead < height {
+                            true => to,
+                            // Measured: a single line stays, and more of them start over.
+                            false if delta == 1 => before,
+                            false => Position::at(to.byte),
                         }
                     };
                     if key == Key::Byte(b'w') && n != 0 {
@@ -2114,15 +2194,23 @@ fn view(
                     if top == before {
                         display.bell(opt, true)?;
                         changed = true;
+                        bottom_align = false;
                         continue;
                     }
                     unread = None;
                 }
                 Key::Byte(b'J') => {
-                    top = beyond(&layout, src, top, default(1))?;
+                    if page.end && opt.quit_again && !help {
+                        return Ok(Action::Next);
+                    }
+                    let lines = default(1);
+                    top = beyond(&layout, src, top, lines)?;
+                    unread = (opt.unread && (lines > step || opt.any_unread && lines > 1))
+                        .then_some(page.next.byte);
                     if top == before {
                         display.bell(opt, true)?;
                         changed = true;
+                        bottom_align = false;
                         continue;
                     }
                 }
@@ -2132,9 +2220,6 @@ fn view(
                 | Key::PageDown => {
                     if page.end && (opt.quit_again && !help) {
                         return Ok(Action::Next);
-                    }
-                    if key == Key::Byte(b'z') && n != 0 {
-                        opt.window = isize::try_from(n).unwrap_or(isize::MAX)
                     }
                     let lines = match key {
                         Key::Byte(b'j' | b'e' | 5 | 14) | Key::Down | Key::Enter => default(1),
@@ -2150,12 +2235,24 @@ fn view(
                         }
                         _ => default(step),
                     };
-                    if page.end && top.lead > 0 {
-                        top.lead = top.lead.saturating_sub(lines)
+                    // Measured: a screen counts as one, however small.
+                    let new = match key {
+                        Key::Byte(b'j' | b'e' | 5 | 14) | Key::Down | Key::Enter => {
+                            lines > step || opt.any_unread && lines > 1
+                        }
+                        Key::Byte(b'd' | 4) => lines > step || opt.any_unread,
+                        _ => true,
+                    };
+                    let next = (opt.unread && new).then_some(page.next.byte);
+                    if top.lead > 0 && page.rows.len() >= full {
+                        // Measured: what is over the text goes first, past the end of a short text too.
+                        let empty = lines.min(top.lead);
+                        top.lead -= empty;
+                        unread = next;
+                        advance = lines - empty;
                     } else if !page.end {
                         advance = lines;
-                        unread = (opt.unread && (lines >= step || opt.any_unread && lines > 1))
-                            .then_some(page.next.byte);
+                        unread = next;
                         if lines > limit(opt.forward_limit) {
                             display.repaint()
                         }
@@ -2163,7 +2260,11 @@ fn view(
                         display.bell(opt, true)?;
                         changed = true;
                         bottom_align &= src.len > 0;
+                        unread = None;
                         continue;
+                    }
+                    if key == Key::Byte(b'z') && n != 0 {
+                        opt.window = isize::try_from(n).unwrap_or(isize::MAX)
                     }
                 }
                 Key::Byte(c @ (b'{' | b'}' | b'(' | b')' | b'[' | b']')) => {
@@ -2174,9 +2275,10 @@ fn view(
                     };
                     let forward = matches!(c, b'{' | b'(' | b'[');
                     match layout.bracket(src, &page, pair, forward, default(1))? {
-                        Ok(to) => {
+                        Ok((to, line)) => {
                             top = to;
-                            last = before;
+                            last = Some(before);
+                            unread = opt.unread.then_some(line);
                         }
                         Err(why) => message = say(why),
                     }
@@ -2192,9 +2294,6 @@ fn view(
                 Key::Byte(b'R') => {
                     src.reload();
                     display.repaint()
-                }
-                Key::Byte(b'E') if !opt.closed.has(Feature::Examine) => {
-                    editing = Some(Ask::Examine)
                 }
                 Key::Byte(b'v') if !help && !opt.closed.has(Feature::Edit) => {
                     if here == "-" {
@@ -2246,13 +2345,14 @@ fn view(
                         (true, _) => return Ok(Action::File(index - 1)),
                         (false, b't') => say("No next tag"),
                         _ => say("No previous tag"),
-                    };
-                    filename = true
+                    }
                 }
                 // LESSSECURE turns these off.
                 Key::Byte(b'!' | b'#' | b'|' | b'v' | b'E') => message = say(MISSING),
                 _ => {
                     display.bell(opt, false)?;
+                    // Measured: an empty text is drawn from row one then.
+                    bottom_align &= src.len > 0;
                     changed = true;
                     continue;
                 }
@@ -2352,13 +2452,22 @@ fn view(
                 shift = search::shift_for(&text, link.text.clone(), ruler, width, shift);
             }
             if !near(&layout, src, &page, before, at)? {
-                last = before
+                last = Some(before)
             }
             unread = None;
         }
         if let Some(repeat) = repeat {
+            let mut repeat = repeat;
             if search.is_none() {
-                *search = visit.last_search(opt);
+                let Ok(last) = visit.last_search(opt) else {
+                    message = say("Invalid pattern");
+                    continue;
+                };
+                *search = last;
+            }
+            // The pattern of a filter has no direction to go back from.
+            if search.as_ref().is_some_and(|query| query.of_filter) {
+                repeat.reverse = false
             }
             let backwards = search.as_ref().is_some_and(|query| query.backwards) ^ repeat.reverse;
             // A filter hides every line, or all the text is above the search.
@@ -2378,7 +2487,13 @@ fn view(
             let full = page.edges(header_rows, height).1.is_some();
             if search.as_ref().is_some_and(|query| query.refused) {
                 message = say(REFUSED)
-            } else if !others && !full && start.is_some_and(|start| start >= src.len) && src.eof {
+            } else if search.is_some()
+                && !others
+                && !full
+                && src.len > 0
+                && start.is_some_and(|start| start >= src.len)
+                && src.eof
+            {
                 message = say("Nothing to search")
             } else if let Some(mut query) = search.take() {
                 let layout = Layout {
@@ -2399,7 +2514,7 @@ fn view(
                 unread = None;
                 let alone = query.across;
                 query.across |= repeat.across;
-                query.hidden = false;
+                query.hidden = query.of_filter;
                 let cleared = std::mem::take(&mut query.cleared) || new_search;
                 let before = top;
                 let shown = layout.frame(src, top)?;
@@ -2454,7 +2569,7 @@ fn view(
                             shift,
                         )?;
                         if !near(&layout, src, &shown, before, Position::at(pos))? {
-                            last = before
+                            last = Some(before)
                         }
                     }
                     None => {

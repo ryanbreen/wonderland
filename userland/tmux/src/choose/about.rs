@@ -3,7 +3,8 @@
 /// What the number of an option counts.
 pub fn unit(name: &str) -> &'static str {
     match name {
-        "assume-paste-time" | "display-panes-time" | "display-time" | "escape-time" | "prefix-timeout" | "repeat-time" => "milliseconds",
+        "assume-paste-time" | "display-panes-time" | "display-time" | "escape-time"
+        | "prefix-timeout" | "repeat-time" => "milliseconds",
         "lock-after-time" | "status-interval" => "seconds",
         "history-limit" => "lines",
         _ => "",

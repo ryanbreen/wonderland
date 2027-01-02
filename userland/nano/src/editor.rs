@@ -3373,11 +3373,7 @@ fn shell(command: &[u8], input: Option<Vec<u8>>) -> io::Result<Option<Vec<u8>>> 
 }
 /// What a program writes, with its errors or without, and whether it was content. A signal that
 /// ends the editor ends the wait: the editor sees it at its next look at the keys.
-fn collect(
-    command: Command,
-    input: Option<Vec<u8>>,
-    errors: bool,
-) -> io::Result<(Vec<u8>, bool)> {
+fn collect(command: Command, input: Option<Vec<u8>>, errors: bool) -> io::Result<(Vec<u8>, bool)> {
     crate::attended(
         move || gather(command, input, errors),
         bu_sys::handlers::guard::stopping,

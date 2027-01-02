@@ -14,8 +14,20 @@ pub struct Spec {
 
 const MANY: usize = usize::MAX;
 
-const fn spec(name: &'static str, alias: &'static str, usage: &'static str, least: usize, most: usize) -> Spec {
-    Spec { name, alias, usage, least, most }
+const fn spec(
+    name: &'static str,
+    alias: &'static str,
+    usage: &'static str,
+    least: usize,
+    most: usize,
+) -> Spec {
+    Spec {
+        name,
+        alias,
+        usage,
+        least,
+        most,
+    }
 }
 
 #[rustfmt::skip]
@@ -121,8 +133,11 @@ enum Blocks {
 
 fn blocks(name: &str) -> Blocks {
     match name {
-        "bind-key" | "if-shell" | "set-option" | "set-window-option" | "set-hook" => Blocks::From(1),
-        "choose-buffer" | "choose-client" | "choose-tree" | "command-prompt" | "confirm-before" | "display-panes" => Blocks::From(0),
+        "bind-key" | "if-shell" | "set-option" | "set-window-option" | "set-hook" => {
+            Blocks::From(1)
+        }
+        "choose-buffer" | "choose-client" | "choose-tree" | "command-prompt" | "confirm-before"
+        | "display-panes" => Blocks::From(0),
         "display-menu" => Blocks::Third,
         _ => Blocks::None,
     }
@@ -138,9 +153,16 @@ enum Flag {
 impl Spec {
     fn flag(&self, flag: char) -> Flag {
         let mut alone = Flag::Unknown;
-        for part in self.usage.split('[').skip(1).filter_map(|part| part.split(']').next()) {
+        for part in self
+            .usage
+            .split('[')
+            .skip(1)
+            .filter_map(|part| part.split(']').next())
+        {
             for part in part.split('|') {
-                let Some(letters) = part.strip_prefix('-') else { continue };
+                let Some(letters) = part.strip_prefix('-') else {
+                    continue;
+                };
                 match letters.split_once(' ') {
                     Some((letter, _)) if letter.chars().eq([flag]) => return Flag::Value,
                     None if letters.contains(flag) => alone = Flag::Alone,
@@ -149,19 +171,41 @@ impl Spec {
             }
         }
         // A part in percent has a way of its own, which no list of commands shows.
-        if flag == 'p' && matches!(self.name, "split-window" | "join-pane" | "move-pane") || flag == 'w' && self.name == "load-buffer" { return if flag == 'p' { Flag::Value } else { Flag::Alone }; }
+        if flag == 'p' && matches!(self.name, "split-window" | "join-pane" | "move-pane")
+            || flag == 'w' && self.name == "load-buffer"
+        {
+            return if flag == 'p' {
+                Flag::Value
+            } else {
+                Flag::Alone
+            };
+        }
         alone
     }
 }
 
 /// Find a command by its name, its short name, or the start of one name only.
 pub fn find(name: &str) -> Result<&'static Spec, String> {
-    if let Some(spec) = SPECS.iter().find(|spec| spec.name == name || !name.is_empty() && spec.alias == name) { return Ok(spec); }
-    let like: Vec<&Spec> = SPECS.iter().filter(|spec| spec.name.starts_with(name)).collect();
+    if let Some(spec) = SPECS
+        .iter()
+        .find(|spec| spec.name == name || !name.is_empty() && spec.alias == name)
+    {
+        return Ok(spec);
+    }
+    let like: Vec<&Spec> = SPECS
+        .iter()
+        .filter(|spec| spec.name.starts_with(name))
+        .collect();
     match like[..] {
         [] => Err(format!("unknown command: {name}")),
         [one] => Ok(one),
-        _ => Err(format!("ambiguous command: {name}, could be: {}", like.iter().map(|spec| spec.name).collect::<Vec<_>>().join(", "))),
+        _ => Err(format!(
+            "ambiguous command: {name}, could be: {}",
+            like.iter()
+                .map(|spec| spec.name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
     }
 }
 
@@ -194,7 +238,9 @@ pub struct Command {
 }
 
 impl std::fmt::Debug for Command {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.text()) }
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text())
+    }
 }
 
 impl Command {
@@ -210,22 +256,34 @@ impl Command {
                 args.push(word);
                 break;
             };
-            if text == "--" { break; }
+            if text == "--" {
+                break;
+            }
             let Some(letters) = text.strip_prefix('-').filter(|letters| !letters.is_empty()) else {
                 args.push(word);
                 break;
             };
             let mut letters = letters.chars();
             while let Some(letter) = letters.next() {
-                if !letter.is_ascii_alphanumeric() && letter != '?' { return bad(&format!("invalid flag -{letter}")); }
+                if !letter.is_ascii_alphanumeric() && letter != '?' {
+                    return bad(&format!("invalid flag -{letter}"));
+                }
                 match spec.flag(letter) {
                     Flag::Unknown => return bad(&format!("unknown flag -{letter}")),
                     Flag::Alone => flags.entry(letter).or_default().push(None),
                     Flag::Value => {
                         let rest = letters.as_str();
-                        let value = if rest.is_empty() { words.next() } else { Some(Arg::Text(rest.to_owned())) };
-                        let Some(value) = value else { return bad(&format!("-{letter} expects an argument")) };
-                        if matches!(value, Arg::List(_)) { return bad(&format!("-{letter} argument must be a string")); }
+                        let value = if rest.is_empty() {
+                            words.next()
+                        } else {
+                            Some(Arg::Text(rest.to_owned()))
+                        };
+                        let Some(value) = value else {
+                            return bad(&format!("-{letter} expects an argument"));
+                        };
+                        if matches!(value, Arg::List(_)) {
+                            return bad(&format!("-{letter} argument must be a string"));
+                        }
                         flags.entry(letter).or_default().push(Some(value));
                         break;
                     }
@@ -236,40 +294,78 @@ impl Command {
         // Where the next item of a menu starts. A line between two items is one empty word.
         let mut item = 0;
         for (at, arg) in args.iter().enumerate() {
-            if at == item + 3 || at == item + 1 && args[item].text().is_empty() { item = at; }
-            if !matches!(arg, Arg::List(_)) { continue; }
+            if at == item + 3 || at == item + 1 && args[item].text().is_empty() {
+                item = at;
+            }
+            if !matches!(arg, Arg::List(_)) {
+                continue;
+            }
             let fits = match blocks(spec.name) {
                 Blocks::From(first) => at >= first,
                 Blocks::Third => at == item + 2,
                 Blocks::None => spec.name == "run-shell" && flags.contains_key(&'C'),
             };
-            if !fits { return bad(&format!("argument {} must be \"string\"", at + 1)); }
+            if !fits {
+                return bad(&format!("argument {} must be \"string\"", at + 1));
+            }
         }
-        if args.len() < spec.least { return bad(&format!("too few arguments (need at least {})", spec.least)); }
-        if args.len() > spec.most { return bad(&format!("too many arguments (need at most {})", spec.most)); }
-        Ok(Self { spec, flags, args, place })
+        if args.len() < spec.least {
+            return bad(&format!("too few arguments (need at least {})", spec.least));
+        }
+        if args.len() > spec.most {
+            return bad(&format!("too many arguments (need at most {})", spec.most));
+        }
+        Ok(Self {
+            spec,
+            flags,
+            args,
+            place,
+        })
     }
 
     /// Take the values in the arguments for what they are. An argument that is itself the text of commands keeps them
     /// as they are until it is read.
     pub fn settle(&mut self) {
-        let is_hook = |name: &Arg| crate::options::complete(crate::options::index(&name.text()).0).ok().and_then(|name| crate::options::find(&name)).is_some_and(|spec| spec.kind == crate::options::Kind::Hook);
+        let is_hook = |name: &Arg| {
+            crate::options::complete(crate::options::index(&name.text()).0)
+                .ok()
+                .and_then(|name| crate::options::find(&name))
+                .is_some_and(|spec| spec.kind == crate::options::Kind::Hook)
+        };
         let first = match blocks(self.spec.name) {
-            Blocks::From(first) if !matches!(self.spec.name, "set-option" | "set-window-option") || self.args.first().is_some_and(is_hook) => first,
+            Blocks::From(first)
+                if !matches!(self.spec.name, "set-option" | "set-window-option")
+                    || self.args.first().is_some_and(is_hook) =>
+            {
+                first
+            }
             // The name and the key of an item are no commands, but where they are depends on the lines between items.
             Blocks::Third => 0,
             Blocks::None if self.spec.name == "run-shell" && self.has('C') => 0,
             _ => usize::MAX,
         };
-        let args = self.args.iter_mut().enumerate().filter(|&(at, _)| at < first).map(|(_, arg)| arg);
+        let args = self
+            .args
+            .iter_mut()
+            .enumerate()
+            .filter(|&(at, _)| at < first)
+            .map(|(_, arg)| arg);
         for arg in args.chain(self.flags.values_mut().flatten().flatten()) {
-            if let Arg::Text(text) = arg { *text = text::with_values(text); }
+            if let Arg::Text(text) = arg {
+                *text = text::with_values(text);
+            }
         }
     }
 
-    pub fn name(&self) -> &'static str { self.spec.name }
-    pub fn has(&self, flag: char) -> bool { self.flags.contains_key(&flag) }
-    pub fn count(&self, flag: char) -> usize { self.flags.get(&flag).map_or(0, Vec::len) }
+    pub fn name(&self) -> &'static str {
+        self.spec.name
+    }
+    pub fn has(&self, flag: char) -> bool {
+        self.flags.contains_key(&flag)
+    }
+    pub fn count(&self, flag: char) -> usize {
+        self.flags.get(&flag).map_or(0, Vec::len)
+    }
 
     /// The value of a flag, the last one given.
     pub fn value(&self, flag: char) -> Option<&str> {
@@ -280,27 +376,47 @@ impl Command {
     }
 
     pub fn values(&self, flag: char) -> impl Iterator<Item = &str> {
-        self.flags.get(&flag).into_iter().flatten().filter_map(|value| match value {
-            Some(Arg::Text(text)) => Some(&text[..]),
-            _ => None,
-        })
+        self.flags
+            .get(&flag)
+            .into_iter()
+            .flatten()
+            .filter_map(|value| match value {
+                Some(Arg::Text(text)) => Some(&text[..]),
+                _ => None,
+            })
     }
 
     /// An operand, or nothing.
-    pub fn arg(&self, at: usize) -> Option<String> { self.args.get(at).map(Arg::text) }
+    pub fn arg(&self, at: usize) -> Option<String> {
+        self.args.get(at).map(Arg::text)
+    }
 
     /// All operands from one on, which are words for a shell or a program.
-    pub fn rest(&self, from: usize) -> Vec<String> { self.args.iter().skip(from).map(Arg::text).collect() }
+    pub fn rest(&self, from: usize) -> Vec<String> {
+        self.args.iter().skip(from).map(Arg::text).collect()
+    }
 
     pub fn text(&self) -> String {
         let mut out = self.spec.name.to_owned();
-        let alone: String = self.flags.iter().filter(|(_, all)| all.iter().any(Option::is_none)).map(|(flag, all)| flag.to_string().repeat(all.len())).collect();
-        if !alone.is_empty() { let _ = write!(out, " -{alone}"); }
+        let alone: String = self
+            .flags
+            .iter()
+            .filter(|(_, all)| all.iter().any(Option::is_none))
+            .map(|(flag, all)| flag.to_string().repeat(all.len()))
+            .collect();
+        if !alone.is_empty() {
+            let _ = write!(out, " -{alone}");
+        }
         for (flag, all) in &self.flags {
-            for value in all.iter().flatten() { let _ = write!(out, " -{flag} {}", text::quoted(&value.text())); }
+            for value in all.iter().flatten() {
+                let _ = write!(out, " -{flag} {}", text::quoted(&value.text()));
+            }
         }
         // This text is read again for a hook, where such an operand would become flags.
-        if matches!(self.args.first(), Some(Arg::Text(text)) if text.len() > 1 && text.starts_with('-')) { out.push_str(" --"); }
+        if matches!(self.args.first(), Some(Arg::Text(text)) if text.len() > 1 && text.starts_with('-'))
+        {
+            out.push_str(" --");
+        }
         for arg in &self.args {
             let _ = match arg {
                 Arg::Text(text) => write!(out, " {}", text::quoted(text)),
@@ -318,8 +434,18 @@ pub struct List(pub Vec<Vec<Rc<Command>>>);
 impl List {
     /// The commands as text. `escaped` is for commands that are arguments of `bind-key`.
     pub fn text(&self, escaped: bool) -> String {
-        let (one, two) = if escaped { (" \\; ", " \\;\\; ") } else { (" ; ", " ;; ") };
-        let groups = self.0.iter().map(|group| group.iter().map(|command| command.text()).collect::<Vec<_>>().join(one));
+        let (one, two) = if escaped {
+            (" \\; ", " \\;\\; ")
+        } else {
+            (" ; ", " ;; ")
+        };
+        let groups = self.0.iter().map(|group| {
+            group
+                .iter()
+                .map(|command| command.text())
+                .collect::<Vec<_>>()
+                .join(one)
+        });
         groups.collect::<Vec<_>>().join(two)
     }
 }

@@ -813,9 +813,7 @@ impl<'a> Machine<'a> {
         };
         match (known, entry) {
             // Measured: whether the script exports a function is not asked.
-            (Some(Entry::Function(def)), _) => {
-                Ok(super::named_def(self.editor, &def))
-            }
+            (Some(Entry::Function(def)), _) => Ok(super::named_def(self.editor, &def)),
             (Some(Entry::Var(var)), Ok(_)) => Ok(var.slot.borrow().clone()),
             (_, Err(error)) if !self.editor.detail.starts_with(b"E104") => Err(error),
             _ => {
@@ -1376,7 +1374,10 @@ impl Machine<'_> {
             file: None,
             row: alone.map_or(0, |(row, _)| row as usize),
             function: true,
-            from: (def.scope.script, def.lines.get(def.head.row).map_or(0, |(row, _)| *row)),
+            from: (
+                def.scope.script,
+                def.lines.get(def.head.row).map_or(0, |(row, _)| *row),
+            ),
         });
         self.editor.nine.depth += 1;
         let boxed = closure.map_or(def.boxed, |closure| closure.boxed);

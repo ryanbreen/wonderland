@@ -189,7 +189,11 @@ impl Visual {
         let goal = self.goal.unwrap_or_else(|| self.goal_here(&rows));
         let (line, rows) = (self.line(row), self.rows_of(row));
         let past = self.anchor.is_some() && rows.place(line, line.len()).start <= goal;
-        let col = if past { line.len() } else { rows.at_column(line, goal) };
+        let col = if past {
+            line.len()
+        } else {
+            rows.at_column(line, goal)
+        };
         self.goal = Some(goal);
         col
     }
@@ -254,10 +258,12 @@ impl Visual {
         let here = columns.width(&line[..self.pos.col]) + self.past_place();
         // The columns where the cursor can be: each of a tab, and the first of another character.
         let stops = || {
-            columns.cells_of(line).map(|(i, start, cells)| match line[i] {
-                b'\t' => (start, cells),
-                _ => (start, cells.min(1)),
-            })
+            columns
+                .cells_of(line)
+                .map(|(i, start, cells)| match line[i] {
+                    b'\t' => (start, cells),
+                    _ => (start, cells.min(1)),
+                })
         };
         let (mut before, mut count) = (0, 0_usize);
         for (start, cells) in stops() {
@@ -1098,7 +1104,11 @@ impl Visual {
                 return false;
             };
             let before = std::mem::replace(&mut at, found);
-            if back { found >= before } else { found <= before }
+            if back {
+                found >= before
+            } else {
+                found <= before
+            }
         })
     }
 

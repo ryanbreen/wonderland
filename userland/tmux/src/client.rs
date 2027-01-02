@@ -108,30 +108,114 @@ pub struct Client {
 impl Client {
     pub fn new(id: u32, stream: UnixStream, uid: u32) -> Self {
         Self {
-            id, peer: Peer::new(stream), uid, greeted: false,
-            name: String::new(), term: String::new(), tty: String::new(), cwd: String::new(), pid: 0, user: String::new(),
-            environment: Environment::default(), width: 80, height: 24, has_size: false, busy: 0, cell: (0, 0), features: String::new(), utf8: false, control: None,
-            has_terminal: false, force_256: false, terminal: Terminal::default(), session: None, last_session: None,
-            created: now(), activity: now(), used: 0, table: "root".to_owned(), repeats: None, table_number: 0, decoder: Decoder::default(),
-            escape_number: 0, pastes: false, last_key: None, fast_keys: false, read_only: false, is_guest: false, ignores_size: false, own_pane: false,
-            panes: std::collections::BTreeMap::new(), screen: None, spare: Vec::new(), seen: None, has_begun: false, is_new: false, dirty: false, has_output: false, drawn: Instant::now(), draw_due: false, rings: false, stopped: false, message: None,
-            prompt: None, overlay: None, lines: Vec::new(), status_time: 0, pan: None, clicks: crate::mouse::Clicks::default(), status: 0, failed: false,
-            ending: false, input: None, locked: false, focused: true,
+            id,
+            peer: Peer::new(stream),
+            uid,
+            greeted: false,
+            name: String::new(),
+            term: String::new(),
+            tty: String::new(),
+            cwd: String::new(),
+            pid: 0,
+            user: String::new(),
+            environment: Environment::default(),
+            width: 80,
+            height: 24,
+            has_size: false,
+            busy: 0,
+            cell: (0, 0),
+            features: String::new(),
+            utf8: false,
+            control: None,
+            has_terminal: false,
+            force_256: false,
+            terminal: Terminal::default(),
+            session: None,
+            last_session: None,
+            created: now(),
+            activity: now(),
+            used: 0,
+            table: "root".to_owned(),
+            repeats: None,
+            table_number: 0,
+            decoder: Decoder::default(),
+            escape_number: 0,
+            pastes: false,
+            last_key: None,
+            fast_keys: false,
+            read_only: false,
+            is_guest: false,
+            ignores_size: false,
+            own_pane: false,
+            panes: std::collections::BTreeMap::new(),
+            screen: None,
+            spare: Vec::new(),
+            seen: None,
+            has_begun: false,
+            is_new: false,
+            dirty: false,
+            has_output: false,
+            drawn: Instant::now(),
+            draw_due: false,
+            rings: false,
+            stopped: false,
+            message: None,
+            prompt: None,
+            overlay: None,
+            lines: Vec::new(),
+            status_time: 0,
+            pan: None,
+            clicks: crate::mouse::Clicks::default(),
+            status: 0,
+            failed: false,
+            ending: false,
+            input: None,
+            locked: false,
+            focused: true,
         }
     }
 
     pub fn flag_names(&self) -> String {
         let control = self.control.as_deref();
-        let pause = control.and_then(|control| control.pause_after).map(|time| format!("pause-after={time}"));
-        let flags = [(self.session.is_some(), "attached"), (self.focused, "focused"), (control.is_some(), "control-mode"),
-            (self.ignores_size, "ignore-size"), (control.is_some_and(|control| control.no_output), "no-output"), (control.is_some_and(|control| control.wait_exit), "wait-exit"),
-            (pause.is_some(), pause.as_deref().unwrap_or_default()), (self.read_only, "read-only"), (self.own_pane, "active-pane"), (self.stopped, "suspended"), (self.utf8, "UTF-8")];
-        flags.iter().filter(|(on, _)| *on).map(|(_, name)| *name).collect::<Vec<_>>().join(",")
+        let pause = control
+            .and_then(|control| control.pause_after)
+            .map(|time| format!("pause-after={time}"));
+        let flags = [
+            (self.session.is_some(), "attached"),
+            (self.focused, "focused"),
+            (control.is_some(), "control-mode"),
+            (self.ignores_size, "ignore-size"),
+            (
+                control.is_some_and(|control| control.no_output),
+                "no-output",
+            ),
+            (
+                control.is_some_and(|control| control.wait_exit),
+                "wait-exit",
+            ),
+            (pause.is_some(), pause.as_deref().unwrap_or_default()),
+            (self.read_only, "read-only"),
+            (self.own_pane, "active-pane"),
+            (self.stopped, "suspended"),
+            (self.utf8, "UTF-8"),
+        ];
+        flags
+            .iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, name)| *name)
+            .collect::<Vec<_>>()
+            .join(",")
     }
 
     pub fn set_size(&mut self, size: (u32, u32), pixels: (u32, u32)) {
         self.has_size = true;
-        let most = |n: u32, usual: usize| if n == 0 { usual } else { (n as usize).min(10_000) };
+        let most = |n: u32, usual: usize| {
+            if n == 0 {
+                usual
+            } else {
+                (n as usize).min(10_000)
+            }
+        };
         (self.width, self.height) = (most(size.0, 80), most(size.1, 24));
         self.cell = (pixels.0 / self.width as u32, pixels.1 / self.height as u32);
     }
@@ -139,23 +223,36 @@ impl Client {
     /// The size of a cell in pixels, if its terminal tells it.
     pub fn pixels(&self) -> Option<(usize, usize)> {
         let (w, h) = self.cell;
-        (self.control.is_none() && w > 0 && h > 0).then_some((w.min(256) as usize, h.min(256) as usize))
+        (self.control.is_none() && w > 0 && h > 0)
+            .then_some((w.min(256) as usize, h.min(256) as usize))
     }
 
     pub fn send(&mut self, kind: Kind, body: &[u8]) {
-        match kind { Kind::Output => crate::log::copy(body), kind => log!("to client {}: {kind:?}, {} bytes", self.id, body.len()) }
+        match kind {
+            Kind::Output => crate::log::copy(body),
+            kind => log!("to client {}: {kind:?}, {} bytes", self.id, body.len()),
+        }
         self.peer.send(kind, body);
     }
 
     /// How much waits for it that it has not read, on its way and in control mode before that.
-    pub fn behind(&self) -> usize { self.peer.waiting() + self.control.as_ref().map_or(0, |control| control.behind()) }
+    pub fn behind(&self) -> usize {
+        self.peer.waiting() + self.control.as_ref().map_or(0, |control| control.behind())
+    }
 
     /// Text for its standard output.
-    pub fn print(&mut self, text: &[u8]) { match &mut self.control { Some(control) => control.say(text), None => self.peer.print(text) } }
+    pub fn print(&mut self, text: &[u8]) {
+        match &mut self.control {
+            Some(control) => control.say(text),
+            None => self.peer.print(text),
+        }
+    }
 
     /// Text for its standard error output.
     pub fn complain(&mut self, message: &str) {
-        if let Some(control) = &mut self.control { return control.tell(message); }
+        if let Some(control) = &mut self.control {
+            return control.tell(message);
+        }
         let mut bytes = crate::text::printable_error(message, self.utf8);
         bytes.push(b'\n');
         self.send(Kind::PrintError, &bytes);
@@ -171,7 +268,9 @@ impl Client {
 
     /// Say that it is to end.
     pub fn end(&mut self, message: &str) {
-        if self.ending { return; }
+        if self.ending {
+            return;
+        }
         self.ending = true;
         log!("client {} ends: {message}", self.id);
         match &mut self.control {
@@ -198,7 +297,9 @@ impl Client {
 
     /// Take its terminal.
     pub fn enter_terminal(&mut self) {
-        if self.control.is_some() { return; }
+        if self.control.is_some() {
+            return;
+        }
         (self.screen, self.has_begun, self.is_new) = (None, true, true);
         let begin = self.terminal.begin();
         self.send(Kind::Output, &begin);
@@ -210,7 +311,9 @@ pub fn known_keys(server: &Server, terminal: &Terminal) -> Vec<(Vec<u8>, Key)> {
     let mut all = crate::terminal::keys(terminal);
     for (at, text) in server.array(Default::default(), "user-keys") {
         let bytes = crate::text::to_bytes(&text);
-        if !bytes.is_empty() { all.push((bytes, Key::new(crate::keys::Base::User(at as u16)))); }
+        if !bytes.is_empty() {
+            all.push((bytes, Key::new(crate::keys::Base::User(at as u16))));
+        }
     }
     all
 }

@@ -69,7 +69,9 @@ impl Editor {
         }
         names.sort();
         let mut names: Vec<Vec<u8>> = names.into_iter().map(|(_, name)| name).collect();
-        let whole = folder.canonicalize().or_else(|_| std::path::absolute(folder));
+        let whole = folder
+            .canonicalize()
+            .or_else(|_| std::path::absolute(folder));
         let whole = whole.ok()?;
         if whole != Path::new("/") {
             names.insert(0, b"..".to_vec());
@@ -99,10 +101,7 @@ impl Editor {
         self.disk = Disk::Unread;
         let left = self.left_folder.take();
         let at = left.and_then(|left| listing.names.iter().position(|name| *name == left));
-        if at.is_some()
-            || self.buffer.current() <= HEAD
-            || self.place.is_none()
-        {
+        if at.is_some() || self.buffer.current() <= HEAD || self.place.is_none() {
             self.arrive_at((HEAD + 1 + at.unwrap_or(0), 0));
         }
         self.listings.insert(self.number, listing);
@@ -117,7 +116,11 @@ impl Editor {
     /// Forget the lists whose text is gone.
     pub(crate) fn drop_listings(&mut self) {
         let (own, others) = (self.number, &self.others);
-        let here = |number| others.iter().any(|o| o.number == number && o.text.is_some());
+        let here = |number| {
+            others
+                .iter()
+                .any(|o| o.number == number && o.text.is_some())
+        };
         self.listings
             .retain(|&number, _| number == own || here(number));
     }

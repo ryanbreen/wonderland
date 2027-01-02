@@ -458,7 +458,10 @@ fn text(e: &Editor, geo: &Geometry, rows: &mut [Row], cols: usize) -> (usize, us
         let low = b.top.0 * geo.height / total;
         let high = low + geo.height * geo.height / total;
         let own = o.color(Part::Scroller);
-        let turned = own.map(|style| Style { reverse: true, ..style });
+        let turned = own.map(|style| Style {
+            reverse: true,
+            ..style
+        });
         for y in 0..geo.height {
             let style = if (low..=high).contains(&y) {
                 turned.unwrap_or(o.bar_style())
@@ -574,7 +577,10 @@ pub(super) fn draw(e: &mut Editor, size: (usize, usize)) -> (Vec<Vec<u8>>, (usiz
         .filter(|s| s.loud || bars && !e.o.minibar)
         .filter(|_| rows > 1 || !bars)
     {
-        let error = Style { bold: true, ..Style::colors(7, 1) };
+        let error = Style {
+            bold: true,
+            ..Style::colors(7, 1)
+        };
         let style = if s.alarm {
             o.color(Part::Error).unwrap_or(error)
         } else {
@@ -584,7 +590,10 @@ pub(super) fn draw(e: &mut Editor, size: (usize, usize)) -> (Vec<Vec<u8>>, (usiz
         if e.pause.is_some() {
             // Where the message ends.
             let wide = width(&s.text) + 4;
-            cursor = (geo.status, (cols.saturating_sub(wide) / 2 + wide).min(cols - 1))
+            cursor = (
+                geo.status,
+                (cols.saturating_sub(wide) / 2 + wide).min(cols - 1),
+            )
         }
     } else if bars && o.minibar && e.viewer.is_none() && e.browser.is_none() {
         screen[geo.status] = minibar(e, cols)

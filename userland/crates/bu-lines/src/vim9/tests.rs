@@ -471,7 +471,11 @@ fn what_the_sandbox_names_is_what_it_was() {
             let lines = format!(
                 "sandbox {make}\ntry\nlet g:said = g:L()\ncatch /E48/\nlet g:said = 'kept'\nendtry\n"
             );
-            assert_eq!(says(e, dir, "names", &lines, "echo g:said").trim(), want, "{make}");
+            assert_eq!(
+                says(e, dir, "names", &lines, "echo g:said").trim(),
+                want,
+                "{make}"
+            );
         }
     });
 }
@@ -503,7 +507,13 @@ fn a_script_that_the_sandbox_refused_is_read_outside() {
             enddef\n";
         assert_eq!(says(e, dir, "user", user, ""), "");
         for name in ["proj#Get()", "g:Use()", "g:Wrong()", "proj#name"] {
-            let _ = says(e, dir, "boxed", &format!("silent! sandbox echo {name}\n"), "");
+            let _ = says(
+                e,
+                dir,
+                "boxed",
+                &format!("silent! sandbox echo {name}\n"),
+                "",
+            );
         }
         assert_eq!(printed(e, "echo g:Use()").trim(), "heregot");
         assert_eq!(printed(e, "echo proj#name proj#Get()").trim(), "here got");

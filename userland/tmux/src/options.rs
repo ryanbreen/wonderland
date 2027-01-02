@@ -1,5 +1,9 @@
 //! The options: which there are, what each may be, and the values that they have somewhere.
-use crate::{cell::{self, Colour}, keys::Key, text};
+use crate::{
+    cell::{self, Colour},
+    keys::Key,
+    text,
+};
 use std::collections::BTreeMap;
 
 pub const SERVER: u8 = 1;
@@ -34,10 +38,19 @@ const SHORT: i64 = i16::MAX as i64;
 const OTHER: Kind = Kind::Choice(&["none", "any", "current", "other"]);
 const VISUAL: Kind = Kind::Choice(&["off", "on", "both"]);
 const KEYS: Kind = Kind::Choice(&["emacs", "vi"]);
-pub const BOXES: &[&str] = &["single", "rounded", "double", "heavy", "simple", "padded", "none"];
+pub const BOXES: &[&str] = &[
+    "single", "rounded", "double", "heavy", "simple", "padded", "none",
+];
 const WP: u8 = WINDOW | PANE;
 
-const fn spec(name: &'static str, scope: u8, kind: Kind, default: &'static str) -> Spec { Spec { name, scope, kind, default } }
+const fn spec(name: &'static str, scope: u8, kind: Kind, default: &'static str) -> Spec {
+    Spec {
+        name,
+        scope,
+        kind,
+        default,
+    }
+}
 
 const STATUS: &str = "#[align=left range=left #{E:status-left-style}]#[push-default]#{T;=/#{status-left-length}:status-left}\
 #[pop-default]#[norange default]#[list=on align=#{status-justify}]#[list=left-marker]<#[list=right-marker]>#[list=on]\
@@ -197,14 +210,20 @@ alert-bell alert-silence client-active client-attached client-detached client-fo
 client-session-changed command-error session-closed session-created session-renamed session-window-changed window-linked \
 window-unlinked";
 const PANE_HOOKS: &str = "pane-died pane-exited pane-focus-in pane-focus-out pane-mode-changed pane-set-clipboard pane-title-changed";
-const WINDOW_HOOKS: &str = "window-layout-changed window-pane-changed window-renamed window-resized";
+const WINDOW_HOOKS: &str =
+    "window-layout-changed window-pane-changed window-renamed window-resized";
 
 /// The names of all hooks.
-pub fn all_hooks() -> impl Iterator<Item = &'static str> { [SESSION_HOOKS, PANE_HOOKS, WINDOW_HOOKS].into_iter().flat_map(|list| list.split(' ')) }
+pub fn all_hooks() -> impl Iterator<Item = &'static str> {
+    [SESSION_HOOKS, PANE_HOOKS, WINDOW_HOOKS]
+        .into_iter()
+        .flat_map(|list| list.split(' '))
+}
 
 fn hook(name: &str) -> Option<Spec> {
     let in_list = |list: &'static str| list.split(' ').find(|&known| known == name);
-    let (name, scope) = in_list(SESSION_HOOKS).map(|name| (name, SESSION))
+    let (name, scope) = in_list(SESSION_HOOKS)
+        .map(|name| (name, SESSION))
         .or_else(|| in_list(PANE_HOOKS).map(|name| (name, WP)))
         .or_else(|| in_list(WINDOW_HOOKS).map(|name| (name, WINDOW)))?;
     Some(spec(name, scope, Kind::Hook, ""))
@@ -212,7 +231,11 @@ fn hook(name: &str) -> Option<Spec> {
 
 /// The hooks of a scope, in the order in which they are shown.
 pub fn hooks(scope: u8) -> Vec<&'static str> {
-    let lists: &[&'static str] = if scope == SESSION { &[SESSION_HOOKS] } else { &[PANE_HOOKS, WINDOW_HOOKS] };
+    let lists: &[&'static str] = if scope == SESSION {
+        &[SESSION_HOOKS]
+    } else {
+        &[PANE_HOOKS, WINDOW_HOOKS]
+    };
     lists.iter().flat_map(|list| list.split(' ')).collect()
 }
 
@@ -226,9 +249,15 @@ pub fn find(name: &str) -> Option<Spec> {
 
 /// The name that a shorter one stands for.
 pub fn complete(name: &str) -> Result<String, String> {
-    if name.starts_with('@') || find(name).is_some() { return Ok(name.to_owned()); }
+    if name.starts_with('@') || find(name).is_some() {
+        return Ok(name.to_owned());
+    }
     let hooks = all_hooks();
-    let mut like = TABLE.iter().map(|known| known.name).chain(hooks).filter(|known| known.starts_with(name));
+    let mut like = TABLE
+        .iter()
+        .map(|known| known.name)
+        .chain(hooks)
+        .filter(|known| known.starts_with(name));
     match (like.next(), like.next()) {
         (Some(one), None) => Ok(one.to_owned()),
         (Some(_), Some(_)) => Err(format!("ambiguous option: {name}")),
@@ -251,7 +280,9 @@ impl Value {
         match self {
             Self::Text(text) if raw => text.clone(),
             Self::Text(text) => text::quoted(text),
-            Self::Number(n) if kind == Some(Kind::Flag) => if *n != 0 { "on" } else { "off" }.to_owned(),
+            Self::Number(n) if kind == Some(Kind::Flag) => {
+                if *n != 0 { "on" } else { "off" }.to_owned()
+            }
             Self::Number(n) => n.to_string(),
             Self::Key(key) => key.map_or("None".to_owned(), |key| key.to_string()),
             Self::Array(all) => all.values().cloned().collect::<Vec<_>>().join(" "),
@@ -264,16 +295,26 @@ pub fn parse(kind: Kind, value: &str) -> Result<Value, String> {
     Ok(match kind {
         Kind::Text | Kind::Hook | Kind::Array(_) => Value::Text(value.to_owned()),
         Kind::Style => {
-            if !value.contains("#{") && cell::Style::default().apply(value, &Default::default()).is_none() {
+            if !value.contains("#{")
+                && cell::Style::default()
+                    .apply(value, &Default::default())
+                    .is_none()
+            {
                 return Err(format!("invalid style: {value}"));
             }
             Value::Text(value.to_owned())
         }
         Kind::Number(least, most) => {
             let digits = value.trim_start();
-            let number: i128 = digits.parse().map_err(|_| format!("value is invalid: {value}"))?;
-            if number < i128::from(least) { return Err(format!("value is too small: {value}")); }
-            if number > i128::from(most) { return Err(format!("value is too large: {value}")); }
+            let number: i128 = digits
+                .parse()
+                .map_err(|_| format!("value is invalid: {value}"))?;
+            if number < i128::from(least) {
+                return Err(format!("value is too small: {value}"));
+            }
+            if number > i128::from(most) {
+                return Err(format!("value is too large: {value}"));
+            }
             Value::Number(number as i64)
         }
         Kind::Flag => match &value.to_ascii_lowercase()[..] {
@@ -282,26 +323,42 @@ pub fn parse(kind: Kind, value: &str) -> Result<Value, String> {
             _ => return Err(format!("bad value: {value}")),
         },
         Kind::Choice(all) => {
-            if !all.contains(&value) { return Err(format!("unknown value: {value}")); }
+            if !all.contains(&value) {
+                return Err(format!("unknown value: {value}"));
+            }
             Value::Text(value.to_owned())
         }
         Kind::Colour => {
-            if value == "none" { return Ok(Value::Text(value.to_owned())); }
-            Value::Text(Colour::parse(value).ok_or_else(|| format!("bad colour: {value}"))?.to_string())
+            if value == "none" {
+                return Ok(Value::Text(value.to_owned()));
+            }
+            Value::Text(
+                Colour::parse(value)
+                    .ok_or_else(|| format!("bad colour: {value}"))?
+                    .to_string(),
+            )
         }
-        Kind::Key => Value::Key(Key::parse_or_none(value).ok_or_else(|| format!("bad key: {value}"))?),
+        Kind::Key => {
+            Value::Key(Key::parse_or_none(value).ok_or_else(|| format!("bad key: {value}"))?)
+        }
     })
 }
 
 /// The parts of a text for an array, whose separator a backslash keeps.
 pub fn parts(value: &str, separators: &str) -> Vec<String> {
-    if separators.is_empty() { return vec![value.to_owned()]; }
+    if separators.is_empty() {
+        return vec![value.to_owned()];
+    }
     let mut all = vec![String::new()];
     let mut rest = value.chars().peekable();
     while let Some(c) = rest.next() {
         let kept = c == '\\' && rest.peek().is_some_and(|&next| separators.contains(next));
         let c = if kept { rest.next().unwrap_or(c) } else { c };
-        if !kept && separators.contains(c) { all.push(String::new()); } else if let Some(last) = all.last_mut() { last.push(c); }
+        if !kept && separators.contains(c) {
+            all.push(String::new());
+        } else if let Some(last) = all.last_mut() {
+            last.push(c);
+        }
     }
     all.retain(|part| !part.is_empty());
     all
@@ -315,26 +372,49 @@ impl Options {
     /// All options of a scope with what they are at first.
     pub fn defaults(scope: u8) -> Self {
         let mut all = BTreeMap::new();
-        for spec in TABLE.iter().filter(|spec| spec.scope & scope != 0) { all.insert(spec.name.to_owned(), default(spec)); }
+        for spec in TABLE.iter().filter(|spec| spec.scope & scope != 0) {
+            all.insert(spec.name.to_owned(), default(spec));
+        }
         Self(all)
     }
 
-    pub fn get(&self, name: &str) -> Option<&Value> { self.0.get(name) }
-    pub fn set(&mut self, name: &str, value: Value) { self.0.insert(name.to_owned(), value); }
-    pub fn unset(&mut self, name: &str) -> bool { self.0.remove(name).is_some() }
+    pub fn get(&self, name: &str) -> Option<&Value> {
+        self.0.get(name)
+    }
+    pub fn set(&mut self, name: &str, value: Value) {
+        self.0.insert(name.to_owned(), value);
+    }
+    pub fn unset(&mut self, name: &str) -> bool {
+        self.0.remove(name).is_some()
+    }
 
     /// The list that an array option has here, to be changed.
     pub fn array(&mut self, name: &str) -> &mut BTreeMap<u32, String> {
-        let value = self.0.entry(name.to_owned()).or_insert_with(|| Value::Array(BTreeMap::new()));
-        if !matches!(value, Value::Array(_)) { *value = Value::Array(BTreeMap::new()); }
-        match value { Value::Array(all) => all, _ => unreachable!() }
+        let value = self
+            .0
+            .entry(name.to_owned())
+            .or_insert_with(|| Value::Array(BTreeMap::new()));
+        if !matches!(value, Value::Array(_)) {
+            *value = Value::Array(BTreeMap::new());
+        }
+        match value {
+            Value::Array(all) => all,
+            _ => unreachable!(),
+        }
     }
 }
 
 /// What a name stands for before anyone changes `command-alias`.
 pub fn usual_alias(name: &str) -> Option<String> {
-    let usual = TABLE.iter().find(|spec| spec.name == "command-alias")?.default;
-    usual.split(NEXT).filter_map(|alias| alias.split_once('=')).find(|(known, _)| *known == name).map(|(_, value)| value.to_owned())
+    let usual = TABLE
+        .iter()
+        .find(|spec| spec.name == "command-alias")?
+        .default;
+    usual
+        .split(NEXT)
+        .filter_map(|alias| alias.split_once('='))
+        .find(|(known, _)| *known == name)
+        .map(|(_, value)| value.to_owned())
 }
 
 pub fn default(spec: &Spec) -> Value {
@@ -342,7 +422,11 @@ pub fn default(spec: &Spec) -> Value {
         Kind::Array(_) => {
             let all: Vec<&str> = match spec.name {
                 "status-format" => vec![STATUS, PANES],
-                _ => spec.default.split(NEXT).filter(|part| !part.is_empty()).collect(),
+                _ => spec
+                    .default
+                    .split(NEXT)
+                    .filter(|part| !part.is_empty())
+                    .collect(),
             };
             Value::Array((0..).zip(all.into_iter().map(str::to_owned)).collect())
         }
@@ -353,6 +437,10 @@ pub fn default(spec: &Spec) -> Value {
 
 /// `name[3]` as the name and the index.
 pub fn index(name: &str) -> (&str, Option<u32>) {
-    let index = name.strip_suffix(']').and_then(|start| start.split_once('['));
-    index.and_then(|(name, index)| Some((name, Some(index.parse().ok()?)))).unwrap_or((name, None))
+    let index = name
+        .strip_suffix(']')
+        .and_then(|start| start.split_once('['));
+    index
+        .and_then(|(name, index)| Some((name, Some(index.parse().ok()?))))
+        .unwrap_or((name, None))
 }

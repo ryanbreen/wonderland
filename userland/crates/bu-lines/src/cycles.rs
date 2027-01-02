@@ -280,7 +280,11 @@ pub(crate) fn collect() -> usize {
 
     let mut apart = Vec::new();
     let mut count = 0;
-    for node in nodes.iter().zip(&stays).filter_map(|(node, stays)| (!stays).then_some(node)) {
+    for node in nodes
+        .iter()
+        .zip(&stays)
+        .filter_map(|(node, stays)| (!stays).then_some(node))
+    {
         // Every way around has one of these, and so nothing is left of it after this.
         count += match node {
             Node::List(list) => list.empty(&mut apart),

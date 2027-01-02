@@ -1259,12 +1259,13 @@ impl Editor {
             .scripts
             .iter()
             .position(|script| *script == import.file);
-        let known = known
-            .map(|at| at + 1)
-            .filter(|script| match self.nine.refused.contains(script) {
-                true => self.is_boxed(),
-                false => self.nine.scripts.contains_key(script),
-            });
+        let known =
+            known
+                .map(|at| at + 1)
+                .filter(|script| match self.nine.refused.contains(script) {
+                    true => self.is_boxed(),
+                    false => self.nine.scripts.contains_key(script),
+                });
         let script = match known {
             Some(script) => script,
             None => {

@@ -22,7 +22,12 @@ fn stays_in_sandbox(name: &str, make: &str, takes: &str) {
             fs::write(&made, put(make)).unwrap();
             let way = if sandbox { "sandbox " } else { "" };
             let result = run(e, format!("{way}source {}", made.display()));
-            assert_eq!(result, Ok(()), "{name}: {}", e.explain(result.err().unwrap_or("")).escape_ascii());
+            assert_eq!(
+                result,
+                Ok(()),
+                "{name}: {}",
+                e.explain(result.err().unwrap_or("")).escape_ascii()
+            );
             assert!(!out.exists(), "{name} ran at once");
             let used = dir.join("used");
             fs::write(&used, put(takes)).unwrap();
@@ -44,42 +49,127 @@ fn code_of_the_sandbox_runs_there_later_too() {
     for (name, make, takes) in [
         ("a function", function, "call Kept()"),
         ("its name", function, "call call('Kept', [])"),
-        ("its name as a value", function, "let g:V = function('Kept')\ncall g:V()"),
-        ("a function of map()", function, "call map([1], function('Kept'))"),
-        ("a function of sort()", function, "call sort([1, 2], 'Kept')"),
+        (
+            "its name as a value",
+            function,
+            "let g:V = function('Kept')\ncall g:V()",
+        ),
+        (
+            "a function of map()",
+            function,
+            "call map([1], function('Kept'))",
+        ),
+        (
+            "a function of sort()",
+            function,
+            "call sort([1, 2], 'Kept')",
+        ),
         ("a function in an expression", function, "echo 1 + Kept()"),
-        ("a function of :defer", function, "function! F()\ndefer Kept()\nendfunction\ncall F()"),
-        ("a mapping to it", function, "nnoremap <expr> Q Kept()\ncall eval('Kept()')"),
-        ("an event with it", function, "autocmd User X call Kept()\ndoautocmd User X"),
+        (
+            "a function of :defer",
+            function,
+            "function! F()\ndefer Kept()\nendfunction\ncall F()",
+        ),
+        (
+            "a mapping to it",
+            function,
+            "nnoremap <expr> Q Kept()\ncall eval('Kept()')",
+        ),
+        (
+            "an event with it",
+            function,
+            "autocmd User X call Kept()\ndoautocmd User X",
+        ),
         ("a command with it", function, "command! Q call Kept()\nQ"),
         ("a lambda", "let g:V = {-> CALL}", "call g:V()"),
-        ("a lambda with arguments", "let g:V = {-> CALL}", "let g:W = function(g:V, [1])\ncall g:W()"),
-        ("a lambda in values", "let g:V = [{'a': {-> CALL}}]", "call deepcopy(g:V)[0].a()"),
-        ("a lambda for substitute()", "let g:V = {m -> CALL}", "call substitute('a', 'a', g:V, '')"),
-        ("a method", "let g:d = {}\nfunction g:d.f()\ncall CALL\nendfunction", "call g:d.f()"),
-        ("a method of another", "let g:d = {}\nfunction g:d.f()\ncall CALL\nendfunction",
-            "let g:e = {'f': g:d.f}\ncall g:e.f()"),
-        ("a function of the editor", "let g:V = function('eval', [\"CALL\"])", "call g:V()"),
-        ("the same without arguments", "let g:V = function('eval')", "call g:V(\"CALL\")"),
-        ("foldexpr", "set foldmethod=expr\nlet &foldexpr = \"CALL\"", ""),
-        ("foldexpr of :set", "set foldmethod=expr\nset foldexpr=CODE", ""),
-        ("foldexpr of a window", "setlocal foldmethod=expr\nlet &l:foldexpr = \"CALL\"", ""),
-        ("foldexpr that a script gives back", "set foldmethod=expr\nlet &foldexpr = \"CALL\"",
-            "let g:x = &foldexpr\nset foldexpr=0\nlet &foldexpr = g:x"),
-        ("foldexpr with more after it", "set foldmethod=expr\nlet &foldexpr = \"CALL\"",
-            "let &foldexpr .= ' .. 1'"),
-        ("foldexpr with more of :set", "set foldmethod=expr\nlet &foldexpr = \"CALL\"",
-            "set foldexpr+=\\ ..\\ 1"),
+        (
+            "a lambda with arguments",
+            "let g:V = {-> CALL}",
+            "let g:W = function(g:V, [1])\ncall g:W()",
+        ),
+        (
+            "a lambda in values",
+            "let g:V = [{'a': {-> CALL}}]",
+            "call deepcopy(g:V)[0].a()",
+        ),
+        (
+            "a lambda for substitute()",
+            "let g:V = {m -> CALL}",
+            "call substitute('a', 'a', g:V, '')",
+        ),
+        (
+            "a method",
+            "let g:d = {}\nfunction g:d.f()\ncall CALL\nendfunction",
+            "call g:d.f()",
+        ),
+        (
+            "a method of another",
+            "let g:d = {}\nfunction g:d.f()\ncall CALL\nendfunction",
+            "let g:e = {'f': g:d.f}\ncall g:e.f()",
+        ),
+        (
+            "a function of the editor",
+            "let g:V = function('eval', [\"CALL\"])",
+            "call g:V()",
+        ),
+        (
+            "the same without arguments",
+            "let g:V = function('eval')",
+            "call g:V(\"CALL\")",
+        ),
+        (
+            "foldexpr",
+            "set foldmethod=expr\nlet &foldexpr = \"CALL\"",
+            "",
+        ),
+        (
+            "foldexpr of :set",
+            "set foldmethod=expr\nset foldexpr=CODE",
+            "",
+        ),
+        (
+            "foldexpr of a window",
+            "setlocal foldmethod=expr\nlet &l:foldexpr = \"CALL\"",
+            "",
+        ),
+        (
+            "foldexpr that a script gives back",
+            "set foldmethod=expr\nlet &foldexpr = \"CALL\"",
+            "let g:x = &foldexpr\nset foldexpr=0\nlet &foldexpr = g:x",
+        ),
+        (
+            "foldexpr with more after it",
+            "set foldmethod=expr\nlet &foldexpr = \"CALL\"",
+            "let &foldexpr .= ' .. 1'",
+        ),
+        (
+            "foldexpr with more of :set",
+            "set foldmethod=expr\nlet &foldexpr = \"CALL\"",
+            "set foldexpr+=\\ ..\\ 1",
+        ),
         ("foldtext", "let &foldtext = \"CALL\"", "1,2fold"),
         ("statusline", "let &statusline = \"%{CALL}\"", ""),
         ("statusline as a whole", "let &statusline = \"%!CALL\"", ""),
-        ("statusline of :setlocal", "let &l:statusline = \"%{CALL}\"", ""),
-        ("statusline with the same for all", "let &l:statusline = \"%{CALL}\"",
-            "execute 'setglobal statusline=' .. escape(&l:statusline, ' \\')"),
-        ("foldexpr with the same for all", "setlocal foldmethod=expr\nlet &l:foldexpr = \"CALL\"",
-            "execute 'setglobal foldexpr=' .. escape(&l:foldexpr, ' \\')"),
-        ("foldtext with the same for all", "let &l:foldtext = \"CALL\"",
-            "execute 'setglobal foldtext=' .. escape(&l:foldtext, ' \\')\n1,2fold"),
+        (
+            "statusline of :setlocal",
+            "let &l:statusline = \"%{CALL}\"",
+            "",
+        ),
+        (
+            "statusline with the same for all",
+            "let &l:statusline = \"%{CALL}\"",
+            "execute 'setglobal statusline=' .. escape(&l:statusline, ' \\')",
+        ),
+        (
+            "foldexpr with the same for all",
+            "setlocal foldmethod=expr\nlet &l:foldexpr = \"CALL\"",
+            "execute 'setglobal foldexpr=' .. escape(&l:foldexpr, ' \\')",
+        ),
+        (
+            "foldtext with the same for all",
+            "let &l:foldtext = \"CALL\"",
+            "execute 'setglobal foldtext=' .. escape(&l:foldtext, ' \\')\n1,2fold",
+        ),
         ("rulerformat", "let &rulerformat = \"%{CALL}\"", ""),
         ("tabline", "let &tabline = \"%!CALL\"", ""),
         ("titlestring", "let &titlestring = \"%{CALL}\"", ""),
@@ -120,7 +210,11 @@ fn each_value_of_an_option_has_its_own_mark() {
             run(e, format!("set {option}=1")).unwrap();
             assert!(!e.has_boxed(option), "{option}");
             e.set_window_options(&window);
-            assert_eq!(e.has_boxed(option), option != "statusline", "{option} of a window");
+            assert_eq!(
+                e.has_boxed(option),
+                option != "statusline",
+                "{option} of a window"
+            );
             run(e, format!("sandbox setlocal {option}=1")).unwrap();
             let window = e.window_options();
             run(e, format!("set {option}=1")).unwrap();
@@ -175,9 +269,15 @@ fn the_sandbox_keeps_no_commands_for_later() {
             "set shell=x",
         ] {
             let result = run(e, format!("sandbox {line}"));
-            assert!(result.is_err_and(|error| error.starts_with("E48")), "{line}: {result:?}");
+            assert!(
+                result.is_err_and(|error| error.starts_with("E48")),
+                "{line}: {result:?}"
+            );
         }
-        assert_eq!(printed(e, "echo maparg('Q', 'n') exists(':Q') exists('g:x')"), " 0 0\n");
+        assert_eq!(
+            printed(e, "echo maparg('Q', 'n') exists(':Q') exists('g:x')"),
+            " 0 0\n"
+        );
         assert_eq!(e.buffer.bytes(), b"one\n");
         // What the user gives takes the place of what the sandbox gave.
         run(e, "sandbox let &statusline = '%{1}'").unwrap();
@@ -223,7 +323,11 @@ fn values_that_hold_each_other_go_when_nothing_else_holds_them() {
             assert!(cycles::known() >= start + 20, "{lines}");
             let count = cycles::collect();
             assert!((20..=200).contains(&count), "{count} for {lines}");
-            assert!(cycles::known() <= start + 1, "{} for {lines}", cycles::known());
+            assert!(
+                cycles::known() <= start + 1,
+                "{} for {lines}",
+                cycles::known()
+            );
         }
     });
 }
@@ -264,7 +368,10 @@ fn values_that_something_holds_stay() {
             call garbagecollect()\n\
             let g:out += [b:d.d.f(), g:G()]\n";
         runs(e, dir, lines);
-        assert_eq!(printed(e, "echo g:out"), "[1, 2, 3, 4, 5, 6, 3, 7, 2, 8, 9]\n");
+        assert_eq!(
+            printed(e, "echo g:out"),
+            "[1, 2, 3, 4, 5, 6, 3, 7, 2, 8, 9]\n"
+        );
         run(e, "unlet g:l g:F g:G b:d").unwrap();
         assert!(cycles::collect() > 4);
     });
@@ -311,15 +418,16 @@ fn a_wrong_argument_touches_no_file() {
             (format!("readfile({name}, 'x')"), "E475"),
             (format!("mkdir({new}, 'P')"), "E475"),
             (format!("mkdir({new}, 'pX')"), "E475"),
-
             (format!("delete({name}, 'rfd')"), "E15"),
             (format!("rename({name}, [])"), "E730"),
             (format!("filecopy({name}, {{}})"), "E1174"),
             (format!("setfperm({name}, 'rw')"), "E475"),
         ] {
-
             let result = run(e, format!("call {call}"));
-            assert!(result.is_err_and(|e| e.starts_with(error)), "{call}: {result:?}");
+            assert!(
+                result.is_err_and(|e| e.starts_with(error)),
+                "{call}: {result:?}"
+            );
             assert_eq!(fs::read(&kept).unwrap(), b"kept\n", "{call}");
             assert!(!dir.join("new").exists(), "{call}");
         }
@@ -330,9 +438,21 @@ fn a_wrong_argument_touches_no_file() {
 #[test]
 fn the_lines_of_a_file_are_those_of_all_of_it() {
     with_file("lines", b"one\n", |e, dir| {
-        let long: String = (0..400_000).map(|n| format!("{n}{}", "\n".repeat(n % 3))).collect();
+        let long: String = (0..400_000)
+            .map(|n| format!("{n}{}", "\n".repeat(n % 3)))
+            .collect();
         let bytes = "\u{feff}\u{feff}a\r\nb\r\r\n\n\u{feff}c\0\n".repeat(3);
-        for text in ["", "\n", "a", "a\n", "a\nb", "\u{feff}", &bytes, &long, &long[..70_000]] {
+        for text in [
+            "",
+            "\n",
+            "a",
+            "a\n",
+            "a\nb",
+            "\u{feff}",
+            &bytes,
+            &long,
+            &long[..70_000],
+        ] {
             fs::write(dir.join("read"), text).unwrap();
             let lines = format!(
                 "let g:wrong = []\n\
@@ -356,7 +476,10 @@ fn the_lines_of_a_file_are_those_of_all_of_it() {
             assert_eq!(printed(e, "echo g:wrong"), "[]\n", "{} bytes", text.len());
         }
         // This one has no end, and its lines do not either.
-        assert_eq!(printed(e, "echo len(readblob('/dev/zero', 0, 100000))"), "100000\n");
+        assert_eq!(
+            printed(e, "echo len(readblob('/dev/zero', 0, 100000))"),
+            "100000\n"
+        );
     });
 }
 
@@ -368,9 +491,18 @@ fn a_pipe_is_read_as_far_as_it_is_asked_for() {
         let status = std::process::Command::new("mkfifo").arg(&pipe).status();
         assert!(status.unwrap().success());
         for (call, text) in [
-            (format!("readfile('{}', '', 2)", pipe.display()), "['a', 'b']\n"),
-            (format!("readfile('{}')", pipe.display()), "['a', 'b', 'c']\n"),
-            (format!("readblob('{}')", pipe.display()), "0z610A620A.630A\n"),
+            (
+                format!("readfile('{}', '', 2)", pipe.display()),
+                "['a', 'b']\n",
+            ),
+            (
+                format!("readfile('{}')", pipe.display()),
+                "['a', 'b', 'c']\n",
+            ),
+            (
+                format!("readblob('{}')", pipe.display()),
+                "0z610A620A.630A\n",
+            ),
         ] {
             let name = pipe.clone();
             let writer = std::thread::spawn(move || {
@@ -385,7 +517,14 @@ fn a_pipe_is_read_as_far_as_it_is_asked_for() {
             writer.join().unwrap();
         }
         let reader = std::thread::spawn(move || fs::read(pipe).unwrap());
-        run(e, format!("call writefile(['x', 'y'], '{}')", dir.join("pipe").display())).unwrap();
+        run(
+            e,
+            format!(
+                "call writefile(['x', 'y'], '{}')",
+                dir.join("pipe").display()
+            ),
+        )
+        .unwrap();
         assert_eq!(reader.join().unwrap(), b"x\ny\n");
     });
 }
@@ -425,7 +564,11 @@ fn a_list_stays_as_it_is_while_it_is_sorted() {
                     let g:l += [4]\n"
                 );
                 runs(e, dir, &lines);
-                assert_eq!(printed(e, "echo g:said g:l"), "E741 [2, 2, 3, 1, 4]\n", "{way}: {change}");
+                assert_eq!(
+                    printed(e, "echo g:said g:l"),
+                    "E741 [2, 2, 3, 1, 4]\n",
+                    "{way}: {change}"
+                );
             }
         }
     });
@@ -484,21 +627,44 @@ fn one_target_that_cannot_change_keeps_the_others() {
 #[test]
 fn the_number_of_the_changes_only_grows() {
     with_file("ticks", b"one\ntwo\n", |e, _| {
-        let tick = |e: &mut Editor| printed(e, "echo b:changedtick").trim().parse::<i64>().unwrap();
+        let tick = |e: &mut Editor| {
+            printed(e, "echo b:changedtick")
+                .trim()
+                .parse::<i64>()
+                .unwrap()
+        };
         // On a screen :redo is no second :undo.
         e.ask = true;
         let mut last = tick(e);
-        for line in ["1s/one/1/", "undo", "redo", "undo", "2d", "undo", "later 9", "earlier 9", "edit!"] {
+        for line in [
+            "1s/one/1/",
+            "undo",
+            "redo",
+            "undo",
+            "2d",
+            "undo",
+            "later 9",
+            "earlier 9",
+            "edit!",
+        ] {
             run(e, line).unwrap();
             let now = tick(e);
             assert!(now > last, "{line}: {last}, {now}");
             last = now;
         }
-        for line in ["1y", "set list", "write", "let g:x = getbufinfo(1)[0].changedtick"] {
+        for line in [
+            "1y",
+            "set list",
+            "write",
+            "let g:x = getbufinfo(1)[0].changedtick",
+        ] {
             run(e, line).unwrap();
         }
         assert_eq!(tick(e), last);
-        assert_eq!(printed(e, "echo g:x getbufvar(1, 'changedtick')"), format!("{last} {last}\n"));
+        assert_eq!(
+            printed(e, "echo g:x getbufvar(1, 'changedtick')"),
+            format!("{last} {last}\n")
+        );
     });
 }
 

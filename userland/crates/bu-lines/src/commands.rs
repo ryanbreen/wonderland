@@ -1259,7 +1259,7 @@ impl Editor {
         self.detail = line.trim_ascii_end().to_vec();
         UNKNOWN
     }
-    fn plain_columns(&self) -> Columns {
+    pub(crate) fn plain_columns(&self) -> Columns {
         Columns {
             tabstop: self.stops(),
             list: false,
@@ -1387,7 +1387,10 @@ impl Editor {
         if ex {
             // The command is after lines that have nothing. An error names the blanks before it.
             let blanks = &line[..line.len() - s.len()];
-            let row = blanks.iter().rposition(|&b| b == b'\n').map_or(0, |at| at + 1);
+            let row = blanks
+                .iter()
+                .rposition(|&b| b == b'\n')
+                .map_or(0, |at| at + 1);
             let line = &line[row..];
             if let Some(result) = self.scripted(line, next, input, out) {
                 return result;
@@ -1920,6 +1923,10 @@ impl Editor {
                 if ex && cmd == b'm' && (dest + 1 == lo || dest == hi) {
                     // Measured: the lines are there already, and that is no change.
                     self.buffer.focus(hi);
+                    if self.ask {
+                        self.cursor = self.first_text();
+                        self.moved = true;
+                    }
                 } else if cmd == b'm' {
                     if dest >= hi {
                         dest -= hi - lo + 1
@@ -1932,6 +1939,7 @@ impl Editor {
                         self.start_over();
                         self.buffer.alter();
                         self.buffer.dot = hi;
+                        self.cursor = self.first_text();
                     } else {
                         self.buffer.relocate(lo - 1, hi - lo + 1, dest);
                     }

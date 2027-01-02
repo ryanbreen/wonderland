@@ -73,6 +73,15 @@ fn end_of(text: &[u8], cols: usize) -> Vec<u8> {
     out
 }
 
+/// Give the rows of a message their look, behind a mark in front of it.
+fn dress(rows: &mut [Vec<u8>], mark: usize, style: &[u8]) {
+    for (i, row) in rows.iter_mut().enumerate() {
+        let from = if i == 0 { mark.min(row.len()) } else { 0 };
+        row.splice(from..from, style.iter().copied());
+        row.extend_from_slice(b"\x1b[m");
+    }
+}
+
 /// A message in rows of the screen.
 fn fold(text: &[u8], cols: usize) -> Vec<Vec<u8>> {
     let mut rows = vec![Vec::new()];
@@ -331,6 +340,20 @@ impl Display {
         self.say(text)
     }
 
+    /// Show a message over the last row. A long one moves the rest up.
+    pub fn tell(&mut self, opt: &Options, text: &[u8]) -> io::Result<()> {
+        if let Some(screen) = &mut self.screen {
+            screen.invalidate();
+        }
+        let mut rows = fold(&printable(text), self.size().1);
+        self.raised += rows.len() - 1;
+        dress(&mut rows, 0, &opt.style(b'E'));
+        let mut out = bu_sys::stdout();
+        out.write_all(b"\r\x1b[K")?;
+        out.write_all(&rows.join(&b"\r\n"[..]))?;
+        out.flush()
+    }
+
     pub fn show(&mut self, opt: &Options, page: &Page, bottom: Bottom<'_>) -> io::Result<()> {
         let (rows, cols) = self.size();
         self.open(opt)?;
@@ -365,12 +388,8 @@ impl Display {
                     vec![end_of(&shown, cols)]
                 };
                 let column = rows.last().map_or(0, |row| bu_screen::columns(row));
-                for (i, row) in rows.iter_mut().enumerate() {
-                    if !plain {
-                        let from = if i == 0 { mark.len().min(row.len()) } else { 0 };
-                        row.splice(from..from, style.iter().copied());
-                        row.extend_from_slice(b"\x1b[m");
-                    }
+                if !plain {
+                    dress(&mut rows, mark.len(), &style)
                 }
                 // A long one moves the text up.
                 self.raised = (rows.len() - 1).min(lines.len());

@@ -711,9 +711,7 @@ impl<'a> Compiler<'a> {
                 let row = compiler.row_of(compiler.at.row);
                 let value = compiler.expression()?;
                 let value = match &returns {
-                    Some(want) if !matches!(want, Type::Void) => {
-                        compiler.wanted(value, want, 0)?
-                    }
+                    Some(want) if !matches!(want, Type::Void) => compiler.wanted(value, want, 0)?,
                     _ => {
                         if let Some(making) = compiler.makings.last_mut() {
                             making.found = making.found.common(&value.whole());

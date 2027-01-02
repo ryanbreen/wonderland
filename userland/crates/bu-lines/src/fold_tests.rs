@@ -47,10 +47,14 @@ fn said(levels: &[Level], open: usize) -> Vec<[usize; 3]> {
             }
         }
     }
-    let (open, mut all): (Vec<_>, Vec<_>) =
-        all.into_iter().partition(|&[_, end, depth]| end == levels.len() && depth <= open);
+    let (open, mut all): (Vec<_>, Vec<_>) = all
+        .into_iter()
+        .partition(|&[_, end, depth]| end == levels.len() && depth <= open);
     for [start, _, depth] in &mut all {
-        *depth -= open.iter().filter(|around| around[0] <= *start && around[2] < *depth).count();
+        *depth -= open
+            .iter()
+            .filter(|around| around[0] <= *start && around[2] < *depth)
+            .count();
     }
     all.sort_unstable();
     all
@@ -90,22 +94,96 @@ fn check(e: &mut Editor, step: &str) {
 fn a_fold_tree_is_whole_after_each_of_100000_steps() {
     const TEXT: &str = "a {{{\n  b\n\n    c\n  d }}}\ne\n\tf {{{2\ng\n}}}\nfunc x() {\n\ty()\n}\n";
     const LINES: &[&str] = &[
-        "fold", "fold", "fold", "foldopen", "foldclose", "foldopen!", "foldclose!", "d", "d 2",
-        "m0", "m$", "m3", "m6", "m.", "t0", "t.", "y", "pu", "pu!", "j", ">", "<", "s/$/ {{{/",
-        "s/$/ }}}/", "s/ *{{{//", "s/ *}}}//", "s/$/ {{{3/", "s/^/  /", "s/^  //", "s/$/ {/",
-        "s/^/}/", "s/^/var (/", "s/$/ f(/", "s/^/)/", "s/.*//", "s/$/\\r}/", "norm x", "folddoclosed s/$/x/", "folddoopen d", "sort",
-        "g/a/d", "g/b/m0", "g/c/t.",
+        "fold",
+        "fold",
+        "fold",
+        "foldopen",
+        "foldclose",
+        "foldopen!",
+        "foldclose!",
+        "d",
+        "d 2",
+        "m0",
+        "m$",
+        "m3",
+        "m6",
+        "m.",
+        "t0",
+        "t.",
+        "y",
+        "pu",
+        "pu!",
+        "j",
+        ">",
+        "<",
+        "s/$/ {{{/",
+        "s/$/ }}}/",
+        "s/ *{{{//",
+        "s/ *}}}//",
+        "s/$/ {{{3/",
+        "s/^/  /",
+        "s/^  //",
+        "s/$/ {/",
+        "s/^/}/",
+        "s/^/var (/",
+        "s/$/ f(/",
+        "s/^/)/",
+        "s/.*//",
+        "s/$/\\r}/",
+        "norm x",
+        "folddoclosed s/$/x/",
+        "folddoopen d",
+        "sort",
+        "g/a/d",
+        "g/b/m0",
+        "g/c/t.",
     ];
     const ALONE: &[&str] = &[
-        "set fdm=manual", "set fdm=indent", "set fdm=marker", "set fdm=expr", "set fdm=syntax",
-        "set sw=2", "set sw=4", "set sw=8", "set ts=4", "set fdn=1", "set fdn=20", "set fmr&",
-        "set fmr=b,d", "set fmr=none,here", "set fdi=", "set fdi&", "set fdl=0", "set fdl=1",
-        "set fdl=9", "set fml=0", "set fml=3", "set nofen", "set fen", "set ft=c", "set ft=go",
-        "set ft=python", "set ft=", "set fde=-1", "set fde=1", "set fde='='", "set fde='a1'",
-        "set fde=len(getline(v:lnum))%3", "set fde=nope", "set fde=getline(v:lnum)=~'^$'?-1:1",
-        "set fde=getline(v:lnum)=~'{'?'>1':'='", "set fde=getline(v:lnum)=~'}'?'<1':-1",
-        "u", "u", "red", "undo 0", "e!",
-        "%d", "1,$d|1pu", "earlier 3", "later 3",
+        "set fdm=manual",
+        "set fdm=indent",
+        "set fdm=marker",
+        "set fdm=expr",
+        "set fdm=syntax",
+        "set sw=2",
+        "set sw=4",
+        "set sw=8",
+        "set ts=4",
+        "set fdn=1",
+        "set fdn=20",
+        "set fmr&",
+        "set fmr=b,d",
+        "set fmr=none,here",
+        "set fdi=",
+        "set fdi&",
+        "set fdl=0",
+        "set fdl=1",
+        "set fdl=9",
+        "set fml=0",
+        "set fml=3",
+        "set nofen",
+        "set fen",
+        "set ft=c",
+        "set ft=go",
+        "set ft=python",
+        "set ft=",
+        "set fde=-1",
+        "set fde=1",
+        "set fde='='",
+        "set fde='a1'",
+        "set fde=len(getline(v:lnum))%3",
+        "set fde=nope",
+        "set fde=getline(v:lnum)=~'^$'?-1:1",
+        "set fde=getline(v:lnum)=~'{'?'>1':'='",
+        "set fde=getline(v:lnum)=~'}'?'<1':-1",
+        "u",
+        "u",
+        "red",
+        "undo 0",
+        "e!",
+        "%d",
+        "1,$d|1pu",
+        "earlier 3",
+        "later 3",
     ];
     super::tests::with_file("fold-steps", TEXT.as_bytes(), |e, _| {
         let mut seed = 0x2545_f491_4f6c_dd1d_u64;
@@ -175,20 +253,58 @@ fn a_command_takes_a_closed_fold_once() {
         ("3,4+2", 1, (2, 6)),
     ];
     let lines = [
-        "d", "y|$pu", "m0", "m$", "t0", "t$", "j", ">", "<", "s/$/!/", "&&", "~", "norm A!",
-        "!cat -n", "sort", "ce 9", "ri 9", "le 2", "c|new", "a|new", "co$", "w! >>/dev/null|$d",
-        "ret! 4", "All", "=|1d", "p|1d", "nu|1d", "l|1d", "#|1d", "z1|1d", "r /dev/null",
-        "call append(line('.'), a:firstline)", "d 2", "> 2", "j 2", "y 2|$pu", "s/$/!/ 2",
+        "d",
+        "y|$pu",
+        "m0",
+        "m$",
+        "t0",
+        "t$",
+        "j",
+        ">",
+        "<",
+        "s/$/!/",
+        "&&",
+        "~",
+        "norm A!",
+        "!cat -n",
+        "sort",
+        "ce 9",
+        "ri 9",
+        "le 2",
+        "c|new",
+        "a|new",
+        "co$",
+        "w! >>/dev/null|$d",
+        "ret! 4",
+        "All",
+        "=|1d",
+        "p|1d",
+        "nu|1d",
+        "l|1d",
+        "#|1d",
+        "z1|1d",
+        "r /dev/null",
+        "call append(line('.'), a:firstline)",
+        "d 2",
+        "> 2",
+        "j 2",
+        "y 2|$pu",
+        "s/$/!/ 2",
     ];
     for (range, dot, (low, high)) in ranges {
         for line in lines {
             // One address is not a range for the commands that make no use of folds.
             let alone = !range.contains([',', ';'])
-                && ["norm", "All", "call"].iter().any(|name| line.starts_with(name));
+                && ["norm", "All", "call"]
+                    .iter()
+                    .any(|name| line.starts_with(name));
             let (low, high) = if alone { (3, 3) } else { (low, high) };
             let both = [Some(range), None].map(|range| {
                 let mut e = editor(TEXT);
-                let _ = run(&mut e, "com! -range All call append('$', '<line1> <line2>')");
+                let _ = run(
+                    &mut e,
+                    "com! -range All call append('$', '<line1> <line2>')",
+                );
                 let _ = run(&mut e, "1s/1/1/");
                 if range.is_some() {
                     run(&mut e, "2,4fold").unwrap();
@@ -196,10 +312,13 @@ fn a_command_takes_a_closed_fold_once() {
                 let _ = run(&mut e, "/zzz/");
                 // A closed fold hides its lines from the cursor of a command that has no range.
                 e.buffer.dot = dot;
-                let result = run(&mut e, &match range {
-                    Some(range) => format!("{range}{line}"),
-                    None => format!("{low},{high}{line}"),
-                });
+                let result = run(
+                    &mut e,
+                    &match range {
+                        Some(range) => format!("{range}{line}"),
+                        None => format!("{low},{high}{line}"),
+                    },
+                );
                 e.update_folds();
                 for folds in &e.buffer.lines.folds {
                     walk(&folds.all, 0, e.buffer.lines.len(), 1, &mut Vec::new());
@@ -245,10 +364,31 @@ fn no_address_ends_the_editor() {
     };
     let huge = "9223372036854775807";
     let ranges = [
-        "0", "0,0", "0,1", "0,$", "$+1", "1,$+1", "$+1,$+2", "3,1", "0;0", "0;1", "2,0", "-9",
-        ".-9,.", "'<,'>", huge, "1,18446744073709551615", "18446744073709551615",
-        "99999999999999999999", "1,99999999999999999999", "0,0-1", "$;+9",
-        "9223372036854775807+9223372036854775807", ".+18446744073709551615", "%", "0;-1",
+        "0",
+        "0,0",
+        "0,1",
+        "0,$",
+        "$+1",
+        "1,$+1",
+        "$+1,$+2",
+        "3,1",
+        "0;0",
+        "0;1",
+        "2,0",
+        "-9",
+        ".-9,.",
+        "'<,'>",
+        huge,
+        "1,18446744073709551615",
+        "18446744073709551615",
+        "99999999999999999999",
+        "1,99999999999999999999",
+        "0,0-1",
+        "$;+9",
+        "9223372036854775807+9223372036854775807",
+        ".+18446744073709551615",
+        "%",
+        "0;-1",
     ];
     let mut names: Vec<&str> = named.chain(letters).filter(apart).collect();
     names.dedup();

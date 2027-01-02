@@ -318,7 +318,7 @@ pub(super) fn paint(s: &Syntax, lines: Range<usize>, lay: &view::Lay) -> Spans {
                             if r.end >= line.len() {
                                 break;
                             }
-                            from = r.end + 1;
+                            from = rule.start.after(line, &r);
                             continue;
                         }
                         spans.push((base + r.start..base + r.end, rule.style));

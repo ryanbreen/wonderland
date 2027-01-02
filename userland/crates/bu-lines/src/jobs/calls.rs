@@ -188,9 +188,7 @@ impl Editor {
                 let channel = channel_of(&given[0])?;
                 Value::Job(channel.and_then(|channel| channel.state.borrow().job.upgrade()))
             }
-            b"ch_info" => {
-                channel_of(&given[0])?.map_or(Number(0), |channel| info_of(&channel))
-            }
+            b"ch_info" => channel_of(&given[0])?.map_or(Number(0), |channel| info_of(&channel)),
             b"ch_setoptions" => {
                 let channel = channel_of(&given[0])?.ok_or(CLOSED)?;
                 let wanted = self.options_of(given.get(1), For::Change)?;

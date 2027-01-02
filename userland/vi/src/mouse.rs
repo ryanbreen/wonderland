@@ -42,7 +42,10 @@ pub(crate) enum Act {
     Drag(Button),
     Release(Button),
     /// The wheel turned: down or up, or to the right or the left.
-    Wheel { across: bool, on: bool },
+    Wheel {
+        across: bool,
+        on: bool,
+    },
 }
 /// What the mouse did, with the bits of Shift, Alt, and Control, and how many clicks this is
 /// the last of.
@@ -107,7 +110,9 @@ fn report(bytes: &[u8]) -> Option<(u8, usize, usize, bool)> {
     let (&last, rest) = rest.split_last()?;
     let mut numbers = std::str::from_utf8(rest).ok()?.split(';');
     let mut number = || {
-        let digits = numbers.next().filter(|text| text.bytes().all(|b| b.is_ascii_digit()))?;
+        let digits = numbers
+            .next()
+            .filter(|text| text.bytes().all(|b| b.is_ascii_digit()))?;
         // One that is too large is only a large one.
         (!digits.is_empty()).then(|| digits.parse::<usize>().unwrap_or(usize::MAX))
     };
@@ -129,14 +134,24 @@ enum Grip {
     Nothing,
     /// Text: where it was pressed, whether clicks before the drag selected something, and the
     /// word if that is what they did.
-    Text { from: Pos, selected: bool, word: Option<(Pos, Pos)> },
+    Text {
+        from: Pos,
+        selected: bool,
+        word: Option<(Pos, Pos)>,
+    },
     /// The line below a window, or the one beside it.
-    Edge { id: usize, across: bool },
+    Edge {
+        id: usize,
+        across: bool,
+    },
     Page,
     /// The cursor of the command line.
     Typed,
     /// The top of the rows for messages: where it was pressed, and how many there were.
-    Below { row: usize, rows: usize },
+    Below {
+        row: usize,
+        rows: usize,
+    },
 }
 
 #[derive(Default)]
@@ -173,7 +188,10 @@ impl Mouse {
     ) -> Option<Key> {
         let (bits, col, row, released) = report(bytes)?;
         // Measured: a place beyond the screen is at its edge.
-        self.cell = (row.min(rows.saturating_sub(1)), col.min(cols.saturating_sub(1)));
+        self.cell = (
+            row.min(rows.saturating_sub(1)),
+            col.min(cols.saturating_sub(1)),
+        );
         let mut held = (bits >> 2) & 7;
         let which = bits & 0xc3;
         let n = match which {
@@ -197,7 +215,10 @@ impl Mouse {
                     _ => 0,
                 };
                 if part == 0 {
-                    let event = Event::of(&Key::Modified(Key::Function(FIRST + button * 3).into(), held));
+                    let event = Event::of(&Key::Modified(
+                        Key::Function(FIRST + button * 3).into(),
+                        held,
+                    ));
                     let (now, seen) = (Instant::now(), seen(self.cell, event?));
                     let again = self.pressed.filter(|&(at, last, cell, _)| {
                         let same = (last, cell) == ((button, held), self.cell) && self.seen == seen;
@@ -208,7 +229,11 @@ impl Mouse {
                     self.pressed = Some((now, (button, held), self.cell, clicks));
                 }
                 // One that was not pressed is not released.
-                let button = if part == 2 { self.button.and(Some(button))? } else { button };
+                let button = if part == 2 {
+                    self.button.and(Some(button))?
+                } else {
+                    button
+                };
                 self.button = (part < 2).then_some(button);
                 let clicks = self.pressed.filter(|last| last.1 .0 == button);
                 held |= clicks.map_or(0, |(.., clicks)| (clicks - 1) * CLICK);
@@ -299,7 +324,9 @@ impl Visual {
         let mut mouse = std::mem::take(&mut self.mouse);
         let key = mouse.key(bytes, self.screen, within, |cell, event| {
             let here = (self.windows.current, self.top);
-            let Act::Press(button) = event.act else { return here };
+            let Act::Press(button) = event.act else {
+                return here;
+            };
             // A click in the text of another window goes there.
             let place = match self.spot_at(cell) {
                 _ if event.held & SHIFT != 0 => return here,
@@ -484,7 +511,13 @@ impl Visual {
     }
 
     /// Put the cursor in the text of a window.
-    fn point(&mut self, place: &Place, down: usize, across: usize, out: &mut dyn Write) -> Result<()> {
+    fn point(
+        &mut self,
+        place: &Place,
+        down: usize,
+        across: usize,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         if place.id == self.windows.current {
             self.follow(self.pos);
         }
@@ -580,7 +613,9 @@ impl Visual {
     }
     /// Measured: a second click with Shift, Alt, or Control does nothing, but for a selection.
     fn is_unknown(&self, event: Event) -> bool {
-        let Act::Press(button) = event.act else { return false };
+        let Act::Press(button) = event.act else {
+            return false;
+        };
         event.clicks > 1 && event.held != 0 && !self.is_extending(button, event.held)
     }
 
@@ -765,7 +800,9 @@ impl Visual {
             // Measured: these act in the window that has the cursor.
             match button {
                 Button::Middle if event.held == 0 => return self.put_from_mouse(None, out),
-                _ if self.is_extending(button, event.held) => return self.extend(event.held == ALT, 1),
+                _ if self.is_extending(button, event.held) => {
+                    return self.extend(event.held == ALT, 1)
+                }
                 _ => {}
             }
         }
@@ -817,7 +854,10 @@ impl Visual {
                 if button == Button::Left && event.held == 0 {
                     self.mouse.grip = self.below();
                     self.mouse.enters = self.window_above().map(|place| place.id);
-                    let other = self.mouse.enters.is_some_and(|id| id != self.windows.current);
+                    let other = self
+                        .mouse
+                        .enters
+                        .is_some_and(|id| id != self.windows.current);
                     if other && !self.inserting {
                         self.unselect();
                         self.pos = self.clamp(self.pos, false);
@@ -854,7 +894,9 @@ impl Visual {
                         return Ok(());
                     }
                 };
-                if self.insertion.once.is_some() && self.is_beyond(self.pos, self.goal.unwrap_or(0)).0 {
+                if self.insertion.once.is_some()
+                    && self.is_beyond(self.pos, self.goal.unwrap_or(0)).0
+                {
                     // The insertion goes on after the end of the line.
                     self.goal = Some(usize::MAX);
                 }
@@ -898,7 +940,13 @@ impl Visual {
     }
 
     /// A button after an operator: what the operator is for is up to the pointer.
-    fn press_as_motion(&mut self, button: Button, event: Event, spot: Spot, out: &mut dyn Write) -> Result<()> {
+    fn press_as_motion(
+        &mut self,
+        button: Button,
+        event: Event,
+        spot: Spot,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         let held = event.held;
         let extends = self.editor.value("mousemodel") == b"extend";
         let selects = if extends { Button::Right } else { Button::Left };
@@ -906,7 +954,11 @@ impl Visual {
             // Measured: as with a selection up to the pointer, or up to the edge of the window.
             let (op, register) = (self.take_count()?.0, self.register);
             self.force = None;
-            let shape = if held == ALT { Shape::Block } else { Shape::Inclusive };
+            let shape = if held == ALT {
+                Shape::Block
+            } else {
+                Shape::Inclusive
+            };
             self.anchor = Some((self.pos, shape));
             self.pull_text();
             self.goal = None;
@@ -919,7 +971,9 @@ impl Visual {
         }
         let goes = match button {
             Button::Left => true,
-            Button::Right => held & (SHIFT | CONTROL) == 0 && self.editor.value("mousemodel") == b"popup_setpos",
+            Button::Right => {
+                held & (SHIFT | CONTROL) == 0 && self.editor.value("mousemodel") == b"popup_setpos"
+            }
             _ => false,
         };
         let Spot::Text(place, down, across) = spot else {
@@ -937,7 +991,9 @@ impl Visual {
         self.follow(self.pos);
         let (to, goal) = self.text_at(down, across);
         let to = self.clamp(to, false);
-        if let Some(op) = op.filter(|_| button == Button::Left && event.clicks > 1 && self.selects()) {
+        if let Some(op) =
+            op.filter(|_| button == Button::Left && event.clicks > 1 && self.selects())
+        {
             // Measured: what these clicks select is what the operator is for.
             (self.pos, self.force) = (to, None);
             self.click(event.clicks, out)?;
@@ -952,7 +1008,16 @@ impl Visual {
         if beyond && self.line(to.row).is_empty() {
             self.goal = Some(usize::MAX);
         }
-        self.apply(op, to, if beyond { Shape::Inclusive } else { Shape::Exclusive }, false)
+        self.apply(
+            op,
+            to,
+            if beyond {
+                Shape::Inclusive
+            } else {
+                Shape::Exclusive
+            },
+            false,
+        )
     }
     /// Run an operator as with a motion that goes nowhere.
     fn go_nowhere(&mut self) -> Result<()> {
@@ -1017,7 +1082,14 @@ impl Visual {
                 self.goal = None;
             }
         }
-        (self.mouse.grip, self.mouse.pulled) = (Grip::Text { from, selected, word }, false);
+        (self.mouse.grip, self.mouse.pulled) = (
+            Grip::Text {
+                from,
+                selected,
+                word,
+            },
+            false,
+        );
         Ok(())
     }
 
@@ -1044,7 +1116,9 @@ impl Visual {
 
     /// A bracket at a place, and the one that matches it.
     fn pair_at(&mut self, at: Pos) -> Option<(Pos, Pos)> {
-        self.line(at.row).get(at.col).filter(|b| b"()[]{}".contains(b))?;
+        self.line(at.row)
+            .get(at.col)
+            .filter(|b| b"()[]{}".contains(b))?;
         let before = std::mem::replace(&mut self.pos, at);
         let there = self.motion((0, b'%'), 0, None);
         self.pos = before;
@@ -1146,12 +1220,30 @@ impl Visual {
             let columns = self.columns();
             let at_col = goal.unwrap_or_else(|| columns.width(&self.line(at.row)[..at.col]));
             let block = self.block_between(anchor, self.pos, false);
-            let mid = ((block.top + block.bottom) / 2, (block.left + block.right) / 2);
-            let row = if at.row < mid.0 { block.bottom } else { block.top };
-            let col = if at_col < mid.1 { block.right } else { block.left };
+            let mid = (
+                (block.top + block.bottom) / 2,
+                (block.left + block.right) / 2,
+            );
+            let row = if at.row < mid.0 {
+                block.bottom
+            } else {
+                block.top
+            };
+            let col = if at_col < mid.1 {
+                block.right
+            } else {
+                block.left
+            };
             let line = self.line(row);
             let past = col >= columns.width(line);
-            return Pos::new(row, if past { line.len() } else { columns.at_column(line, col) });
+            return Pos::new(
+                row,
+                if past {
+                    line.len()
+                } else {
+                    columns.at_column(line, col)
+                },
+            );
         }
         if at <= from {
             return to;
@@ -1219,7 +1311,11 @@ impl Visual {
                 let rows = (rows + row).saturating_sub(self.mouse.cell.0);
                 let before = self.message_rows();
                 // Measured: not less than what was asked for in another way.
-                let least = self.mouse.asked.filter(|asked| asked.1 == before).map_or(before, |asked| asked.0);
+                let least = self
+                    .mouse
+                    .asked
+                    .filter(|asked| asked.1 == before)
+                    .map_or(before, |asked| asked.0);
                 self.editor.set_message_rows(rows.max(least));
                 // As far as the windows leave them.
                 self.editor.set_message_rows(self.message_rows());
@@ -1231,8 +1327,13 @@ impl Visual {
             }
             Grip::Page if ends || !moved => {}
             Grip::Page => self.pull_page(out),
-            Grip::Text { from, selected, word } => {
-                let rests = ends || self.anchor.is_none() || word.is_some_and(|word| word.0 == word.1);
+            Grip::Text {
+                from,
+                selected,
+                word,
+            } => {
+                let rests =
+                    ends || self.anchor.is_none() || word.is_some_and(|word| word.0 == word.1);
                 if rests && !moved {
                     return Ok(());
                 }
@@ -1243,7 +1344,8 @@ impl Visual {
                     return self.go_there(there);
                 }
                 // The text can be another one than when the button was pressed.
-                let word = word.map(|(start, end)| (self.clamp(start, true), self.clamp(end, true)));
+                let word =
+                    word.map(|(start, end)| (self.clamp(start, true), self.clamp(end, true)));
                 if self.anchor.is_none() {
                     if selected {
                         // Measured: nothing else is selected once a key has ended that.
@@ -1305,9 +1407,17 @@ impl Visual {
         };
         let mut moved = false;
         while away > 0
-            && if down { self.line_below(self.top) <= self.end() } else { self.top > 1 }
+            && if down {
+                self.line_below(self.top) <= self.end()
+            } else {
+                self.top > 1
+            }
         {
-            let line = if down { self.top } else { self.line_above(self.top) };
+            let line = if down {
+                self.top
+            } else {
+                self.line_above(self.top)
+            };
             let tall = self.tall(line).min(self.height);
             if moved && tall > away {
                 break;
@@ -1469,11 +1579,19 @@ impl Visual {
         // Whole lines go above, but below the text after it.
         let lines = self.editor.buffer.register(register.unwrap_or(b'"'));
         let lines = lines.is_some_and(|(_, shape)| shape == RegisterShape::Lines);
-        let key = if lines && below || after && !lines { b'p' } else { b'P' };
+        let key = if lines && below || after && !lines {
+            b'p'
+        } else {
+            b'P'
+        };
         self.reset();
         (self.count, self.register) = (count, register);
         let name = register.map_or(Vec::new(), |name| vec![b'"', name]);
-        let number = if count > 0 { count.to_string() } else { String::new() };
+        let number = if count > 0 {
+            count.to_string()
+        } else {
+            String::new()
+        };
         let keys = [&name, number.as_bytes(), &[b'g', key]].concat();
         // A dot repeats these.
         self.keys = keys.into_iter().map(Key::Byte).collect();
@@ -1491,11 +1609,20 @@ impl Visual {
                 return;
             }
             // Measured: a window that is not high scrolls by less.
-            let lines = if vi.height < 6 { (vi.height / 2).max(1) } else { 3 };
+            let lines = if vi.height < 6 {
+                (vi.height / 2).max(1)
+            } else {
+                3
+            };
             let (key, count) = match (page, on) {
                 // Measured: insert mode has no lines in common for two pages.
-                (true, true) if vi.inserting => (5, vi.over(vi.top, vi.height).max(vi.top + 1) - vi.top),
-                (true, false) if vi.inserting => (25, vi.top - vi.under(vi.top, vi.height).min(vi.top - 1).max(1)),
+                (true, true) if vi.inserting => {
+                    (5, vi.over(vi.top, vi.height).max(vi.top + 1) - vi.top)
+                }
+                (true, false) if vi.inserting => (
+                    25,
+                    vi.top - vi.under(vi.top, vi.height).min(vi.top - 1).max(1),
+                ),
                 (true, true) => (6, 1),
                 (true, false) => (2, 1),
                 (_, true) => (5, lines),
@@ -1508,9 +1635,17 @@ impl Visual {
         };
         match self.above_other() {
             Some(place) => {
-                let before = self.windows.others.get(&place.id).map(|window| window.place().0);
+                let before = self
+                    .windows
+                    .others
+                    .get(&place.id)
+                    .map(|window| window.place().0);
                 self.in_window(&place, turn);
-                let after = self.windows.others.get(&place.id).map(|window| window.place().0);
+                let after = self
+                    .windows
+                    .others
+                    .get(&place.id)
+                    .map(|window| window.place().0);
                 if before != after {
                     self.unsay();
                 }
@@ -1541,7 +1676,11 @@ impl Visual {
                     Button::Left => event.held != SHIFT,
                     other => other == Button::Right,
                 };
-                self.mouse.grip = if points && !waited { Grip::Typed } else { Grip::Nothing };
+                self.mouse.grip = if points && !waited {
+                    Grip::Typed
+                } else {
+                    Grip::Nothing
+                };
             }
             Act::Drag(_) | Act::Release(_) => {}
             _ => return,
@@ -1565,7 +1704,12 @@ mod tests {
         let mut mouse = Mouse::default();
         let mut key = |bytes: &[u8]| {
             let key = mouse.key(bytes, (500, 500), Duration::ZERO, |_, _| (0, 1));
-            (key.as_ref().and_then(Event::of).map(|event| (event.act, event.held)), mouse.cell)
+            (
+                key.as_ref()
+                    .and_then(Event::of)
+                    .map(|event| (event.act, event.held)),
+                mouse.cell,
+            )
         };
         let press = Some((Act::Press(Button::Left), 0));
         for bytes in [&b"\x1b[<0;5;3M"[..], b"\x1b[M %#", b"\x1b[32;5;3M"] {
@@ -1575,10 +1719,25 @@ mod tests {
         assert_eq!(key(b"\x1b[M##$").0, Some((Act::Release(Button::Left), 0)));
         // One that nothing pressed is no release.
         assert_eq!(key(b"\x1b[<2;300;400m"), (None, (399, 299)));
-        assert_eq!(key(b"\x1b[<46;1;1M").0, Some((Act::Drag(Button::Right), SHIFT | ALT)));
-        let up = Act::Wheel { across: false, on: false };
+        assert_eq!(
+            key(b"\x1b[<46;1;1M").0,
+            Some((Act::Drag(Button::Right), SHIFT | ALT))
+        );
+        let up = Act::Wheel {
+            across: false,
+            on: false,
+        };
         assert_eq!(key(b"\x1b[<80;1;1M").0, Some((up, CONTROL)));
-        assert_eq!(key(b"\x1b[Ma##").0, Some((Act::Wheel { across: false, on: true }, 0)));
+        assert_eq!(
+            key(b"\x1b[Ma##").0,
+            Some((
+                Act::Wheel {
+                    across: false,
+                    on: true
+                },
+                0
+            ))
+        );
         for bytes in [&b"\x1b[<0;1M"[..], b"\x1b[I", b"\x1b[<0;5;3X"] {
             assert_eq!(key(bytes).0, None);
         }
@@ -1594,7 +1753,9 @@ mod tests {
             (b"\x1b[<0;1;18446744073709551616M", (23, 0)),
             (b"\x1b[32;99999999999999999999999;2M", (1, 79)),
         ] {
-            assert!(mouse.key(bytes, (24, 80), Duration::ZERO, |_, _| (0, 1)).is_some());
+            assert!(mouse
+                .key(bytes, (24, 80), Duration::ZERO, |_, _| (0, 1))
+                .is_some());
             assert_eq!(mouse.cell, cell);
         }
     }
@@ -1603,7 +1764,9 @@ mod tests {
     fn clicks_in_one_place_count_up_to_four() {
         let mut mouse = Mouse::default();
         let mut clicks = |bytes: &[u8]| {
-            let key = mouse.key(bytes, (24, 80), Duration::from_secs(60), |_, _| (0, 1)).unwrap();
+            let key = mouse
+                .key(bytes, (24, 80), Duration::from_secs(60), |_, _| (0, 1))
+                .unwrap();
             Event::of(&key).unwrap().clicks
         };
         let own: Vec<_> = (0..5).map(|_| clicks(b"\x1b[<0;5;3M")).collect();

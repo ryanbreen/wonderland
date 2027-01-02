@@ -50,7 +50,9 @@ fn an_operator_takes_a_closed_fold_once() {
         (4, "$", 2, 4),
         (3, "iw", 2, 4),
     ];
-    let operators = ["d", "y", "c", "<", ">", "!", "=", "gq", "gw", "gu", "gU", "g~", "g?", "zf"];
+    let operators = [
+        "d", "y", "c", "<", ">", "!", "=", "gq", "gw", "gu", "gU", "g~", "g?", "zf",
+    ];
     for operator in operators {
         let after = match operator {
             "c" => "X\x1b",
@@ -69,9 +71,7 @@ fn an_operator_takes_a_closed_fold_once() {
                 None => format!("{operator}{motion}{after}"),
             };
             let mut vi = typed(&format!("{start}{done}"));
-            let mut all = typed(&format!(
-                ":set sw=2 tw=30\r{low}GV{high}G{operator}{after}"
-            ));
+            let mut all = typed(&format!(":set sw=2 tw=30\r{low}GV{high}G{operator}{after}"));
             let name = format!("{operator}{motion} at {start:?}");
             assert_eq!(text(&vi), text(&all), "{name}");
             if operator == "zf" {

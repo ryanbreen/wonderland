@@ -151,7 +151,10 @@ impl Set {
                 };
                 // Every case of a letter leads to the same node.
                 let mut end = None;
-                for c in (self.cases)(c).into_iter().filter(|c| !c.is_ascii_uppercase()) {
+                for c in (self.cases)(c)
+                    .into_iter()
+                    .filter(|c| !c.is_ascii_uppercase())
+                {
                     let mut buffer = [0; 4];
                     let (last, first) = c.encode_utf8(&mut buffer).as_bytes().split_last().unwrap();
                     let inside = first
@@ -387,7 +390,13 @@ impl Set {
     /// The longest text that ends in STATE at END and stands where it may, with the
     /// place where it starts.
     fn ending(&self, text: &[u8], end: usize, state: u32, word: bool) -> Option<(usize, u32)> {
-        if word && self.charset.units(&text[end..]).next().is_some_and(self.word) {
+        if word
+            && self
+                .charset
+                .units(&text[end..])
+                .next()
+                .is_some_and(self.word)
+        {
             return None;
         }
         let mut next = state;
@@ -399,7 +408,14 @@ impl Set {
             }
             let start = self.start(text, end, state.depth as usize);
             let whole = self.whole(text, start..end, state.depth);
-            if whole && !(word && self.charset.units(&text[..start]).next_back().is_some_and(self.word)) {
+            if whole
+                && !(word
+                    && self
+                        .charset
+                        .units(&text[..start])
+                        .next_back()
+                        .is_some_and(self.word))
+            {
                 return Some((start, state.depth));
             }
         }
@@ -534,8 +550,7 @@ fn a_search_for_many_texts_agrees_with_one_for_each() {
         }
         set.finish();
         let same = |a: &[u8], b: &[u8]| {
-            let folds =
-                |a: Unit, b: Unit| a.equal(b, |a, b| super::fold(a) == super::fold(b));
+            let folds = |a: Unit, b: Unit| a.equal(b, |a, b| super::fold(a) == super::fold(b));
             let (mut a, mut b) = (charset.units(a), charset.units(b));
             loop {
                 match (a.next(), b.next()) {
@@ -557,7 +572,10 @@ fn a_search_for_many_texts_agrees_with_one_for_each() {
                 let ends = (from + 1..=line.len()).rev();
                 let mut spans = ends.map(|end| from..end);
                 spans.find(|span| {
-                    let edges = !charset.units(&line[..span.start]).next_back().is_some_and(inside)
+                    let edges = !charset
+                        .units(&line[..span.start])
+                        .next_back()
+                        .is_some_and(inside)
                         && !charset.units(&line[span.end..]).next().is_some_and(inside);
                     let whole = fold || charset == Charset::Bytes;
                     let whole = !whole || charset.is_boundary(line, span.start);

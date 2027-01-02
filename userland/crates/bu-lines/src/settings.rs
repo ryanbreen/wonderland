@@ -6,8 +6,7 @@ use super::{
     files::expanded,
     format::{formats, Form, Format, NO_ENCODING},
     locks::Changes,
-    maps,
-    seen,
+    maps, seen,
     value::Value,
     Editor, Result, WRITE,
 };
@@ -971,7 +970,11 @@ pub(crate) fn refused_here(setting: &[u8]) -> Option<&'static str> {
         None => {
             let word = |b: &&u8| b.is_ascii_alphanumeric() || **b == b'_';
             let (name, rest) = setting.split_at(setting.iter().take_while(word).count());
-            Some(fixed(name, rest).err().unwrap_or(super::modelines::NOT_HERE))
+            Some(
+                fixed(name, rest)
+                    .err()
+                    .unwrap_or(super::modelines::NOT_HERE),
+            )
         }
     }
 }
@@ -1111,10 +1114,13 @@ impl Own {
         self.numbers.retain(|name, _| !is_one(name));
         self.strings.retain(|name, _| !is_one(name));
         let named = |name: &&str| is_one(name);
-        self.flags.extend(other.flags.iter().filter(|(name, _)| named(name)));
-        self.numbers.extend(other.numbers.iter().filter(|(name, _)| named(name)));
+        self.flags
+            .extend(other.flags.iter().filter(|(name, _)| named(name)));
+        self.numbers
+            .extend(other.numbers.iter().filter(|(name, _)| named(name)));
         let strings = other.strings.iter().filter(|(name, _)| named(name));
-        self.strings.extend(strings.map(|(name, value)| (*name, value.clone())));
+        self.strings
+            .extend(strings.map(|(name, value)| (*name, value.clone())));
     }
 }
 
@@ -1376,7 +1382,9 @@ impl Editor {
     pub fn set_window_options(&mut self, local: &Local) {
         self.take_options(local, OF_WINDOW);
         self.settings.version += 1;
-        self.settings.own.take(&local.own, |name| OF_WINDOW_TOO.contains(&name));
+        self.settings
+            .own
+            .take(&local.own, |name| OF_WINDOW_TOO.contains(&name));
     }
     fn take_options(&mut self, local: &Local, names: &[&'static str]) {
         for &name in names {
@@ -1673,7 +1681,13 @@ impl Editor {
     }
 
     pub(crate) fn set_text(&mut self, key: &'static str, value: Vec<u8>) {
-        self.set_held(key, Held { text: value, boxed: false });
+        self.set_held(
+            key,
+            Held {
+                text: value,
+                boxed: false,
+            },
+        );
     }
     /// The same for this file or window only.
     pub(crate) fn set_text_here(&mut self, key: &'static str, value: Vec<u8>) {
@@ -1685,7 +1699,10 @@ impl Editor {
         if !self.is_for_all(key) {
             // An empty one stands for the one for all.
             self.settings.own.strings.insert(key, held);
-            self.settings.own.strings.retain(|_, held| !held.text.is_empty());
+            self.settings
+                .own
+                .strings
+                .retain(|_, held| !held.text.is_empty());
             return;
         }
         if self.settings.scope == Scope::Both {
@@ -1750,7 +1767,10 @@ impl Editor {
     }
     fn text_held(&self, key: &str) -> Held {
         let text = self.value(key).to_vec();
-        Held { text, boxed: self.has_boxed(key) }
+        Held {
+            text,
+            boxed: self.has_boxed(key),
+        }
     }
 
     /// What an option can be set to: its names for a file's format, and what it is now for
@@ -2932,9 +2952,25 @@ fn without_lacking(key: &str, value: &[u8]) -> Option<Vec<u8>> {
         "belloff" => among(
             part,
             &[
-                "backspace", "cursor", "complete", "copy", "ctrlg", "error", "esc", "ex", "hangul",
-                "insertmode", "lang", "mess", "showmatch", "operator", "register", "shell", "spell",
-                "term", "wildmode",
+                "backspace",
+                "cursor",
+                "complete",
+                "copy",
+                "ctrlg",
+                "error",
+                "esc",
+                "ex",
+                "hangul",
+                "insertmode",
+                "lang",
+                "mess",
+                "showmatch",
+                "operator",
+                "register",
+                "shell",
+                "spell",
+                "term",
+                "wildmode",
             ],
         ),
         // The order of the last use of each file.
@@ -2993,15 +3029,25 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "mousemodel" => [&b"extend"[..], b"popup", b"popup_setpos"].contains(&value),
         // The others are of terminals that are long gone.
         "ttymouse" => [&b""[..], b"xterm", b"xterm2", b"sgr", b"urxvt"].contains(&value),
-        "nrformats" => value
-            .split(|&b| b == b',')
-            .all(|part| {
-                [&b""[..], b"alpha", b"bin", b"blank", b"hex", b"octal", b"unsigned"].contains(&part)
-            }),
+        "nrformats" => value.split(|&b| b == b',').all(|part| {
+            [
+                &b""[..],
+                b"alpha",
+                b"bin",
+                b"blank",
+                b"hex",
+                b"octal",
+                b"unsigned",
+            ]
+            .contains(&part)
+        }),
         // One row of a line that has many is not here.
-        "cursorlineopt" => !value.is_empty() && value
-            .split(|&b| b == b',')
-            .all(|part| [&b"both"[..], b"line", b"number"].contains(&part)),
+        "cursorlineopt" => {
+            !value.is_empty()
+                && value
+                    .split(|&b| b == b',')
+                    .all(|part| [&b"both"[..], b"line", b"number"].contains(&part))
+        }
         "scrollopt" => value
             .split(|&b| b == b',')
             .all(|part| [&b""[..], b"hor", b"jump", b"ver"].contains(&part)),
@@ -3095,12 +3141,15 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         }),
         // One of these three has to be there, and only one.
         "backupcopy" => {
-            let has = |word: &str| value.split(|&b| b == b',').any(|part| part == word.as_bytes());
+            let has = |word: &str| {
+                value
+                    .split(|&b| b == b',')
+                    .any(|part| part == word.as_bytes())
+            };
             let known = ["", "yes", "no", "auto", "breaksymlink", "breakhardlink"];
             let whole = ["yes", "no", "auto"].iter().filter(|word| has(word));
             let mut parts = value.split(|&b| b == b',');
-            whole.count() == 1
-                && parts.all(|part| known.iter().any(|word| word.as_bytes() == part))
+            whole.count() == 1 && parts.all(|part| known.iter().any(|word| word.as_bytes() == part))
         }
         "backupext" => !value.is_empty() && !value.contains(&b'/'),
         // Either every bell is off, or none is.
@@ -3358,7 +3407,11 @@ fn fixed(name: &[u8], rest: &[u8]) -> Result<()> {
     let asked = &rest[..end];
     if name == b"key" {
         // Without it a text would be saved for all to read.
-        return if asked == b"=" { Ok(()) } else { Err(UNSUPPORTED) };
+        return if asked == b"=" {
+            Ok(())
+        } else {
+            Err(UNSUPPORTED)
+        };
     }
     let bare = name.strip_prefix(b"no").or(name.strip_prefix(b"inv"));
     let (turned, (flag, values)) = match find(name) {
@@ -3372,7 +3425,11 @@ fn fixed(name: &[u8], rest: &[u8]) -> Result<()> {
         _ => return Err(INVALID),
     }
     // These two would change what a text means.
-    let asked = if turned { &name[..name.len() - bare.map_or(0, <[u8]>::len)] } else { asked };
+    let asked = if turned {
+        &name[..name.len() - bare.map_or(0, <[u8]>::len)]
+    } else {
+        asked
+    };
     let strict = matches!(name, b"compatible" | b"cp" | b"encoding" | b"enc");
     match strict && values.iter().all(|value| value.as_bytes() != asked) {
         true => Err(ONE_VALUE),

@@ -461,7 +461,11 @@ mod tests {
     }
     #[test]
     fn the_cursor_is_between_two_characters_after_a_correction() {
-        for (old, new) in [("naive", "na\u{ef}ve"), ("cafee", "caf\u{e9}"), ("ab", "\u{1f600}")] {
+        for (old, new) in [
+            ("naive", "na\u{ef}ve"),
+            ("cafee", "caf\u{e9}"),
+            ("ab", "\u{1f600}"),
+        ] {
             for pos in 0..old.len() + 2 {
                 for failed in [false, true] {
                     let mut e = editor(&format!("{old} {old}\n"), pos);
@@ -492,7 +496,10 @@ mod tests {
         let mut e = editor("one\ntwo\nthree\n", 1);
         let remarks = ["no/such/file.c:3:2: gone", "no/such/other.c:2: gone too"];
         e.linting = Some(Linting {
-            remarks: remarks.iter().filter_map(|r| remark(r.as_bytes())).collect(),
+            remarks: remarks
+                .iter()
+                .filter_map(|r| remark(r.as_bytes()))
+                .collect(),
             at: 0,
         });
         e.show_remark();

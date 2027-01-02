@@ -14,7 +14,8 @@ const SESSIONS: &str = "#{session_name}: #{session_windows} windows (created #{t
 #{session_group}#{?session_grouped,),}#{?session_attached, (attached),}";
 const WINDOWS: &str = "#{window_index}: #{window_name}#{window_raw_flags} (#{window_panes} panes) [#{window_width}x#{window_height}] \
 [layout #{window_layout}] #{window_id}#{?window_active, (active),}";
-const ALL_WINDOWS: &str = "#{session_name}:#{window_index}: #{window_name}#{window_raw_flags} (#{window_panes} panes) \
+const ALL_WINDOWS: &str =
+    "#{session_name}:#{window_index}: #{window_name}#{window_raw_flags} (#{window_panes} panes) \
 [#{window_width}x#{window_height}] ";
 const PANES: &str = "#{pane_index}: [#{pane_width}x#{pane_height}] [history #{history_size}/#{history_limit}, #{history_bytes} bytes] \
 #{pane_id}#{?pane_active, (active),}#{?pane_dead, (dead),}";
@@ -54,44 +55,126 @@ window_width window_zoomed_flag wrap_flag";
 impl Server {
     pub fn list(&mut self, command: &Command, state: &State) -> Result<(), String> {
         let base = self.context(state, state.current);
-        let own = Context { client: None, ..base.clone() };
-        let of = |kind: u8, target: Target| Context { target, kind, ..own.clone() };
+        let own = Context {
+            client: None,
+            ..base.clone()
+        };
+        let of = |kind: u8, target: Target| Context {
+            target,
+            kind,
+            ..own.clone()
+        };
         let (usual, all): (String, Vec<Context>) = match command.name() {
-            "list-sessions" => (SESSIONS.to_owned(), self.sorted_sessions().into_iter().map(|id| of(1, self.target_of(id))).collect()),
+            "list-sessions" => (
+                SESSIONS.to_owned(),
+                self.sorted_sessions()
+                    .into_iter()
+                    .map(|id| of(1, self.target_of(id)))
+                    .collect(),
+            ),
             "list-buffers" => {
-                let names: Vec<String> = self.buffers_by_time().iter().map(|buffer| buffer.name.clone()).collect();
-                (BUFFERS.to_owned(), names.iter().filter_map(|name| Some(self.buffer_context(&base, self.buffer(name)?))).collect())
+                let names: Vec<String> = self
+                    .buffers_by_time()
+                    .iter()
+                    .map(|buffer| buffer.name.clone())
+                    .collect();
+                (
+                    BUFFERS.to_owned(),
+                    names
+                        .iter()
+                        .filter_map(|name| Some(self.buffer_context(&base, self.buffer(name)?)))
+                        .collect(),
+                )
             }
             "list-clients" => {
-                let session = command.value('t').map(|name| self.target_session(Some(name), state)).transpose()?;
-                let shown = self.clients.values().filter(|client| client.session.is_some() && (session.is_none() || client.session == session));
-                (CLIENTS.to_owned(), shown.filter_map(|client| Some(Context { client: Some(client.id), ..of(0, self.target_of(client.session?)) })).collect())
+                let session = command
+                    .value('t')
+                    .map(|name| self.target_session(Some(name), state))
+                    .transpose()?;
+                let shown = self.clients.values().filter(|client| {
+                    client.session.is_some() && (session.is_none() || client.session == session)
+                });
+                (
+                    CLIENTS.to_owned(),
+                    shown
+                        .filter_map(|client| {
+                            Some(Context {
+                                client: Some(client.id),
+                                ..of(0, self.target_of(client.session?))
+                            })
+                        })
+                        .collect(),
+                )
             }
             "list-windows" => {
-                let sessions = if command.has('a') { self.sorted_sessions() } else { vec![self.target_session(command.value('t'), state)?] };
-                let all = sessions.into_iter().flat_map(|id| self.windows_of(id)).map(|target| of(2, target)).collect();
-                (if command.has('a') { ALL_WINDOWS } else { WINDOWS }.to_owned(), all)
+                let sessions = if command.has('a') {
+                    self.sorted_sessions()
+                } else {
+                    vec![self.target_session(command.value('t'), state)?]
+                };
+                let all = sessions
+                    .into_iter()
+                    .flat_map(|id| self.windows_of(id))
+                    .map(|target| of(2, target))
+                    .collect();
+                (
+                    if command.has('a') {
+                        ALL_WINDOWS
+                    } else {
+                        WINDOWS
+                    }
+                    .to_owned(),
+                    all,
+                )
             }
             _ => {
                 let (lead, windows) = if command.has('a') {
-                    ("#{session_name}:#{window_index}.", self.sorted_sessions().into_iter().flat_map(|id| self.windows_of(id)).collect())
+                    (
+                        "#{session_name}:#{window_index}.",
+                        self.sorted_sessions()
+                            .into_iter()
+                            .flat_map(|id| self.windows_of(id))
+                            .collect(),
+                    )
                 } else if command.has('s') {
-                    ("#{window_index}.", self.windows_of(self.target_session(command.value('t'), state)?))
+                    (
+                        "#{window_index}.",
+                        self.windows_of(self.target_session(command.value('t'), state)?),
+                    )
                 } else {
                     ("", vec![self.target_window(command.value('t'), state)?])
                 };
                 let panes = |target: Target| {
-                    let panes = target.window.and_then(|id| self.windows.get(&id)).map(|window| window.panes.clone()).unwrap_or_default();
-                    panes.into_iter().map(move |pane| Target { pane: Some(pane), ..target })
+                    let panes = target
+                        .window
+                        .and_then(|id| self.windows.get(&id))
+                        .map(|window| window.panes.clone())
+                        .unwrap_or_default();
+                    panes.into_iter().map(move |pane| Target {
+                        pane: Some(pane),
+                        ..target
+                    })
                 };
-                (format!("{lead}{PANES}"), windows.into_iter().flat_map(panes).map(|target| of(3, target)).collect())
+                (
+                    format!("{lead}{PANES}"),
+                    windows
+                        .into_iter()
+                        .flat_map(panes)
+                        .map(|target| of(3, target))
+                        .collect(),
+                )
             }
         };
         let format = command.value('F').unwrap_or(&usual).to_owned();
         let mut out = String::new();
         for (line, context) in all.into_iter().enumerate() {
             let context = context.with("line", line.to_string());
-            if command.value('f').is_some_and(|filter| !is_true(&self.expand(&context, filter))) { continue; }
+            if command
+                .value('f')
+                .is_some_and(|filter| !is_true(&self.expand(&context, filter)))
+            {
+                continue;
+            }
             out += &self.expand(&context, &format);
             out.push('\n');
         }
@@ -100,13 +183,25 @@ impl Server {
     }
 
     /// Print several lines at once.
-    pub fn print_text(&mut self, state: &State, text: &str) { if !text.is_empty() { self.print_bytes(state, &text::to_bytes(text)); } }
+    pub fn print_text(&mut self, state: &State, text: &str) {
+        if !text.is_empty() {
+            self.print_bytes(state, &text::to_bytes(text));
+        }
+    }
 
     fn windows_of(&self, session: u32) -> Vec<Target> {
-        let Some(own) = self.sessions.get(&session) else { return Vec::new() };
-        own.windows.iter().map(|(&index, link)| {
-            Target { session: Some(session), index: Some(index), window: Some(link.window), pane: self.windows.get(&link.window).map(|window| window.active) }
-        }).collect()
+        let Some(own) = self.sessions.get(&session) else {
+            return Vec::new();
+        };
+        own.windows
+            .iter()
+            .map(|(&index, link)| Target {
+                session: Some(session),
+                index: Some(index),
+                window: Some(link.window),
+                pane: self.windows.get(&link.window).map(|window| window.active),
+            })
+            .collect()
     }
 
     pub fn list_commands(&mut self, command: &Command, state: &State) -> Result<(), String> {
@@ -114,24 +209,40 @@ impl Server {
         let format = command.value('F').unwrap_or("#{command_list_name}#{?command_list_alias, (#{command_list_alias}),} #{command_list_usage}");
         let base = self.context(state, state.current);
         let mut out = String::new();
-        for spec in command::SPECS.iter().filter(|spec| named.as_deref().is_none_or(|name| spec.name == name || spec.alias == name)) {
-            let context = base.with("command_list_name", spec.name).with("command_list_alias", spec.alias).with("command_list_usage", spec.usage);
+        for spec in command::SPECS.iter().filter(|spec| {
+            named
+                .as_deref()
+                .is_none_or(|name| spec.name == name || spec.alias == name)
+        }) {
+            let context = base
+                .with("command_list_name", spec.name)
+                .with("command_list_alias", spec.alias)
+                .with("command_list_usage", spec.usage);
             let line = self.expand(&context, format);
-            if !line.is_empty() { out += &(line + "\n"); }
+            if !line.is_empty() {
+                out += &(line + "\n");
+            }
         }
         self.print_text(state, &out);
         Ok(())
     }
 
     pub fn list_keys(&mut self, command: &Command, state: &State) -> Result<(), String> {
-        let only = match command.arg(0) { Some(name) => Some(Key::parse(&name).ok_or_else(|| format!("invalid key: {name}"))?), None => None };
+        let only = match command.arg(0) {
+            Some(name) => Some(Key::parse(&name).ok_or_else(|| format!("invalid key: {name}"))?),
+            None => None,
+        };
         let table = command.value('T');
-        if let Some(table) = table.filter(|table| !self.tables.contains_key(*table)) { return Err(format!("table {table} doesn't exist")); }
+        if let Some(table) = table.filter(|table| !self.tables.contains_key(*table)) {
+            return Err(format!("table {table} doesn't exist"));
+        }
         let notes = command.has('N');
-        let prefix = Server::key_option_at(self, state.current.into(), "prefix").map(|key| format!("{key} "));
+        let prefix = Server::key_option_at(self, state.current.into(), "prefix")
+            .map(|key| format!("{key} "));
         let without = prefix.is_none();
         let prefix = prefix.unwrap_or_default();
-        let lead = |of: &str| match command.value('P') { Some(text) => text.to_owned(), 
+        let lead = |of: &str| match command.value('P') {
+            Some(text) => text.to_owned(),
             None if table.is_some() => String::new(),
             None if of == "prefix" => prefix.clone(),
             None => " ".repeat(text::width(&prefix)),
@@ -145,33 +256,80 @@ impl Server {
         };
         for name in shown {
             for (&key, binding) in self.tables.get(name).into_iter().flatten() {
-                if only.is_some_and(|only| only != key) || notes && (key.is_mouse() || binding.note.is_empty() && !command.has('a')) { continue; }
+                if only.is_some_and(|only| only != key)
+                    || notes && (key.is_mouse() || binding.note.is_empty() && !command.has('a'))
+                {
+                    continue;
+                }
                 found.push((name, key, binding));
             }
         }
-        if let (true, Some(name)) = (found.is_empty(), command.arg(0)) { return Err(format!("unknown key: {name}")); }
-        let named = |key: Key| if notes { key.to_string() } else { text::quoted(&key.to_string()) };
-        let wide = found.iter().map(|(_, key, _)| text::width(&named(*key))).max().unwrap_or(0);
+        if let (true, Some(name)) = (found.is_empty(), command.arg(0)) {
+            return Err(format!("unknown key: {name}"));
+        }
+        let named = |key: Key| {
+            if notes {
+                key.to_string()
+            } else {
+                text::quoted(&key.to_string())
+            }
+        };
+        let wide = found
+            .iter()
+            .map(|(_, key, _)| text::width(&named(*key)))
+            .max()
+            .unwrap_or(0);
         // Notes stand in a column behind the longest key that has one.
-        let noted = found.iter().filter(|(_, _, binding)| !binding.note.is_empty()).map(|(_, key, _)| text::width(&key.to_string()) + 1).max().unwrap_or(0);
-        if notes && noted == 0 && table.is_none() { return Ok(()); }
-        let tables = found.iter().map(|(table, ..)| text::width(table)).max().unwrap_or(0);
+        let noted = found
+            .iter()
+            .filter(|(_, _, binding)| !binding.note.is_empty())
+            .map(|(_, key, _)| text::width(&key.to_string()) + 1)
+            .max()
+            .unwrap_or(0);
+        if notes && noted == 0 && table.is_none() {
+            return Ok(());
+        }
+        let tables = found
+            .iter()
+            .map(|(table, ..)| text::width(table))
+            .max()
+            .unwrap_or(0);
         let repeats = found.iter().any(|(_, _, binding)| binding.repeats);
-        if command.has('1') { found.dedup_by_key(|(table, ..)| *table); }
+        if command.has('1') {
+            found.dedup_by_key(|(table, ..)| *table);
+        }
         let mut out = String::new();
         for (table, key, binding) in &found {
             let key = named(*key);
-            let gap = " ".repeat(if notes { noted } else { wide }.saturating_sub(text::width(&key)));
+            let gap =
+                " ".repeat(if notes { noted } else { wide }.saturating_sub(text::width(&key)));
             if notes {
-                let note = if binding.note.is_empty() { binding.list.text(false) } else { binding.note.clone() };
+                let note = if binding.note.is_empty() {
+                    binding.list.text(false)
+                } else {
+                    binding.note.clone()
+                };
                 out += &format!("{}{key}{gap}{note}\n", lead(table));
             } else {
-                let flag = match (binding.repeats, repeats) { (true, _) => "-r ", (_, true) => "   ", _ => "" };
-                out += &format!("bind-key {flag}-T {table}{} {key}{gap} {}\n", " ".repeat(tables - text::width(table)), binding.list.text(true));
+                let flag = match (binding.repeats, repeats) {
+                    (true, _) => "-r ",
+                    (_, true) => "   ",
+                    _ => "",
+                };
+                out += &format!(
+                    "bind-key {flag}-T {table}{} {key}{gap} {}\n",
+                    " ".repeat(tables - text::width(table)),
+                    binding.list.text(true)
+                );
             }
         }
         // One line has its place in the status line.
-        if command.has('1') && self.clients.get(&state.queue).is_some_and(|client| client.session.is_some()) {
+        if command.has('1')
+            && self
+                .clients
+                .get(&state.queue)
+                .is_some_and(|client| client.session.is_some())
+        {
             self.show_message(state.queue, out.trim_end_matches('\n'), None, false);
             return Ok(());
         }
@@ -182,18 +340,58 @@ impl Server {
     /// Carry out `unbind-key`.
     pub fn unbind(&mut self, command: &Command) -> Result<(), String> {
         let quiet = command.has('q');
-        let table = if command.has('n') { "root" } else { command.value('T').unwrap_or("prefix") };
-        let missing = || if quiet { Ok(()) } else { Err(format!("table {table} doesn't exist")) };
+        let table = if command.has('n') {
+            "root"
+        } else {
+            command.value('T').unwrap_or("prefix")
+        };
+        let missing = || {
+            if quiet {
+                Ok(())
+            } else {
+                Err(format!("table {table} doesn't exist"))
+            }
+        };
         if command.has('a') {
-            if command.arg(0).is_some() { return if quiet { Ok(()) } else { Err("key given with -a".to_owned()) }; }
-            if let Some(root) = self.tables.get_mut("root").filter(|_| table == "root") { root.clear(); return Ok(()); }
-            return if self.tables.remove(table).is_some() { Ok(()) } else { missing() };
+            if command.arg(0).is_some() {
+                return if quiet {
+                    Ok(())
+                } else {
+                    Err("key given with -a".to_owned())
+                };
+            }
+            if let Some(root) = self.tables.get_mut("root").filter(|_| table == "root") {
+                root.clear();
+                return Ok(());
+            }
+            return if self.tables.remove(table).is_some() {
+                Ok(())
+            } else {
+                missing()
+            };
         }
-        let Some(name) = command.arg(0) else { return if quiet { Ok(()) } else { Err("missing key".to_owned()) } };
-        let Some(key) = Key::parse(&name).filter(|key| key.base != Base::Any || name == "Any") else { return if quiet { Ok(()) } else { Err(format!("unknown key: {name}")) } };
-        let Some(keys) = self.tables.get_mut(table) else { return missing() };
+        let Some(name) = command.arg(0) else {
+            return if quiet {
+                Ok(())
+            } else {
+                Err("missing key".to_owned())
+            };
+        };
+        let Some(key) = Key::parse(&name).filter(|key| key.base != Base::Any || name == "Any")
+        else {
+            return if quiet {
+                Ok(())
+            } else {
+                Err(format!("unknown key: {name}"))
+            };
+        };
+        let Some(keys) = self.tables.get_mut(table) else {
+            return missing();
+        };
         keys.remove(&key);
-        if keys.is_empty() && table != "root" { self.tables.remove(table); }
+        if keys.is_empty() && table != "root" {
+            self.tables.remove(table);
+        }
         Ok(())
     }
 
@@ -201,56 +399,120 @@ impl Server {
         self.target_client(command.value('t'), state)?;
         let mut out = String::new();
         if command.has('T') {
-            for (at, client) in self.clients.values().filter(|client| client.session.is_some() && client.control.is_none()).enumerate() {
+            for (at, client) in self
+                .clients
+                .values()
+                .filter(|client| client.session.is_some() && client.control.is_none())
+                .enumerate()
+            {
                 let (flags, parts) = crate::terminal::parts(&client.terminal);
-                out += &format!("Terminal {at}: {} for {}, flags=0x{flags:x}:\n{parts}", client.term, client.tty);
+                out += &format!(
+                    "Terminal {at}: {} for {}, flags=0x{flags:x}:\n{parts}",
+                    client.term, client.tty
+                );
             }
-            if !out.is_empty() && command.has('J') && !self.jobs.is_empty() { out.push('\n'); }
+            if !out.is_empty() && command.has('J') && !self.jobs.is_empty() {
+                out.push('\n');
+            }
         }
         if command.has('J') {
             for (at, job) in self.jobs.values().enumerate() {
-                let fd = job.output.as_ref().or(job.input.as_ref()).map_or(-1, AsRawFd::as_raw_fd);
-                let status = match job.ended { Some(crate::model::End::Status(status)) => status << 8, Some(crate::model::End::Signal(signal)) => signal, _ => 0 };
-                out += &format!("Job {at}: {} [fd={fd}, pid={}, status={status}]\n", job.command, job.pid);
+                let fd = job
+                    .output
+                    .as_ref()
+                    .or(job.input.as_ref())
+                    .map_or(-1, AsRawFd::as_raw_fd);
+                let status = match job.ended {
+                    Some(crate::model::End::Status(status)) => status << 8,
+                    Some(crate::model::End::Signal(signal)) => signal,
+                    _ => 0,
+                };
+                out += &format!(
+                    "Job {at}: {} [fd={fd}, pid={}, status={status}]\n",
+                    job.command, job.pid
+                );
             }
         }
         if command.has('T') || command.has('J') {
             self.print_text(state, &out);
             return Ok(());
         }
-        for (time, _, message) in self.messages.iter().rev() { out += &format!("{}: {message}\n", self.time(*time, "%H:%M")); }
+        for (time, _, message) in self.messages.iter().rev() {
+            out += &format!("{}: {message}\n", self.time(*time, "%H:%M"));
+        }
         self.print_text(state, &out);
         Ok(())
     }
 
     pub fn display_message(&mut self, command: &Command, state: &State) -> Outcome {
-
-        let target = match self.target(command.value('t'), state, crate::target::Want::Pane) { Ok(target) => target, Err((_, some)) => some };
+        let target = match self.target(command.value('t'), state, crate::target::Want::Pane) {
+            Ok(target) => target,
+            Err((_, some)) => some,
+        };
         if command.has('I') {
-            let Some(pane) = target.pane else { return Ok(Flow::Next) };
-            if self.panes.get(&pane).is_none_or(|pane| !pane.empty) { return Err("pane is not empty".to_owned()); }
+            let Some(pane) = target.pane else {
+                return Ok(Flow::Next);
+            };
+            if self.panes.get(&pane).is_none_or(|pane| !pane.empty) {
+                return Err("pane is not empty".to_owned());
+            }
             return Ok(self.read_into_pane(pane, state));
         }
-        if command.has('F') && command.arg(0).is_some() { return Err("only one of -F or argument must be given".to_owned()); }
-        let delay = command.value('d').map(|text| super::number(text, 0, i64::from(u32::MAX), "delay")).transpose()?;
-        let client = match command.value('c') { Some(name) => self.find_client(name), None => self.client_of(state) };
+        if command.has('F') && command.arg(0).is_some() {
+            return Err("only one of -F or argument must be given".to_owned());
+        }
+        let delay = command
+            .value('d')
+            .map(|text| super::number(text, 0, i64::from(u32::MAX), "delay"))
+            .transpose()?;
+        let client = match command.value('c') {
+            Some(name) => self.find_client(name),
+            None => self.client_of(state),
+        };
         let mut context = self.context(state, target);
-        if let Some(client) = client { context.client = Some(client); }
+        if let Some(client) = client {
+            context.client = Some(client);
+        }
         if command.has('a') {
             let mut out = String::new();
-            for name in VARIABLES.split(' ') { if let Some(value) = self.variable(&context, name).filter(|value| !value.is_empty() || EMPTY.contains(&name)) { out += &format!("{name}={value}\n"); } }
-            for (name, value) in context.extra.iter() { out += &format!("{name}={value}\n"); }
+            for name in VARIABLES.split(' ') {
+                if let Some(value) = self
+                    .variable(&context, name)
+                    .filter(|value| !value.is_empty() || EMPTY.contains(&name))
+                {
+                    out += &format!("{name}={value}\n");
+                }
+            }
+            for (name, value) in context.extra.iter() {
+                out += &format!("{name}={value}\n");
+            }
             out += "command=display-message\n";
             self.print_text(state, &out);
             return Ok(Flow::Next);
         }
-        let text = command.arg(0).or_else(|| command.value('F').map(str::to_owned)).unwrap_or_else(|| MESSAGE.to_owned());
+        let text = command
+            .arg(0)
+            .or_else(|| command.value('F').map(str::to_owned))
+            .unwrap_or_else(|| MESSAGE.to_owned());
         *self.told.borrow_mut() = command.has('v').then(Vec::new);
-        let text = if command.has('l') { text } else { self.expand_time(&context, &text) };
+        let text = if command.has('l') {
+            text
+        } else {
+            self.expand_time(&context, &text)
+        };
         let told = self.told.take().unwrap_or_default();
-        if !told.is_empty() { self.print_text(state, &(told.join("\n") + "\n")); }
-        if command.has('p') { self.print(state, &text); } else if let Some(client) = client {
-            self.show_message(client, &text, delay.map(|delay| delay as u64), command.has('N'));
+        if !told.is_empty() {
+            self.print_text(state, &(told.join("\n") + "\n"));
+        }
+        if command.has('p') {
+            self.print(state, &text);
+        } else if let Some(client) = client {
+            self.show_message(
+                client,
+                &text,
+                delay.map(|delay| delay as u64),
+                command.has('N'),
+            );
         }
         Ok(Flow::Next)
     }
@@ -259,7 +521,9 @@ impl Server {
         let mut out = String::new();
         for name in prompt_kinds(command)? {
             out += &format!("History for {name}:\n\n");
-            for (at, line) in self.history.get(name).into_iter().flatten().enumerate() { out += &format!("{}: {line}\n", at + 1); }
+            for (at, line) in self.history.get(name).into_iter().flatten().enumerate() {
+                out += &format!("{}: {line}\n", at + 1);
+            }
             out.push('\n');
         }
         self.print_text(state, &out);
@@ -267,7 +531,9 @@ impl Server {
     }
 
     pub fn clear_prompt_history(&mut self, command: &Command) -> Result<(), String> {
-        for name in prompt_kinds(command)? { self.history.remove(name); }
+        for name in prompt_kinds(command)? {
+            self.history.remove(name);
+        }
         Ok(())
     }
 }
@@ -276,6 +542,9 @@ fn prompt_kinds(command: &Command) -> Result<Vec<&'static str>, String> {
     let all = KINDS.iter().map(|(name, _)| *name);
     match command.value('T') {
         None => Ok(all.collect()),
-        Some(name) => Ok(vec![all.into_iter().find(|known| *known == name).ok_or_else(|| format!("invalid type: {name}"))?]),
+        Some(name) => Ok(vec![all
+            .into_iter()
+            .find(|known| *known == name)
+            .ok_or_else(|| format!("invalid type: {name}"))?]),
     }
 }

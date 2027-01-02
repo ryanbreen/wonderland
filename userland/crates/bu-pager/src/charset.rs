@@ -156,7 +156,10 @@ impl Charset {
         } else {
             // The first of these that is set names the locale, and without one it is C.
             let locale = ["LC_ALL", "LC_CTYPE", "LANG"].into_iter().find_map(var);
-            let name = locale.unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+            let name = locale
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_ascii_lowercase();
             if !name.contains("utf-8") && !name.contains("utf8") {
                 set.classes = classes(SETS[0].1);
             }

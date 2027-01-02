@@ -5,9 +5,7 @@ use super::{
     commands::trimmed,
     ends,
     expression::{after_blanks, is_name, Step, Target},
-    functions::{
-        defines, word_of, Lines, Made, Turn, ARGUMENT_REQUIRED, WHOLE, WRONG_ARGUMENT,
-    },
+    functions::{defines, word_of, Lines, Made, Turn, ARGUMENT_REQUIRED, WHOLE, WRONG_ARGUMENT},
     more, read_line, seen,
     value::{fits, List, Special, Value},
     Editor, Input, Result, WRITE,

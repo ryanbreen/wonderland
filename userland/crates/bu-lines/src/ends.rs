@@ -73,7 +73,8 @@ fn end<'a>(editor: &Editor, args: &'a [u8], from: usize, how: Ends) -> End<'a> {
                 .rev()
                 .take_while(|b| **b == 22)
                 .count();
-            comment(at) || ends(args[at]) && quoted % 2 == 0 && (at == from || args[at - 1] != b'\\')
+            comment(at)
+                || ends(args[at]) && quoted % 2 == 0 && (at == from || args[at - 1] != b'\\')
         }),
     };
     End {

@@ -157,7 +157,10 @@ fn panics(full: bool) {
     assert!(!status.success(), "{seen}");
     let changed = text.replace("first", "second").replace("line", "row");
     if full {
-        assert!(seen.contains("The last changes to ") && seen.contains("/one are not saved."), "{seen}");
+        assert!(
+            seen.contains("The last changes to ") && seen.contains("/one are not saved."),
+            "{seen}"
+        );
         assert!(seen.contains("/two are in a copy"), "{seen}");
         // The part that is not complete does not count, and what came before it does.
         let other = kept[0].1.lines().find(|line| *line != "second row");

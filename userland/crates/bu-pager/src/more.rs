@@ -417,6 +417,8 @@ struct More<'a> {
     /// Lines of a screen, and of d, when someone chose them.
     page: Option<usize>,
     half: Option<usize>,
+    /// The next lines were asked for with a number.
+    counted: bool,
     /// Columns that are written in the last row.
     written: usize,
     /// What the next prompt says.
@@ -441,6 +443,7 @@ pub(crate) fn run(opt: &Options) -> io::Result<u8> {
             .is_some_and(|entry| !entry.is_dumb()),
         page: opt.lines,
         half: None,
+        counted: false,
         written: 0,
         message: None,
         pattern: None,
@@ -610,11 +613,11 @@ impl More<'_> {
     /// How many of these rows a screen has room for, which first shows the name of a
     /// file that is `fresh`.
     fn room(&self, fresh: bool, rows: usize) -> usize {
-        let page = self.page();
-        if fresh && self.opt.files.len() > 1 && rows + 3 > page {
-            page.saturating_sub(3).max(1)
-        } else {
-            rows
+        // Measured: the name comes on top of the lines that -n asks for, as far as there is room.
+        let screen = self.keys.tty.size().0.saturating_sub(4).max(1);
+        match fresh && self.opt.files.len() > 1 {
+            true => rows.min(screen),
+            false => rows,
         }
     }
 
@@ -667,7 +670,7 @@ impl More<'_> {
         let mut label = b"--More--".to_vec();
         if over && !(fresh && self.opt.files.len() > 1) {
             label = b"(END)".to_vec();
-        } else if fresh && self.opt.files.len() > 1 {
+        } else if fresh {
             label.extend(b"(Next file: ");
             label.extend(printable(self.opt.files[index].as_bytes()));
             label.push(b')');
@@ -708,7 +711,8 @@ impl More<'_> {
         self.wipe()?;
         let room = self.room(*fresh, rows);
         let mut out = bu_sys::stdout();
-        let whole = rows >= page && self.ansi;
+        // Measured: -p clears for a number of lines too.
+        let whole = (rows >= page || opt.clear && std::mem::take(&mut self.counted)) && self.ansi;
         if whole && opt.clear {
             out.write_all(b"\x1b[H\x1b[2J")?;
         } else if whole && opt.over {
@@ -812,7 +816,8 @@ impl More<'_> {
                 return self.refuse();
             };
             (key, colon) = (last.0, last.1);
-            number = number.or(last.2);
+            // Measured: a number here does not count.
+            number = last.2;
             if key == Key::Byte(b'!') && !self.command.is_empty() {
                 self.wipe()?;
                 self.write(&printable(&[b"!", self.command.as_slice()].concat()))?;
@@ -848,7 +853,12 @@ impl More<'_> {
                 self.page = number.or(self.page);
                 Step::Show(self.page())
             }
-            Key::Enter => Step::Show(one),
+            Key::Enter => {
+                self.counted = number.is_some();
+                // Measured: a number here is the size of a screen from now on, too.
+                self.page = number.or(self.page);
+                Step::Show(one)
+            }
             Key::Byte(b'd' | 4) => {
                 self.half = number.or(self.half);
                 let half = (self.keys.tty.size().0 / 2).saturating_sub(1);
@@ -886,7 +896,7 @@ impl More<'_> {
                 if self.ansi {
                     say("\x1b[H\x1b[2J")?;
                 }
-                *fresh = drawn.byte == 0;
+                *fresh = false;
                 text.go(drawn)?;
                 Step::Show(page)
             }

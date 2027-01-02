@@ -189,9 +189,7 @@ fn code_of<'a>(line: &'a [u8], spans: &'a [Span]) -> impl Iterator<Item = (usize
     let mut skipped = 0;
     line.iter().copied().enumerate().filter(move |&(at, b)| {
         while spans.next_if(|span| span.to as usize <= at).is_some() {}
-        let is_text = |span: &&&Span| {
-            span.from as usize <= at && b"CSXHh!l".contains(&span.kind)
-        };
+        let is_text = |span: &&&Span| span.from as usize <= at && b"CSXHh!l".contains(&span.kind);
         let text = spans.peek().filter(is_text);
         if text.is_some_and(|span| span.kind == b'S' && span.from as usize == at && b == b'/') {
             skipped = skipped.max(at + expression_length(&line[at..]));

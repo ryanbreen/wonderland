@@ -71,6 +71,8 @@ pub struct Search {
     as_text: bool,
     /// A command without a pattern could not use this one, so `n` cannot either.
     pub refused: bool,
+    /// It is the pattern of a filter, whose matches are never shown.
+    pub of_filter: bool,
     groups: Vec<usize>,
 }
 
@@ -82,6 +84,11 @@ pub struct Line<'a> {
     seen: Option<Seen>,
 }
 impl Line<'_> {
+    /// Where the search for the next match goes on.
+    pub fn after(&self, text: &[u8], found: &Range<usize>) -> usize {
+        self.search.re.after(text, found).min(text.len())
+    }
+
     /// Where the pattern matches what the line looks like, as a part of the line.
     pub fn range(&self, from: usize) -> io::Result<Option<Range<usize>>> {
         let Some(seen) = &self.seen else {
@@ -205,6 +212,7 @@ impl Search {
             pattern: typed,
             as_text: flags.contains(&b'R'),
             refused: false,
+            of_filter: false,
             backwards,
             hit: None,
             wrapped: Cell::new(false),
@@ -232,6 +240,7 @@ impl Search {
         query.hidden = self.hidden;
         query.cleared = self.cleared;
         query.refused = self.refused;
+        query.of_filter = self.of_filter;
         Ok(query)
     }
 
@@ -242,7 +251,9 @@ impl Search {
             return None;
         }
         let flags = [flags, &[LITERAL]].concat();
-        Self::new(&self.pattern, backwards, opt, &flags).ok()
+        let mut query = Self::new(&self.pattern, backwards, opt, &flags).ok()?;
+        query.of_filter = self.of_filter;
+        Some(query)
     }
 
     // Initial searches and prompted searches use the same horizontal target.
@@ -367,7 +378,7 @@ impl Search {
             }) {
                 return Ok(Some(span));
             }
-            start = span.end.max(span.start + 1);
+            start = self.re.after(text, &span);
         }
         Ok(None)
     }

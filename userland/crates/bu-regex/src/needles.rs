@@ -282,7 +282,10 @@ impl Needles {
         let bytes = || self.list.iter().flat_map(|n| &n.bytes);
         self.whole
             && self.edges == [None; 2]
-            && self.list.iter().all(|n| n.sure && n.masks.iter().all(|mask| mask.count_ones() < 2))
+            && self
+                .list
+                .iter()
+                .all(|n| n.sure && n.masks.iter().all(|mask| mask.count_ones() < 2))
             && bytes().count() <= 12
             && !bytes().any(|&b| b == b'\n')
     }

@@ -49,7 +49,10 @@ pub(crate) fn characters(text: &[u8]) -> Vec<Vec<u8>> {
 /// A list of texts.
 pub(crate) fn texts_of(items: impl IntoIterator<Item = Vec<u8>>) -> Value {
     let mut size = 0;
-    let texts = items.into_iter().inspect(|text| size += text.len()).map(Text);
+    let texts = items
+        .into_iter()
+        .inspect(|text| size += text.len())
+        .map(Text);
     let texts: Vec<_> = texts.collect();
     crate::memory::takes(size);
     texts.into()
@@ -520,7 +523,11 @@ impl Editor {
                 let mut key = 0;
                 // Where nobody can look at the list meanwhile, the items that stay move once:
                 // up to here are those, and then comes what goes at the end.
-                let mut gap = Gap { list, kept: None, at };
+                let mut gap = Gap {
+                    list,
+                    kept: None,
+                    at,
+                };
                 let mut alone = None;
                 loop {
                     gap.at = at;

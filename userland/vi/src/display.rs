@@ -339,6 +339,8 @@ fn render(
     let mut ended = 0;
     // Whether a mark stands for the last character.
     let mut replaced = false;
+    // How the last character is selected.
+    let mut selected = Look::NONE;
     for (place, unit) in rows.from(line, from) {
         if place.end <= from && (place.end < from || place.cells > 0) {
             ended = place.end;
@@ -373,7 +375,14 @@ fn render(
             // A wide character that did not fit left a cell.
             let at_edge = paint.col + 1 == paint.edge && place.cells == 2;
             let filler = if at_edge { rows.filler() } else { b" " };
-            if !paint.put(filler, 1, nothing(Layers::default())) {
+            // Measured: the rest of a row before a word that did not fit is selected with the blank
+            // before it.
+            let selected = if at_edge { Look::NONE } else { selected };
+            let own = Layers {
+                selected,
+                ..Layers::default()
+            };
+            if !paint.put(filler, 1, nothing(own)) {
                 return paint.out;
             }
         }
@@ -406,6 +415,7 @@ fn render(
         stood = None;
         let before = paint.col.saturating_sub(place.start);
         let mut wanted = look(place.at, place.start, place.cells);
+        selected = wanted.selected;
         let stands = list.as_ref().and_then(|list| list.blank(place.at, unit));
         // What is shown in one piece, or a cell at a time where it can go on in the next row.
         let more = place.end > paint.edge || place.at + unit.width() < line.len();
@@ -780,7 +790,11 @@ impl Visual {
                 words => format!("-- {words} --"),
             }
         };
-        if let Some((name, _)) = self.recording.as_ref().filter(|_| self.completing().is_none()) {
+        if let Some((name, _)) = self
+            .recording
+            .as_ref()
+            .filter(|_| self.completing().is_none())
+        {
             mode += &format!("recording @{}", char::from(*name));
         }
         mode
@@ -1014,11 +1028,20 @@ impl Visual {
         // Vim's reference manual, cursorline: a selection can be seen better without it.
         let lined = self.editor.flag("cursorline");
         let lines = self.editor.value("cursorlineopt");
-        let lined_as = |name: &[u8]| lines.split(|&b| b == b',').any(|part| part == name || part == b"both");
+        let lined_as = |name: &[u8]| {
+            lines
+                .split(|&b| b == b',')
+                .any(|part| part == name || part == b"both")
+        };
         let (whole, number_too) = (lined_as(b"line"), lined_as(b"number"));
         let entry = self.editor.current_entry();
         // Measured: another window of the same text shows the selection too.
-        let other = self.windows.selected.filter(|own| !selecting && own.0 == self.editor.number());
+        // So does this one while a command line for the lines of the selection is typed.
+        let own = selecting && self.anchor.is_some();
+        let other = self
+            .windows
+            .selected
+            .filter(|noted| !own && noted.0 == self.editor.number());
         let block = match other {
             Some((_, _, _, block)) => block,
             None => self.block(),
@@ -1033,8 +1056,14 @@ impl Visual {
         let looks = [Part::Search, Part::CurSearch, Part::IncSearch];
         let [search, current, sought] = looks.map(|part| self.look_of(part));
         // Measured: the cell of the cursor does not look selected.
-        let cursor_at = (selecting && self.anchor.is_some() && here.row == self.pos.row)
-            .then(|| self.cursor_column(&rows, here));
+        // Under a command line it stays so.
+        let place = match self.anchor {
+            Some(_) => here,
+            None => self.windows.left,
+        };
+        let at_text = selecting && (own || other.is_some());
+        let cursor_at =
+            (at_text && here.row == self.pos.row).then(|| self.cursor_column(&rows, place));
         let chars = self.list_chars();
         let list = Some(&chars).filter(|_| self.editor.flag("list"));
         let fill = self.fill_chars();
@@ -1097,14 +1126,14 @@ impl Visual {
             let ends = own.or(other.map(|(_, shape, ends, _)| (shape, ends)));
             let selected = |i: usize, col: usize, cells: usize| {
                 ends.is_some_and(|(shape, (start, end))| match shape {
-                            Shape::Lines => (start.row..=end.row).contains(&row),
-                            Shape::Block => block.is_some_and(|block| {
-                                (block.top..=block.bottom).contains(&row)
-                                    && col + cells > block.left
-                                    && col <= block.right
-                            }),
-                            _ => (start..=end).contains(&Pos::new(row, i)),
-                        })
+                    Shape::Lines => (start.row..=end.row).contains(&row),
+                    Shape::Block => block.is_some_and(|block| {
+                        (block.top..=block.bottom).contains(&row)
+                            && col + cells > block.left
+                            && col <= block.right
+                    }),
+                    _ => (start..=end).contains(&Pos::new(row, i)),
+                })
             };
             let matched = found.get(nth).map_or(&[][..], Vec::as_slice);
             let from = if rows.wrap {
@@ -1237,7 +1266,7 @@ impl Visual {
                         .collect(),
                     false => columns.clone(),
                 },
-                cursor: cursor_at.filter(|_| row == here.row && hidden.is_none()),
+                cursor: cursor_at.filter(|_| row == place.row && hidden.is_none()),
                 block: block.is_some(),
                 free: free.filter(|_| {
                     block.is_some_and(|block| (block.top..=block.bottom).contains(&row))
@@ -2053,11 +2082,19 @@ impl Visual {
             1 => vec![(column + 1).saturating_sub(cols)],
             _ => row_starts(&text, cols),
         };
-        let row = starts.iter().rposition(|&start| start <= column).unwrap_or(0);
+        let row = starts
+            .iter()
+            .rposition(|&start| start <= column)
+            .unwrap_or(0);
         starts.drain(..(row + 1).saturating_sub(height));
         let row = row.min(height - 1);
         let cursor = (row, column - starts[row]);
-        Some(TypedLine { text, signs, starts, cursor })
+        Some(TypedLine {
+            text,
+            signs,
+            starts,
+            cursor,
+        })
     }
     /// One of its rows, where the signs of control characters have a look of their own.
     fn typed_row(&self, typed: &TypedLine, row: usize, cols: usize) -> Vec<u8> {
@@ -2128,7 +2165,9 @@ impl Visual {
             false => cols,
         };
         // Measured: where the name of the mode is too long, the keys of a command stand over it.
-        let over = ruler.as_ref().map_or(0, |ruler| ruler.start(cols).saturating_sub(10));
+        let over = ruler
+            .as_ref()
+            .map_or(0, |ruler| ruler.start(cols).saturating_sub(10));
         let over = over > 0 && question.is_none() && self.message.is_empty() && cols >= 36;
         // So does the ruler.
         let room = match over {
@@ -2170,7 +2209,10 @@ impl Visual {
             return cursor;
         };
         let start = ruler.start(cols);
-        if used + ruler.space < cols || over && used <= start || cols < 36 && used < cols.div_ceil(2) {
+        if used + ruler.space < cols
+            || over && used <= start
+            || cols < 36 && used < cols.div_ceil(2)
+        {
             // The keys of a command that is not complete have 11 columns before that.
             if !pending.is_empty() && used + 10 <= start {
                 status.resize(status.len() + start - 10 - used, b' ');

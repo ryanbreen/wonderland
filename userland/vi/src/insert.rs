@@ -777,7 +777,9 @@ impl Visual {
                 }
                 if joined && matches!(key, Key::Left | Key::Right) {
                     self.pos.col = col;
-                    self.insertion.turns.push((self.insertion.typed.len(), key.clone()));
+                    self.insertion
+                        .turns
+                        .push((self.insertion.typed.len(), key.clone()));
                     self.keys.push(key);
                 } else {
                     self.go_on_from(Pos::new(p.row, col))?;
@@ -837,7 +839,10 @@ impl Visual {
                 };
                 let back = matches!(*base, Key::Left | Key::Home);
                 self.keys.pop();
-                if let Some(there) = there.ok().filter(|&there| (there < p) == back && there != p) {
+                if let Some(there) = there
+                    .ok()
+                    .filter(|&there| (there < p) == back && there != p)
+                {
                     if matches!(*base, Key::Left | Key::Right) {
                         // Measured: the indent stays then.
                         self.leave_off();
@@ -1564,6 +1569,12 @@ impl Visual {
             }
         } else {
             0
+        };
+        // Measured: with autoindent, Ctrl-U keeps the blanks that were typed at the start too.
+        let blanks = line.iter().take_while(|b| blank(b)).count();
+        let limit = match !one && self.indents() && start.row == p.row && blanks < p.col {
+            true => limit.max(blanks),
+            false => limit,
         };
         let limit = limit.max(kept);
         let mut col = limit;

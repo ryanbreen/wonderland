@@ -166,7 +166,9 @@ impl Visual {
         let (mut from, mut to) = (self.pos.min(dest), self.pos.max(dest));
         match force {
             // Measured: a motion that goes nowhere makes no block.
-            Some(Shape::Block) if from == to && shape == Shape::Exclusive && op != b'y' => return Ok(()),
+            Some(Shape::Block) if from == to && shape == Shape::Exclusive && op != b'y' => {
+                return Ok(())
+            }
             Some(Shape::Block) => {
                 let block = self.block_between(self.pos, dest, false);
                 return self.operate_block(op, block, 1);
@@ -188,9 +190,7 @@ impl Visual {
                 from = Pos::new(row, 0);
             }
             to.row = self.editor.fold_end(to.row);
-        } else if self.editor.has_folds()
-            && (from < to || shape == Shape::Inclusive)
-        {
+        } else if self.editor.has_folds() && (from < to || shape == Shape::Inclusive) {
             if let Some((row, _)) = self.editor.closed_fold(from.row) {
                 from = Pos::new(row, 0);
             }
@@ -309,7 +309,10 @@ impl Visual {
                     ".!".to_owned()
                 } else if last == self.end() {
                     ".,$!".to_owned()
-                } else if [from.row, last].iter().any(|&r| self.editor.closed_fold(r).is_some()) {
+                } else if [from.row, last]
+                    .iter()
+                    .any(|&r| self.editor.closed_fold(r).is_some())
+                {
                     format!(".,{last}!")
                 } else {
                     format!(".,.+{}!", rows - 1)
@@ -536,6 +539,10 @@ impl Visual {
     pub fn change_case(&mut self, from: Pos, to: Pos, op: u8) -> Result<()> {
         let mut changed = Vec::new();
         let mut same = true;
+        if from.row < to.row {
+            // U takes back only what was done in one line.
+            (self.watched, self.original) = (None, None);
+        }
         for row in from.row..=to.row {
             let line = self.line(row);
             let lo = if row == from.row { from.col } else { 0 };
@@ -719,7 +726,11 @@ impl Visual {
         let (data, shape) = self
             .contents(name)
             .map_err(|error| self.editor.blame(&[name], error))
-            .inspect_err(|_| self.editor.buffer.touch(self.pos.row))?;
+            .inspect_err(|_| {
+                self.editor.buffer.touch(self.pos.row);
+                // Measured: dot repeats it, as it does one that puts something.
+                self.keep_keys();
+            })?;
         self.put_text(&data, shape, after, n, follow)
     }
 
@@ -1047,8 +1058,16 @@ impl Visual {
         // A block that is the first selection is as wide as the count.
         let text = text || self.operated.is_none() && shape == Shape::Block;
         let size = Size {
-            rows: if text && size.rows == 0 { 0 } else { (size.rows + 1) * count - 1 },
-            width: if text && size.rows > 0 { size.width } else { size.width * count },
+            rows: if text && size.rows == 0 {
+                0
+            } else {
+                (size.rows + 1) * count - 1
+            },
+            width: if text && size.rows > 0 {
+                size.width
+            } else {
+                size.width * count
+            },
             ..size
         };
         self.select_size(size);

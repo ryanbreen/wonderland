@@ -714,7 +714,9 @@ impl Parser<'_> {
                 self.literal(b'*')?;
                 Ok(true)
             }
-            b'{' if self.ere && (self.sed || first && self.lone == Lone::Never) => Err(Error::Repetition),
+            b'{' if self.ere && (self.sed || first && self.lone == Lone::Never) => {
+                Err(Error::Repetition)
+            }
             b'+' | b'?' | b'{' if self.ere && first && self.lone != Lone::Never => {
                 self.literal(c)?;
                 Ok(true)
@@ -925,7 +927,11 @@ pub(super) fn parse(pattern: &[u8], options: Options, separator: bool) -> Result
         i: 0,
         ere: options.extended,
         sed: options.sed,
-        lone: if options.sed { Lone::Never } else { options.lone },
+        lone: if options.sed {
+            Lone::Never
+        } else {
+            options.lone
+        },
         separator,
         places: options.places,
         plain_digits: options.plain_digits,

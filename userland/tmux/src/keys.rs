@@ -83,18 +83,38 @@ const SPOTS: [(&str, Spot); 6] = [
 ];
 
 fn mouse(name: &str) -> Option<Base> {
-    let (rest, act) = ACTS.iter().find_map(|&(known, act)| Some((name.strip_prefix(known)?, act)))?;
+    let (rest, act) = ACTS
+        .iter()
+        .find_map(|&(known, act)| Some((name.strip_prefix(known)?, act)))?;
     let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
     let (button, spot) = rest.split_at(digits);
-    let button = match act { Act::WheelUp | Act::WheelDown => 0, _ => button.parse().ok()? };
-    Some(Base::Mouse(act, button, SPOTS.iter().find(|(known, _)| *known == spot)?.1))
+    let button = match act {
+        Act::WheelUp | Act::WheelDown => 0,
+        _ => button.parse().ok()?,
+    };
+    Some(Base::Mouse(
+        act,
+        button,
+        SPOTS.iter().find(|(known, _)| *known == spot)?.1,
+    ))
 }
 
 impl Key {
-    pub const fn new(base: Base) -> Self { Self { mods: 0, base } }
-    pub const fn char(c: char) -> Self { Self::new(Base::Char(c)) }
-    pub const fn ctrl(c: char) -> Self { Self { mods: CTRL, base: Base::Char(c) } }
-    pub fn is_mouse(self) -> bool { matches!(self.base, Base::Mouse(..)) }
+    pub const fn new(base: Base) -> Self {
+        Self { mods: 0, base }
+    }
+    pub const fn char(c: char) -> Self {
+        Self::new(Base::Char(c))
+    }
+    pub const fn ctrl(c: char) -> Self {
+        Self {
+            mods: CTRL,
+            base: Base::Char(c),
+        }
+    }
+    pub fn is_mouse(self) -> bool {
+        matches!(self.base, Base::Mouse(..))
+    }
 
     /// The key itself without modifiers, if it is a character that text can have.
     pub fn text(self) -> Option<char> {
@@ -108,16 +128,28 @@ impl Key {
     pub fn parse(name: &str) -> Option<Self> {
         let mut rest = name;
         let mut mods = 0;
-        if let Some(code) = name.strip_prefix("0x") { return char::from_u32(u32::from_str_radix(code, 16).ok()?).map(Self::char); }
-        if let Some(letter) = name.strip_prefix('^').filter(|letter| !letter.is_empty()) { (rest, mods) = (letter, CTRL); }
+        if let Some(code) = name.strip_prefix("0x") {
+            return char::from_u32(u32::from_str_radix(code, 16).ok()?).map(Self::char);
+        }
+        if let Some(letter) = name.strip_prefix('^').filter(|letter| !letter.is_empty()) {
+            (rest, mods) = (letter, CTRL);
+        }
         while let [letter, b'-', _, ..] = rest.as_bytes() {
-            mods |= match letter { b'C' | b'c' => CTRL, b'M' | b'm' => META, b'S' | b's' => SHIFT, _ => return None };
+            mods |= match letter {
+                b'C' | b'c' => CTRL,
+                b'M' | b'm' => META,
+                b'S' | b's' => SHIFT,
+                _ => return None,
+            };
             rest = &rest[2..];
         }
         let mut one = rest.chars();
         let base = match (one.next(), one.next()) {
             (Some(c), None) => Base::Char(c),
-            _ => match NAMES.iter().find(|(known, _)| known.eq_ignore_ascii_case(rest)) {
+            _ => match NAMES
+                .iter()
+                .find(|(known, _)| known.eq_ignore_ascii_case(rest))
+            {
                 Some(&(_, base)) => base,
                 None => match rest.strip_prefix(['F', 'f']).and_then(|n| n.parse().ok()) {
                     Some(n @ 1..=12) => Base::F(n),
@@ -133,16 +165,26 @@ impl Key {
 
     /// `None` is a name too, for no key.
     pub fn parse_or_none(name: &str) -> Option<Option<Self>> {
-        if name.eq_ignore_ascii_case("none") { Some(None) } else { Self::parse(name).map(Some) }
+        if name.eq_ignore_ascii_case("none") {
+            Some(None)
+        } else {
+            Self::parse(name).map(Some)
+        }
     }
 
     /// Letters with Ctrl are small ones, and some of them are keys with a name.
     fn settled(self) -> Self {
         let Self { mut mods, mut base } = self;
         if let Base::Char(c) = base {
-            if mods & CTRL != 0 { base = Base::Char(c.to_ascii_lowercase()); }
-            if mods & SHIFT != 0 && c == '\t' { (mods, base) = (mods & !SHIFT, Base::BTab); }
-            if mods & CTRL != 0 && c == '[' { (mods, base) = (mods & !CTRL, Base::Char('\x1b')); }
+            if mods & CTRL != 0 {
+                base = Base::Char(c.to_ascii_lowercase());
+            }
+            if mods & SHIFT != 0 && c == '\t' {
+                (mods, base) = (mods & !SHIFT, Base::BTab);
+            }
+            if mods & CTRL != 0 && c == '[' {
+                (mods, base) = (mods & !CTRL, Base::Char('\x1b'));
+            }
         }
         Self { mods, base }
     }
@@ -151,19 +193,33 @@ impl Key {
 impl Display for Key {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (bit, name) in [(CTRL, "C-"), (META, "M-"), (SHIFT, "S-")] {
-            if self.mods & bit != 0 { f.write_str(name)?; }
+            if self.mods & bit != 0 {
+                f.write_str(name)?;
+            }
         }
         match self.base {
             Base::F(n) => write!(f, "F{n}"),
             Base::User(n) => write!(f, "User{n}"),
             Base::Mouse(act, button, spot) => {
-                let name = ACTS.iter().find(|(_, known)| *known == act).map_or("MouseMove", |(name, _)| name);
-                let spot = SPOTS.iter().find(|(_, known)| *known == spot).map_or("", |(name, _)| name);
-                match act { Act::WheelUp | Act::WheelDown | Act::Move => write!(f, "{name}{spot}"), _ => write!(f, "{name}{button}{spot}") }
+                let name = ACTS
+                    .iter()
+                    .find(|(_, known)| *known == act)
+                    .map_or("MouseMove", |(name, _)| name);
+                let spot = SPOTS
+                    .iter()
+                    .find(|(_, known)| *known == spot)
+                    .map_or("", |(name, _)| name);
+                match act {
+                    Act::WheelUp | Act::WheelDown | Act::Move => write!(f, "{name}{spot}"),
+                    _ => write!(f, "{name}{button}{spot}"),
+                }
             }
             base => match NAMES.iter().find(|(_, known)| *known == base) {
                 Some((name, _)) => f.write_str(name),
-                None => match base { Base::Char(c) => write!(f, "{c}"), _ => Ok(()) },
+                None => match base {
+                    Base::Char(c) => write!(f, "{c}"),
+                    _ => Ok(()),
+                },
             },
         }
     }
@@ -208,10 +264,20 @@ pub struct Decoder {
 impl Decoder {
     /// Take the next key. `expired` says that nothing came for a while, so an escape is a key itself.
     pub fn next(&mut self, expired: bool) -> Step {
-        let Some(&first) = self.waiting.first() else { return Step::Empty };
-        let known = self.known.iter().filter(|(bytes, _)| self.waiting.starts_with(bytes)).max_by_key(|(bytes, _)| bytes.len());
-        if let Some((bytes, key)) = known { return self.took(bytes.len(), Input::Key(*key)); }
-        if first != 0x1b { return self.plain(0, 0, expired); }
+        let Some(&first) = self.waiting.first() else {
+            return Step::Empty;
+        };
+        let known = self
+            .known
+            .iter()
+            .filter(|(bytes, _)| self.waiting.starts_with(bytes))
+            .max_by_key(|(bytes, _)| bytes.len());
+        if let Some((bytes, key)) = known {
+            return self.took(bytes.len(), Input::Key(*key));
+        }
+        if first != 0x1b {
+            return self.plain(0, 0, expired);
+        }
         match (self.waiting.get(1), self.waiting.get(2)) {
             (None, _) if !expired => Step::Wait,
             (None, _) => self.took(1, Input::Key(Key::char('\x1b'))),
@@ -219,10 +285,18 @@ impl Decoder {
             (Some(b'['), Some(_)) => self.control(1, 0, expired),
             (Some(b'O'), Some(_)) => self.single(1, 0),
             (Some(b']' | b'P'), Some(_)) => self.string(expired),
-            (Some(0x1b), Some(b'[')) if self.waiting.len() > 3 || !expired => self.control(2, META, expired),
+            (Some(0x1b), Some(b'[')) if self.waiting.len() > 3 || !expired => {
+                self.control(2, META, expired)
+            }
             (Some(0x1b), Some(b'O')) if self.waiting.len() > 3 => self.single(2, META),
             (Some(0x1b), None) if !expired => Step::Wait,
-            (Some(0x1b), _) => self.took(2, Input::Key(Key { mods: META, base: Base::Char('\x1b') })),
+            (Some(0x1b), _) => self.took(
+                2,
+                Input::Key(Key {
+                    mods: META,
+                    base: Base::Char('\x1b'),
+                }),
+            ),
             _ => self.plain(1, META, expired),
         }
     }
@@ -236,20 +310,67 @@ impl Decoder {
     fn plain(&mut self, at: usize, mods: u8, expired: bool) -> Step {
         let first = self.waiting[at];
         let (count, key) = match first {
-            0 => (1, Key { mods: mods | CTRL, base: Base::Char(' ') }),
-            b'\t' | b'\r' | 0x1b => (1, Key { mods, base: Base::Char(char::from(first)) }),
-            0x7f => (1, Key { mods, base: Base::BSpace }),
-            1..=31 => (1, Key { mods: mods | CTRL, base: Base::Char(char::from(first + if first < 27 { 0x60 } else { 0x40 })) }),
-            b' '..=b'~' => (1, Key { mods, base: Base::Char(char::from(first)) }),
+            0 => (
+                1,
+                Key {
+                    mods: mods | CTRL,
+                    base: Base::Char(' '),
+                },
+            ),
+            b'\t' | b'\r' | 0x1b => (
+                1,
+                Key {
+                    mods,
+                    base: Base::Char(char::from(first)),
+                },
+            ),
+            0x7f => (
+                1,
+                Key {
+                    mods,
+                    base: Base::BSpace,
+                },
+            ),
+            1..=31 => (
+                1,
+                Key {
+                    mods: mods | CTRL,
+                    base: Base::Char(char::from(first + if first < 27 { 0x60 } else { 0x40 })),
+                },
+            ),
+            b' '..=b'~' => (
+                1,
+                Key {
+                    mods,
+                    base: Base::Char(char::from(first)),
+                },
+            ),
             _ => {
-                let length = match first { 0xc2..=0xdf => 2, 0xe0..=0xef => 3, 0xf0..=0xf4 => 4, _ => 1 };
+                let length = match first {
+                    0xc2..=0xdf => 2,
+                    0xe0..=0xef => 3,
+                    0xf0..=0xf4 => 4,
+                    _ => 1,
+                };
                 let there = &self.waiting[at..self.waiting.len().min(at + length)];
                 match std::str::from_utf8(there) {
-                    Ok(text) => (length, Key { mods, base: Base::Char(text.chars().next().unwrap_or(' ')) }),
+                    Ok(text) => (
+                        length,
+                        Key {
+                            mods,
+                            base: Base::Char(text.chars().next().unwrap_or(' ')),
+                        },
+                    ),
                     Err(error) if error.error_len().is_none() && !expired => return Step::Wait,
                     Err(_) => {
                         let text = crate::text::from_bytes(&there[..1]);
-                        (1, Key { mods, base: Base::Char(text.chars().next().unwrap_or(' ')) })
+                        (
+                            1,
+                            Key {
+                                mods,
+                                base: Base::Char(text.chars().next().unwrap_or(' ')),
+                            },
+                        )
                     }
                 }
             }
@@ -275,33 +396,62 @@ impl Decoder {
     fn control(&mut self, at: usize, mods: u8, expired: bool) -> Step {
         let body = &self.waiting[at + 1..];
         if body.first() == Some(&b'M') {
-            let &[_, event, x, y, ..] = body else { return if expired { self.drop_all() } else { Step::Wait } };
+            let &[_, event, x, y, ..] = body else {
+                return if expired { self.drop_all() } else { Step::Wait };
+            };
             let place = |byte: u8| usize::from(byte.saturating_sub(33));
             let event = event.wrapping_sub(32);
-            let mouse = Mouse { event, released: event & 3 == 3 && event & 0x60 == 0, x: place(x), y: place(y) };
+            let mouse = Mouse {
+                event,
+                released: event & 3 == 3 && event & 0x60 == 0,
+                x: place(x),
+                y: place(y),
+            };
             return self.took(at + 5, Input::Mouse(mouse));
         }
         let Some(end) = body.iter().position(|byte| !matches!(byte, b' '..=b'?')) else {
-            return if expired || body.len() > 256 { self.drop_all() } else { Step::Wait };
+            return if expired || body.len() > 256 {
+                self.drop_all()
+            } else {
+                Step::Wait
+            };
         };
         let (last, inside) = (body[end], body[..end].to_vec());
         let count = at + end + 2;
-        let numbers: Vec<u32> = inside.split(|&b| b == b';').map(|part| {
-            let digits = part.iter().skip_while(|b| !b.is_ascii_digit()).take_while(|b| b.is_ascii_digit());
-            digits.fold(0u32, |n, &digit| n.saturating_mul(10).saturating_add(u32::from(digit - b'0')))
-        }).collect();
+        let numbers: Vec<u32> = inside
+            .split(|&b| b == b';')
+            .map(|part| {
+                let digits = part
+                    .iter()
+                    .skip_while(|b| !b.is_ascii_digit())
+                    .take_while(|b| b.is_ascii_digit());
+                digits.fold(0u32, |n, &digit| {
+                    n.saturating_mul(10).saturating_add(u32::from(digit - b'0'))
+                })
+            })
+            .collect();
         let number = |at: usize| numbers.get(at).copied().unwrap_or(0);
         if inside.first() == Some(&b'<') && matches!(last, b'M' | b'm') {
             let place = |at: usize| number(at).saturating_sub(1).min(9999) as usize;
-            let mouse = Mouse { event: number(0) as u8, released: last == b'm', x: place(1), y: place(2) };
+            let mouse = Mouse {
+                event: number(0) as u8,
+                released: last == b'm',
+                x: place(1),
+                y: place(2),
+            };
             return self.took(count, Input::Mouse(mouse));
         }
-        if matches!(inside.first(), Some(b'?' | b'>' | b'<' | b'=')) && !matches!(last, b'h' | b'l') || matches!(last, b'R' | b't' | b'n' | b'c' | b'y') && !(last == b'R' && inside.is_empty()) {
+        if matches!(inside.first(), Some(b'?' | b'>' | b'<' | b'=')) && !matches!(last, b'h' | b'l')
+            || matches!(last, b'R' | b't' | b'n' | b'c' | b'y')
+                && !(last == b'R' && inside.is_empty())
+        {
             return self.took(count, Input::Answer(last, inside));
         }
         let with = |n: u32| {
             let bits = n.saturating_sub(1);
-            mods | if bits & 1 != 0 { SHIFT } else { 0 } | if bits & 2 != 0 { META } else { 0 } | if bits & 4 != 0 { CTRL } else { 0 }
+            mods | if bits & 1 != 0 { SHIFT } else { 0 }
+                | if bits & 2 != 0 { META } else { 0 }
+                | if bits & 4 != 0 { CTRL } else { 0 }
         };
         let key = match last {
             b'I' if inside.is_empty() => return self.took(count, Input::Focus(true)),
@@ -310,15 +460,35 @@ impl Decoder {
                 (200, _) => return self.took(count, Input::Paste(true)),
                 (201, _) => return self.took(count, Input::Paste(false)),
                 (27, _) => extended(number(2), with(number(1))),
-                (_, base) => base.map(|base| Key { mods: with(number(1)), base }),
+                (_, base) => base.map(|base| Key {
+                    mods: with(number(1)),
+                    base,
+                }),
             },
-            b'^' | b'$' | b'@' => tilde(number(0)).map(|base| {
-                Key { mods: mods | match last { b'^' => CTRL, b'$' => SHIFT, _ => CTRL | SHIFT }, base }
+            b'^' | b'$' | b'@' => tilde(number(0)).map(|base| Key {
+                mods: mods
+                    | match last {
+                        b'^' => CTRL,
+                        b'$' => SHIFT,
+                        _ => CTRL | SHIFT,
+                    },
+                base,
             }),
             b'u' => extended(number(0), with(number(1))),
-            b'a'..=b'd' => letter(last.to_ascii_uppercase()).map(|base| Key { mods: mods | SHIFT, base }),
-            b'Z' => Some(Key { mods, base: Base::BTab }),
-            _ => letter(last).filter(|_| number(0) <= 1 && number(1) <= 16).map(|base| Key { mods: with(number(1)), base }),
+            b'a'..=b'd' => letter(last.to_ascii_uppercase()).map(|base| Key {
+                mods: mods | SHIFT,
+                base,
+            }),
+            b'Z' => Some(Key {
+                mods,
+                base: Base::BTab,
+            }),
+            _ => letter(last)
+                .filter(|_| number(0) <= 1 && number(1) <= 16)
+                .map(|base| Key {
+                    mods: with(number(1)),
+                    base,
+                }),
         };
         match key {
             Some(key) => self.took(count, Input::Key(key)),
@@ -355,9 +525,17 @@ impl Decoder {
 /// A key that the terminal told by the number of its character.
 fn extended(code: u32, mods: u8) -> Option<Key> {
     let c = char::from_u32(code)?;
-    let base = if c == '\x7f' { Base::BSpace } else { Base::Char(c) };
+    let base = if c == '\x7f' {
+        Base::BSpace
+    } else {
+        Base::Char(c)
+    };
     // A character has Shift in it already.
-    let mods = if matches!(base, Base::Char(c) if !c.is_control() && c != ' ') { mods & !SHIFT } else { mods };
+    let mods = if matches!(base, Base::Char(c) if !c.is_control() && c != ' ') {
+        mods & !SHIFT
+    } else {
+        mods
+    };
     Some(Key { mods, base }.settled())
 }
 
@@ -402,9 +580,19 @@ pub struct Modes {
 impl Modes {
     pub fn of(vt: &TermEmu, extended: bool, csi_u: bool, backspace: Option<Key>) -> Self {
         let backspace = match backspace {
-            Some(Key { mods: CTRL, base: Base::Char('?') }) | None => 0x7f,
-            Some(Key { mods: CTRL, base: Base::Char(c) }) => c as u8 & 31,
-            Some(Key { base: Base::Char(c), .. }) if c.is_ascii() => c as u8,
+            Some(Key {
+                mods: CTRL,
+                base: Base::Char('?'),
+            })
+            | None => 0x7f,
+            Some(Key {
+                mods: CTRL,
+                base: Base::Char(c),
+            }) => c as u8 & 31,
+            Some(Key {
+                base: Base::Char(c),
+                ..
+            }) if c.is_ascii() => c as u8,
             _ => 0x7f,
         };
         Self {
@@ -435,33 +623,62 @@ fn control(c: char) -> Option<u8> {
 pub fn encode(key: Key, modes: &Modes, out: &mut Vec<u8>) {
     let Key { mods, base } = key;
     // The number that sequences have for modifiers.
-    let number = 1 + if mods & SHIFT != 0 { 1 } else { 0 } + if mods & META != 0 { 2 } else { 0 } + if mods & CTRL != 0 { 4 } else { 0 };
+    let number = 1
+        + if mods & SHIFT != 0 { 1 } else { 0 }
+        + if mods & META != 0 { 2 } else { 0 }
+        + if mods & CTRL != 0 { 4 } else { 0 };
     if let Base::Char(c) = base {
         let strange = mods & CTRL != 0 && control(c).is_none() || mods & SHIFT != 0;
         let both = mods & (CTRL | META) == CTRL | META;
-        if modes.extended == 2 && mods != 0 && mods != SHIFT || modes.extended == 1 && (strange || both) {
+        if modes.extended == 2 && mods != 0 && mods != SHIFT
+            || modes.extended == 1 && (strange || both)
+        {
             let code = u32::from(c);
-            let text = if modes.csi_u { format!("\x1b[{code};{number}u") } else { format!("\x1b[27;{number};{code}~") };
+            let text = if modes.csi_u {
+                format!("\x1b[{code};{number}u")
+            } else {
+                format!("\x1b[27;{number};{code}~")
+            };
             return out.extend_from_slice(text.as_bytes());
         }
-        if mods & META != 0 { out.push(0x1b); }
+        if mods & META != 0 {
+            out.push(0x1b);
+        }
         match control(c).filter(|_| mods & CTRL != 0) {
             Some(byte) => out.push(byte),
             None => out.extend_from_slice(&crate::text::to_bytes(c.encode_utf8(&mut [0; 4]))),
         }
         return;
     }
-    let with = |first: &str, last: char| if number == 1 { format!("\x1b[{first}{last}") } else { format!("\x1b[{first};{number}{last}") };
+    let with = |first: &str, last: char| {
+        if number == 1 {
+            format!("\x1b[{first}{last}")
+        } else {
+            format!("\x1b[{first};{number}{last}")
+        }
+    };
     let arrow = |last: char| match (number, modes.cursor) {
         (1, true) => format!("\x1bO{last}"),
         (1, false) => format!("\x1b[{last}"),
         _ => format!("\x1b[1;{number}{last}"),
     };
-    let edge = |plain: &str, last: char| if number == 1 { format!("\x1b[{plain}~") } else { format!("\x1b[1;{number}{last}") };
+    let edge = |plain: &str, last: char| {
+        if number == 1 {
+            format!("\x1b[{plain}~")
+        } else {
+            format!("\x1b[1;{number}{last}")
+        }
+    };
     let sequence = match base {
         Base::BSpace => {
-            if mods & META != 0 { out.push(0x1b); }
-            out.push(if mods & CTRL != 0 { modes.backspace ^ (8 ^ 0x7f) } else { modes.backspace });
+            if mods & META != 0 {
+                out.push(0x1b);
+            }
+            out.push(if mods & CTRL != 0 {
+                modes.backspace ^ (8 ^ 0x7f)
+            } else {
+                modes.backspace
+            });
             return;
         }
         Base::Up => arrow('A'),
@@ -477,13 +694,34 @@ pub fn encode(key: Key, modes: &Modes, out: &mut Vec<u8>) {
         Base::BTab => "\x1b[Z".to_owned(),
         Base::F(n @ 1..=4) => {
             let last = char::from(b'O' + n);
-            if number == 1 { format!("\x1bO{last}") } else { format!("\x1b[1;{number}{last}") }
+            if number == 1 {
+                format!("\x1bO{last}")
+            } else {
+                format!("\x1b[1;{number}{last}")
+            }
         }
-        Base::F(n) => with(&(n + match n { 5 => 10, 6..=10 => 11, _ => 12 }).to_string(), '~'),
-        Base::Pad(c) if modes.pad => format!("\x1bO{}", if c == '\r' { 'M' } else { char::from(c as u8 + 0x40) }),
+        Base::F(n) => with(
+            &(n + match n {
+                5 => 10,
+                6..=10 => 11,
+                _ => 12,
+            })
+            .to_string(),
+            '~',
+        ),
+        Base::Pad(c) if modes.pad => format!(
+            "\x1bO{}",
+            if c == '\r' {
+                'M'
+            } else {
+                char::from(c as u8 + 0x40)
+            }
+        ),
         Base::Pad(c) => c.to_string(),
         Base::Char(_) | Base::Any | Base::Mouse(..) | Base::User(_) => return,
     };
-    if mods & META != 0 && matches!(base, Base::Pad(_) | Base::BTab) { out.push(0x1b); }
+    if mods & META != 0 && matches!(base, Base::Pad(_) | Base::BTab) {
+        out.push(0x1b);
+    }
     out.extend_from_slice(sequence.as_bytes());
 }

@@ -165,7 +165,8 @@ class Runner:
         tries = [90]
 
         def fails(steps):
-            if tries[0] <= 0:
+            never = programs.PROGRAMS[session["program"]].never
+            if tries[0] <= 0 or any(goal != "resize" and never.fullmatch(keys) for goal, keys, _ in steps):
                 return None
             tries[0] -= 1
             result, _ = self.run({**session, "steps": start + steps}, patience=programs.PROGRAMS[session["program"]].patience)
@@ -215,7 +216,7 @@ def work(job):
     program = programs.PROGRAMS[name]
     session = program.session(random.Random(f"{name} {seed} {index}"))
     session["program"] = name
-    session["env"] = {"PATH": "/k/bin:/usr/bin:/bin:/usr/sbin", "TERM": "xterm-256color", "LANG": "C.UTF-8", "HOME": "/t/h",
+    session["env"] = {"PATH": "/k/bin:/usr/bin:/bin:/usr/sbin", "TERM": "xterm-256color", "LANG": "C.UTF-8", "HOME": "/t/h", "SHELL": "/bin/sh",
                       "TZ": "UTC", **session.get("env", {})}
     session["files"] = {"h": None, **session["files"]}
     runner = work.runner

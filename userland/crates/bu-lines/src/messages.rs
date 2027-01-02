@@ -899,8 +899,16 @@ impl Editor {
             0 => text + " --No lines in buffer--",
             lines => {
                 let s = if lines == 1 { "" } else { "s" };
-                let part = self.buffer.current().max(1) * 100 / lines;
-                format!("{text} {lines} line{s} --{part}%--")
+                let row = self.buffer.current().max(1);
+                let part = row * 100 / lines;
+                match self.ask && !self.flag("ruler") {
+                    // Measured: where no ruler shows the place, this does.
+                    true => format!(
+                        "{text} line {row} of {lines} --{part}%-- col {}",
+                        self.column()
+                    ),
+                    false => format!("{text} {lines} line{s} --{part}%--"),
+                }
             }
         };
         let place = self.argument_place();
@@ -909,6 +917,21 @@ impl Editor {
             _ => text + &place,
         }
     }
+    /// The byte of the cursor's line, and its column if that is another one.
+    fn column(&self) -> String {
+        let line = self.buffer.line(self.buffer.current()).unwrap_or_default();
+        let byte = self.cursor + 1;
+        match self
+            .plain_columns()
+            .column(line, self.cursor.min(line.len()))
+            + 1
+        {
+            _ if line.is_empty() => "0-1".into(),
+            column if column == byte => byte.to_string(),
+            column => format!("{byte}-{column}"),
+        }
+    }
+
     /// Which file of an argument list of several the text is.
     pub fn argument_place(&self) -> String {
         let (at, count) = (self.index + 1, self.arguments.len());

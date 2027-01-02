@@ -646,7 +646,8 @@ impl Editor {
                     child.wait().and(read)
                 })
                 .map_err(|_| "Cannot open input pipe")?
-        } else if self.options.ex && kind.is_some_and(|k| k.is_char_device() || k.is_block_device()) {
+        } else if self.options.ex && kind.is_some_and(|k| k.is_char_device() || k.is_block_device())
+        {
             // Measured: a device is not opened, and the text with its name is empty.
             if !startup {
                 return Err(self.blame(name, UNOPENED));
@@ -691,7 +692,11 @@ impl Editor {
                     if opened && !self.options.ex {
                         return Err(UNREADABLE);
                     }
-                    let why = if folder && self.options.ex { FOLDER } else { UNOPENED };
+                    let why = if folder && self.options.ex {
+                        FOLDER
+                    } else {
+                        UNOPENED
+                    };
                     return Err(self.blame(name, why));
                 }
             }

@@ -61,16 +61,29 @@ pub struct Style {
 }
 
 impl Style {
-    pub fn of(look: Look) -> Self { Self { look, ..Self::default() } }
+    pub fn of(look: Look) -> Self {
+        Self {
+            look,
+            ..Self::default()
+        }
+    }
 
     /// Change it as a text says. The colors and attributes of `base` are the default ones.
     /// Nothing changes if the text is no style.
     pub fn apply(&mut self, text: &str, base: &Look) -> Option<()> {
-        let mut new = Self { push: Push::No, ..self.clone() };
+        let mut new = Self {
+            push: Push::No,
+            ..self.clone()
+        };
         for word in text.split([' ', ',', '\n']).filter(|word| !word.is_empty()) {
             let lower = word.to_ascii_lowercase();
             match &lower[..] {
-                "default" => new.look = Look { link: new.look.link, ..*base },
+                "default" => {
+                    new.look = Look {
+                        link: new.look.link,
+                        ..*base
+                    }
+                }
                 "ignore" => new.ignore = true,
                 "noignore" => new.ignore = false,
                 "push-default" => new.push = Push::Push,
@@ -85,7 +98,9 @@ impl Style {
                         Some(name) => new.look.attrs &= !attribute(name)?,
                         None => {
                             let bit = attribute(&lower)?;
-                            if bit & LINES != 0 { new.look.attrs &= !LINES; }
+                            if bit & LINES != 0 {
+                                new.look.attrs &= !LINES;
+                            }
                             new.look.attrs |= bit;
                         }
                     },
@@ -97,7 +112,13 @@ impl Style {
     }
 
     fn set(&mut self, name: &str, value: &str, base: &Look) -> Option<()> {
-        let or = |colour: Colour, base: Colour| if colour == Colour::Default { base } else { colour };
+        let or = |colour: Colour, base: Colour| {
+            if colour == Colour::Default {
+                base
+            } else {
+                colour
+            }
+        };
         match name {
             "fg" => self.look.fg = or(Colour::parse(value)?, base.fg),
             "bg" => self.look.bg = or(Colour::parse(value)?, base.bg),
@@ -122,7 +143,9 @@ impl Style {
                 }
             }
             "range" => {
-                let (kind, id) = value.split_once('|').map_or((value, None), |(kind, id)| (kind, Some(id)));
+                let (kind, id) = value
+                    .split_once('|')
+                    .map_or((value, None), |(kind, id)| (kind, Some(id)));
                 let id_after = |sign: char| id?.strip_prefix(sign)?.parse().ok();
                 self.range = match (kind, id) {
                     ("left", None) => Range::Left,
@@ -143,7 +166,11 @@ impl Style {
 /// The attributes for names with bars between them, as `bold|dim`.
 fn attribute(names: &str) -> Option<u16> {
     names.split('|').try_fold(0, |bits, name| {
-        let bit = if name == "underline" { UNDERSCORE } else { ATTRIBUTES.iter().find(|(known, _)| *known == name)?.1 };
+        let bit = if name == "underline" {
+            UNDERSCORE
+        } else {
+            ATTRIBUTES.iter().find(|(known, _)| *known == name)?.1
+        };
         Some(bits | bit)
     })
 }

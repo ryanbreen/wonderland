@@ -220,7 +220,9 @@ fn a_run_of_a_set_is_as_long_as_it_can_be() {
     for pattern in ["[0-9]+", "[a5]+", "[[:digit:]]+", "[^a]+"] {
         let re = Regex::new(pattern, options).unwrap();
         for number in 0..4_usize.pow(7) {
-            let text: String = (0..7).map(|i| ['a', '5', ' ', 'é'][number >> (2 * i) & 3]).collect();
+            let text: String = (0..7)
+                .map(|i| ['a', '5', ' ', 'é'][number >> (2 * i) & 3])
+                .collect();
             for from in [0, 1] {
                 if text.is_char_boundary(from) {
                     let all = dfa::find(&re.0, text.as_bytes(), from, (true, true));
@@ -398,6 +400,15 @@ impl Regex {
     }
     pub fn find_at_bytes(&self, text: &[u8], from: usize) -> Result<Option<Range<usize>>, Error> {
         self.find_chunk_bytes(text, from, (true, true))
+    }
+    /// Where the next search in a text goes on after a match: behind it, or behind the character
+    /// where it matched nothing.
+    pub fn after(&self, text: &[u8], found: &Range<usize>) -> usize {
+        let rest = text.get(found.end..).unwrap_or_default();
+        match found.is_empty() {
+            true => found.end + self.0.charset.first(rest).max(1),
+            false => found.end,
+        }
     }
     /// Search valid UTF-8 within a record. Only real record edges admit anchors.
     /// The pair indicates whether the chunk includes the start and end respectively.

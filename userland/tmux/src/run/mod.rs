@@ -1,6 +1,6 @@
 //! What each command does.
-mod attach;
 mod access;
+mod attach;
 pub mod buffers;
 mod files;
 mod lists;
@@ -30,10 +30,16 @@ impl Server {
             "bind-key" => self.bind(command),
             "break-pane" => self.break_pane(command, state),
             "capture-pane" => self.capture_pane(command, state),
-            "choose-buffer" | "choose-client" | "choose-tree" => self.choose_command(command, state),
+            "choose-buffer" | "choose-client" | "choose-tree" => {
+                self.choose_command(command, state)
+            }
             "clear-history" => self.clear_history(command, state),
             "clear-prompt-history" => self.clear_prompt_history(command),
-            "clock-mode" => self.target_pane(command.value('t'), state).map(|target| { if let Some(pane) = target.pane { self.clock_mode(pane); } }),
+            "clock-mode" => self.target_pane(command.value('t'), state).map(|target| {
+                if let Some(pane) = target.pane {
+                    self.clock_mode(pane);
+                }
+            }),
             "command-prompt" => return self.command_prompt(command, state),
             "confirm-before" => return self.confirm_before(command, state),
             "customize-mode" => self.customize(command, state),
@@ -56,9 +62,13 @@ impl Server {
             "kill-session" => self.kill_session_command(command, state),
             "kill-window" => self.kill_window_command(command, state),
             "last-pane" => self.last_pane(command, state),
-            "last-window" | "next-window" | "previous-window" => self.step_window(command, state, command.name()),
+            "last-window" | "next-window" | "previous-window" => {
+                self.step_window(command, state, command.name())
+            }
             "link-window" | "move-window" => self.link_window(command, state),
-            "list-buffers" | "list-clients" | "list-panes" | "list-sessions" | "list-windows" => self.list(command, state),
+            "list-buffers" | "list-clients" | "list-panes" | "list-sessions" | "list-windows" => {
+                self.list(command, state)
+            }
             "list-commands" => self.list_commands(command, state),
             "list-keys" => self.list_keys(command, state),
             "load-buffer" => return self.load_buffer(command, state),
@@ -88,13 +98,17 @@ impl Server {
             "set-environment" => self.set_environment(command, state),
             "set-hook" | "set-option" | "set-window-option" => self.set_option(command, state),
             "show-environment" => self.show_environment(command, state),
-            "show-hooks" | "show-options" | "show-window-options" => self.show_options(command, state),
+            "show-hooks" | "show-options" | "show-window-options" => {
+                self.show_options(command, state)
+            }
             "show-messages" => self.show_messages(command, state),
             "show-prompt-history" => self.show_prompt_history(command, state),
             "source-file" => return self.source_file(command, state),
             "split-window" => return self.split_window(command, state),
             "start-server" => Ok(()),
-            "suspend-client" => self.target_client(command.value('t'), state).map(|id| self.suspend(id)),
+            "suspend-client" => self
+                .target_client(command.value('t'), state)
+                .map(|id| self.suspend(id)),
             "swap-pane" => self.swap_pane(command, state),
             "swap-window" => self.swap_window(command, state),
             "switch-client" => self.switch_client(command, state),
@@ -107,30 +121,65 @@ impl Server {
     }
 
     /// A text of a command with its formats replaced, for a place.
-    fn told_for(&self, state: &State, target: Target, text: &str) -> String { self.expand(&self.context(state, target), text) }
+    fn told_for(&self, state: &State, target: Target, text: &str) -> String {
+        self.expand(&self.context(state, target), text)
+    }
 
     /// The same for a text that is read as commands then.
-    fn told_as_commands(&self, state: &State, target: Target, text: &str) -> String { self.expand(&Context { commands: true, ..self.context(state, target) }, text) }
+    fn told_as_commands(&self, state: &State, target: Target, text: &str) -> String {
+        self.expand(
+            &Context {
+                commands: true,
+                ..self.context(state, target)
+            },
+            text,
+        )
+    }
 
     /// The folder for the programs of a command: that of a client without a session, or else nothing.
     fn folder_of(&self, state: &State) -> Option<String> {
-        self.clients.get(&state.queue).filter(|client| client.session.is_none() && !client.cwd.is_empty()).map(|client| client.cwd.clone())
+        self.clients
+            .get(&state.queue)
+            .filter(|client| client.session.is_none() && !client.cwd.is_empty())
+            .map(|client| client.cwd.clone())
     }
 
     /// How the program of a command starts.
     fn start_of(&self, command: &Command, state: &State, target: Target) -> Start {
-        let own = self.folder_of(state).or_else(|| target.session.and_then(|id| self.sessions.get(&id)).map(|session| session.path.clone()));
-        let path = match command.value('c').map(|path| self.told_for(state, target, path)).filter(|path| !path.is_empty()) {
+        let own = self.folder_of(state).or_else(|| {
+            target
+                .session
+                .and_then(|id| self.sessions.get(&id))
+                .map(|session| session.path.clone())
+        });
+        let path = match command
+            .value('c')
+            .map(|path| self.told_for(state, target, path))
+            .filter(|path| !path.is_empty())
+        {
             Some(path) if path.starts_with('/') => Some(path),
-            Some(path) => own.map(|own| std::path::Path::new(&own).join(&path).to_string_lossy().into_owned()).or(Some(path)),
+            Some(path) => own
+                .map(|own| {
+                    std::path::Path::new(&own)
+                        .join(&path)
+                        .to_string_lossy()
+                        .into_owned()
+                })
+                .or(Some(path)),
             None => own,
         };
-        Start { command: command.rest(0), path, environment: variables(command) }
+        Start {
+            command: command.rest(0),
+            path,
+            environment: variables(command),
+        }
     }
 
     /// Print what `-P` asks for.
     fn print_place(&mut self, command: &Command, state: &State, target: Target, usual: &str) {
-        if !command.has('P') { return; }
+        if !command.has('P') {
+            return;
+        }
         let text = self.told_for(state, target, command.value('F').unwrap_or(usual));
         self.print(state, &text);
     }
@@ -138,7 +187,11 @@ impl Server {
 
 /// The variables that `-e` sets.
 fn variables(command: &Command) -> Vec<(String, String)> {
-    command.values('e').filter_map(|word| word.split_once('=')).map(|(name, value)| (name.to_owned(), value.to_owned())).collect()
+    command
+        .values('e')
+        .filter_map(|word| word.split_once('='))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect()
 }
 
 /// A number between two others, with a message that says what it is for.

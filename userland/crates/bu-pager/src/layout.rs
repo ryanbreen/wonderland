@@ -237,7 +237,7 @@ fn matches(q: &search::Line, text: &[u8], mut from: usize) -> io::Result<Vec<Ran
             break;
         }
         last = Some(r.start);
-        from = r.end.max(r.start + 1).min(text.len());
+        from = q.after(text, &r);
         if !r.is_empty() {
             found.push(r);
         }
@@ -510,11 +510,13 @@ impl Layout<'_, '_> {
                 last = (line.len(), cell, before)
             }
             while let Some(r) = active.as_ref().filter(|r| offset >= r.end) {
-                // The next match can start where nothing is shown.
-                let from = r.end.max(r.start + 1).min(text.len());
+                // The next match can start where nothing is shown. Measured: a search for
+                // lines without a match shows only the first one of each line.
                 active = match &query {
-                    Some(q) => q.range(from)?,
-                    None => None,
+                    Some(q) if !self.highlight.is_some_and(|q| q.invert) => {
+                        q.range(q.after(text, r))?
+                    }
+                    _ => None,
                 };
             }
             if tail[0] == 27 && *part == [27] {
@@ -982,8 +984,13 @@ impl Layout<'_, '_> {
         [open, close]: [u8; 2],
         forward: bool,
         count: usize,
-    ) -> io::Result<Result<Position, &'static str>> {
-        let (top, bottom) = page.edges(self.header_rows, self.height);
+    ) -> io::Result<Result<(Position, usize), &'static str>> {
+        let (top, mut bottom) = page.edges(self.header_rows, self.height);
+        if page.rows.len() + 1 == self.header_rows + self.height {
+            // Measured: the row below the last line counts as an empty line.
+            bottom = Some(src.len)
+        }
+        let top = top.or((src.len == 0).then_some(0));
         let (line, from, to) = if forward {
             (top, open, close)
         } else {
@@ -1027,13 +1034,15 @@ impl Layout<'_, '_> {
         while !bu_sys::handlers::guard::stopping() {
             if forward {
                 if text.iter().any(|&c| meets(c)) {
-                    let below = Position::at(line.1);
-                    return self.back_over(src, below, self.height).map(Ok);
+                    // Measured: the first row of the line comes to the bottom.
+                    let row = Position::at(line.0);
+                    let to = self.back_over(src, row, self.height.saturating_sub(1))?;
+                    return Ok(Ok((to, line.0)));
                 }
                 line = (line.1, src.next(line.1, false)?);
             } else {
                 if text.iter().rev().any(|&c| meets(c)) {
-                    return Ok(Ok(Position::at(line.0)));
+                    return Ok(Ok((Position::at(line.0), line.0)));
                 }
                 line = (src.prev(line.0, false)?, line.0);
             }

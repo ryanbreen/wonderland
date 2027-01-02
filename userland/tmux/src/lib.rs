@@ -42,4 +42,6 @@ mod wire;
 use bu_mux::history;
 use std::{ffi::OsString, process::ExitCode};
 
-pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode { front::main(argv) }
+pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    front::main(argv)
+}

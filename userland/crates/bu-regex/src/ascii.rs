@@ -19,8 +19,7 @@ impl Scan {
         if p.first {
             return run;
         }
-        run
-            .or_else(|| Delimited::new(p).map(Self::Delimited))
+        run.or_else(|| Delimited::new(p).map(Self::Delimited))
             .or_else(|| Choices::new(p).map(Self::Choices))
     }
 

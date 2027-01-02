@@ -1563,7 +1563,10 @@ impl Visual {
         let top = if up { above - height } else { below };
         let chosen = |at: usize| Some(at) == selected;
         // Measured: the bar's thumb has at least one row, and it is at an end only for that end.
-        let (size, hidden) = ((height * height / visible.len()).max(1), visible.len() - height);
+        let (size, hidden) = (
+            (height * height / visible.len()).max(1),
+            visible.len() - height,
+        );
         let thumb = match hidden {
             0 => 0,
             _ => (first * (height - size) + hidden / 2) / hidden,

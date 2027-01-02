@@ -35,8 +35,8 @@ use crate::{
 };
 pub(crate) use alone::is_alone;
 pub(crate) use classes::{Class, Object};
-use code::{Def, State};
 pub(crate) use code::{Closure, Slot};
+use code::{Def, State};
 use scopes::{Entry, Scope};
 use std::{
     cell::RefCell,

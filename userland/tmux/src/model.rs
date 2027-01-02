@@ -33,9 +33,17 @@ pub struct Variable {
 
 impl Environment {
     pub fn set(&mut self, name: &str, value: Option<&str>, hidden: bool) {
-        self.0.insert(name.to_owned(), Variable { value: value.map(str::to_owned), hidden });
+        self.0.insert(
+            name.to_owned(),
+            Variable {
+                value: value.map(str::to_owned),
+                hidden,
+            },
+        );
     }
-    pub fn get(&self, name: &str) -> Option<&str> { self.0.get(name)?.value.as_deref() }
+    pub fn get(&self, name: &str) -> Option<&str> {
+        self.0.get(name)?.value.as_deref()
+    }
 }
 
 pub struct Session {
@@ -170,7 +178,13 @@ pub struct Target {
 }
 
 impl From<Target> for Place {
-    fn from(target: Target) -> Self { Self { session: target.session, window: target.window, pane: target.pane } }
+    fn from(target: Target) -> Self {
+        Self {
+            session: target.session,
+            window: target.window,
+            pane: target.pane,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -257,129 +271,268 @@ impl Server {
     pub fn option(&self, place: Place, name: &str) -> Option<&Value> {
         let scope = match options::find(name) {
             Some(spec) => spec.scope,
-            None if name.starts_with('@') => options::SERVER | options::SESSION | options::WINDOW | options::PANE,
+            None if name.starts_with('@') => {
+                options::SERVER | options::SESSION | options::WINDOW | options::PANE
+            }
             None => return None,
         };
         let of = |scoped: u8| scope & scoped != 0;
-        let pane = place.pane.and_then(|id| self.panes.get(&id)).filter(|_| of(options::PANE)).map(|pane| &pane.options);
-        let window = place.window.and_then(|id| self.windows.get(&id)).filter(|_| of(options::WINDOW)).map(|window| &window.options);
-        let session = place.session.and_then(|id| self.sessions.get(&id)).filter(|_| of(options::SESSION)).map(|session| &session.options);
+        let pane = place
+            .pane
+            .and_then(|id| self.panes.get(&id))
+            .filter(|_| of(options::PANE))
+            .map(|pane| &pane.options);
+        let window = place
+            .window
+            .and_then(|id| self.windows.get(&id))
+            .filter(|_| of(options::WINDOW))
+            .map(|window| &window.options);
+        let session = place
+            .session
+            .and_then(|id| self.sessions.get(&id))
+            .filter(|_| of(options::SESSION))
+            .map(|session| &session.options);
         let global = |scoped: u8, all| of(scoped).then_some(all);
-        [pane, window, global(options::WINDOW, &self.window_options), session, global(options::SESSION, &self.session_options),
-            global(options::SERVER, &self.options)].into_iter().flatten().find_map(|options| options.get(name))
+        [
+            pane,
+            window,
+            global(options::WINDOW, &self.window_options),
+            session,
+            global(options::SESSION, &self.session_options),
+            global(options::SERVER, &self.options),
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(|options| options.get(name))
     }
 
     pub fn text(&self, place: Place, name: &str) -> &str {
-        match self.option(place, name) { Some(Value::Text(text)) => text, _ => "" }
+        match self.option(place, name) {
+            Some(Value::Text(text)) => text,
+            _ => "",
+        }
     }
     pub fn number(&self, place: Place, name: &str) -> i64 {
-        match self.option(place, name) { Some(Value::Number(n)) => *n, _ => 0 }
+        match self.option(place, name) {
+            Some(Value::Number(n)) => *n,
+            _ => 0,
+        }
     }
-    pub fn flag(&self, place: Place, name: &str) -> bool { self.number(place, name) != 0 }
+    pub fn flag(&self, place: Place, name: &str) -> bool {
+        self.number(place, name) != 0
+    }
     pub fn key_option_at(&self, place: Place, name: &str) -> Option<Key> {
-        match self.option(place, name) { Some(Value::Key(key)) => *key, _ => None }
+        match self.option(place, name) {
+            Some(Value::Key(key)) => *key,
+            _ => None,
+        }
     }
     pub fn array(&self, place: Place, name: &str) -> Vec<(u32, String)> {
-        match self.option(place, name) { Some(Value::Array(all)) => all.iter().map(|(&at, text)| (at, text.clone())).collect(), _ => Vec::new() }
+        match self.option(place, name) {
+            Some(Value::Array(all)) => all.iter().map(|(&at, text)| (at, text.clone())).collect(),
+            _ => Vec::new(),
+        }
     }
 
     pub fn place_of_pane(&self, pane: u32) -> Place {
-        Place { session: None, window: self.panes.get(&pane).map(|pane| pane.window), pane: Some(pane) }
+        Place {
+            session: None,
+            window: self.panes.get(&pane).map(|pane| pane.window),
+            pane: Some(pane),
+        }
     }
 
     /// The current window of a session, and its active pane.
     pub fn target_of(&self, session: u32) -> Target {
-        let Some(own) = self.sessions.get(&session) else { return Target::default() };
+        let Some(own) = self.sessions.get(&session) else {
+            return Target::default();
+        };
         let window = own.window();
-        let pane = window.and_then(|window| self.windows.get(&window)).map(|window| window.active);
-        Target { session: Some(session), index: Some(own.current), window, pane }
+        let pane = window
+            .and_then(|window| self.windows.get(&window))
+            .map(|window| window.active);
+        Target {
+            session: Some(session),
+            index: Some(own.current),
+            window,
+            pane,
+        }
     }
 
-    pub fn session_named(&self, name: &str) -> Option<&Session> { self.sessions.values().find(|session| session.name == name) }
+    pub fn session_named(&self, name: &str) -> Option<&Session> {
+        self.sessions.values().find(|session| session.name == name)
+    }
 
     /// The clients of a session.
     pub fn attached(&self, session: u32) -> impl Iterator<Item = &Client> {
-        self.clients.values().filter(move |client| client.session == Some(session))
+        self.clients
+            .values()
+            .filter(move |client| client.session == Some(session))
     }
 
     /// The sessions that have a window, each with its number there.
     pub fn links_of(&self, window: u32) -> Vec<(u32, u32)> {
-        let links = self.sessions.values().flat_map(|session| session.windows.iter().map(move |(&index, link)| (session.id, index, link.window)));
-        links.filter(|&(_, _, linked)| linked == window).map(|(session, index, _)| (session, index)).collect()
+        let links = self.sessions.values().flat_map(|session| {
+            session
+                .windows
+                .iter()
+                .map(move |(&index, link)| (session.id, index, link.window))
+        });
+        links
+            .filter(|&(_, _, linked)| linked == window)
+            .map(|(session, index, _)| (session, index))
+            .collect()
     }
 
     /// In how many places a window is, where that of all sessions of a group is one.
     pub fn places_of(&self, window: u32) -> usize {
         let first = |session: u32| self.group_of(session).first().copied().unwrap_or(session);
-        self.links_of(window).into_iter().map(|(session, index)| (first(session), index)).collect::<std::collections::BTreeSet<_>>().len()
+        self.links_of(window)
+            .into_iter()
+            .map(|(session, index)| (first(session), index))
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
     }
 
     /// Whether two sessions are not the same and have the same windows.
-    pub fn share_windows(&self, one: u32, other: u32) -> bool { one != other && self.group_of(one).contains(&other) }
+    pub fn share_windows(&self, one: u32, other: u32) -> bool {
+        one != other && self.group_of(one).contains(&other)
+    }
 
     /// The other sessions of the group of one.
     pub fn group_of(&self, session: u32) -> Vec<u32> {
-        let Some(group) = self.sessions.get(&session).and_then(|session| session.group.as_ref()) else { return vec![session] };
-        self.sessions.values().filter(|session| session.group.as_ref() == Some(group)).map(|session| session.id).collect()
+        let Some(group) = self
+            .sessions
+            .get(&session)
+            .and_then(|session| session.group.as_ref())
+        else {
+            return vec![session];
+        };
+        self.sessions
+            .values()
+            .filter(|session| session.group.as_ref() == Some(group))
+            .map(|session| session.id)
+            .collect()
     }
 
     pub fn log(&mut self, message: &str) {
         let limit = self.number(Place::default(), "message-limit") as usize;
         let number = self.counted();
         self.messages.push_back((now(), number, message.to_owned()));
-        while self.messages.len() > limit { self.messages.pop_front(); }
+        while self.messages.len() > limit {
+            self.messages.pop_front();
+        }
     }
 
     /// The window at a place as the pane has it: what has the pane now, also behind others.
     pub fn index_of(&self, session: u32, window: u32) -> Option<u32> {
-        self.sessions.get(&session)?.windows.iter().find(|(_, link)| link.window == window).map(|(&index, _)| index)
+        self.sessions
+            .get(&session)?
+            .windows
+            .iter()
+            .find(|(_, link)| link.window == window)
+            .map(|(&index, _)| index)
     }
 
     pub fn pane_number(&self, pane: u32) -> i64 {
-        let Some(window) = self.panes.get(&pane).and_then(|pane| self.windows.get(&pane.window)) else { return 0 };
-        let base = self.number(Place { window: Some(window.id), ..Place::default() }, "pane-base-index");
-        base + window.panes.iter().position(|&own| own == pane).unwrap_or(0) as i64
+        let Some(window) = self
+            .panes
+            .get(&pane)
+            .and_then(|pane| self.windows.get(&pane.window))
+        else {
+            return 0;
+        };
+        let base = self.number(
+            Place {
+                window: Some(window.id),
+                ..Place::default()
+            },
+            "pane-base-index",
+        );
+        base + window
+            .panes
+            .iter()
+            .position(|&own| own == pane)
+            .unwrap_or(0) as i64
     }
 
     pub fn redraw_session(&mut self, session: u32) {
-        for client in self.clients.values_mut().filter(|client| client.session == Some(session)) { client.dirty = true; }
+        for client in self
+            .clients
+            .values_mut()
+            .filter(|client| client.session == Some(session))
+        {
+            client.dirty = true;
+        }
     }
 
     /// Draw anew what shows a window.
     pub fn redraw_window(&mut self, window: u32) {
-        for (session, _) in self.links_of(window) { self.redraw_session(session); }
+        for (session, _) in self.links_of(window) {
+            self.redraw_session(session);
+        }
     }
 
     pub fn redraw_pane(&mut self, pane: u32) {
-        if let Some(window) = self.panes.get(&pane).map(|pane| pane.window) { self.redraw_window(window); }
+        if let Some(window) = self.panes.get(&pane).map(|pane| pane.window) {
+            self.redraw_window(window);
+        }
     }
 
     pub fn redraw_all(&mut self) {
-        for client in self.clients.values_mut() { client.dirty = true; }
+        for client in self.clients.values_mut() {
+            client.dirty = true;
+        }
     }
 }
 
 impl Session {
-    pub fn window(&self) -> Option<u32> { self.windows.get(&self.current).map(|link| link.window) }
+    pub fn window(&self) -> Option<u32> {
+        self.windows.get(&self.current).map(|link| link.window)
+    }
 
     /// The number of the last window, if it is still there.
-    pub fn last_index(&self) -> Option<u32> { self.last.iter().rev().copied().find(|index| self.windows.contains_key(index)) }
+    pub fn last_index(&self) -> Option<u32> {
+        self.last
+            .iter()
+            .rev()
+            .copied()
+            .find(|index| self.windows.contains_key(index))
+    }
 }
 
 impl Window {
     /// The visible part of the layout: all panes, or the one that has the window.
-    pub fn zoomed(&self) -> bool { self.unzoomed.is_some() }
+    pub fn zoomed(&self) -> bool {
+        self.unzoomed.is_some()
+    }
 
-    pub fn last_pane(&self) -> Option<u32> { self.last.iter().rev().copied().find(|pane| self.panes.contains(pane)) }
+    pub fn last_pane(&self) -> Option<u32> {
+        self.last
+            .iter()
+            .rev()
+            .copied()
+            .find(|pane| self.panes.contains(pane))
+    }
 
     /// The layout with all panes.
-    pub fn full_layout(&self) -> &layout::Cell { self.unzoomed.as_ref().unwrap_or(&self.layout) }
+    pub fn full_layout(&self) -> &layout::Cell {
+        self.unzoomed.as_ref().unwrap_or(&self.layout)
+    }
 
-    pub fn shows(&self, pane: u32) -> bool { self.layout.find(pane).is_some() }
+    pub fn shows(&self, pane: u32) -> bool {
+        self.layout.find(pane).is_some()
+    }
 }
 
 impl Pane {
-    pub fn size(&self) -> (usize, usize) { self.vt.size() }
-    pub fn mode(&self) -> Option<&Mode> { self.modes.last() }
-    pub fn is_dead(&self) -> bool { self.terminal.is_none() }
+    pub fn size(&self) -> (usize, usize) {
+        self.vt.size()
+    }
+    pub fn mode(&self) -> Option<&Mode> {
+        self.modes.last()
+    }
+    pub fn is_dead(&self) -> bool {
+        self.terminal.is_none()
+    }
 }

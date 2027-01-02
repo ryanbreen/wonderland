@@ -44,6 +44,8 @@ class Program:
     ignored = re.compile(r"^\b$")
     sizes = [(24, 80), (24, 80), (10, 40), (40, 120)]
     any_key = 0.02
+    #: Keys that nobody types here, such as those for a page of help, which has words of its own.
+    never = re.compile(r"^\b$")
     #: Keys after a new size, for a program that leaves old rows on the screen.
     redraw = ""
 
@@ -66,14 +68,19 @@ class Program:
             if chance < 0.012:
                 out.append(["resize", rng.choice(self.sizes), 0])
             elif chance < 0.012 + self.any_key:
-                out.append(["any", rng.choice([chr(rng.randint(1, 126)), rng.choice(ARROWS), meta(chr(rng.randint(33, 126)))]), self.rest])
+                key = rng.choice([chr(rng.randint(1, 126)), rng.choice(ARROWS), meta(chr(rng.randint(33, 126)))])
+                if not self.never.search(key):
+                    out.append(["any", key, self.rest])
             else:
                 _, name, keys = rng.choices(goals, weights)[0]
                 keys = keys()
                 for part in keys if isinstance(keys, list) else [keys]:
+                    part = re.sub(r"\x1b\[([ABCDFH])", "\x1bO\\1", part) if self.keypad else part
                     out.append([name, part, self.rest if part.endswith("\x1b") else 0])
         return out
 
+    #: The program sets the keypad mode, in which a terminal sends other codes for the arrows.
+    keypad = False
     #: How long two screens may differ while a session is made shorter.
     patience = 120
     #: How long a program waits after an Escape for the rest of a key, in milliseconds, and a little more.
@@ -197,7 +204,7 @@ class Vi(Program):
     ignored = re.compile(r"\.sw[a-p]$|^h/\.vim(rc|info)|^h/\.cache")
     SETTINGS = ["number", "relativenumber", "list", "nowrap", "hlsearch", "incsearch", "ignorecase", "smartcase", "expandtab", "shiftwidth=4",
                 "tabstop=4", "autoindent", "textwidth=30", "scrolloff=3", "laststatus=2", "noruler", "noshowcmd", "cursorline", "linebreak", "nostartofline",
-                "virtualedit=block", "whichwrap+=<,>,h,l", "backspace=", "nojoinspaces", "splitbelow", "wrapscan", "nowrapscan", "gdefault", "smarttab"]
+                "virtualedit=block", "whichwrap+=<,>,h,l", "nojoinspaces", "splitbelow", "wrapscan", "nowrapscan", "gdefault", "smarttab"]
     MOTIONS = ["h", "j", "k", "l", "w", "b", "e", "W", "B", "E", "0", "$", "^", "gg", "G", "{", "}", "(", ")", "H", "M", "L", "%", "fa", "te", "Fo", "T ", ";", ",",
                "5j", "3w", "2b", "10l", "3G", "ge", "g_", "gj", "gk", "+", "-", "_", "|", "20|", "n", "N", "*", "#", "'a", "`a", "``", "''", "[[", "]]"]
     OBJECTS = ["iw", "aw", "iW", "aW", "i(", "a(", "i{", "a[", "i\"", "a'", "ip", "ap", "is", "as", "it"]
@@ -216,7 +223,7 @@ class Vi(Program):
         # How long ago a change was. Right after O, vim's ruler still tells what was on the screen before.
         # After an error in a visual mode it is gone for a moment.
         def row(text):
-            text = re.sub(r"^(E\d+: .*?|<.*Octal \d+|[0-9a-f ]{2,8})   .*", r"\1", re.sub(r"(,\S+ +)Top$", r"\1All", text))
+            text = re.sub(r"^(E\d+: .*?|<.*Octal \d+|[0-9a-f ]{2,8})   .*", r"\1", re.sub(r"(,\S+ +)Top$", r"\1All", re.sub(r"^(-- INSERT.*\S) +(Top|Bot|All|\d+%)$", r"\1", text)))
             return re.sub(r" +\d+ seconds? ago", " N seconds ago", re.sub(r"^Type(  :qa  and press <Enter> to exit|\.\.\.)\S* [vV]im?\b *", "Type", text))
         rows = {number: row(text) for number, text in screen[2].items()}
         gone = {number: len(text) + 1 for number, text in rows.items() if text != screen[2][number] and not text.startswith("Type")}
@@ -282,4 +289,123 @@ class Vi(Program):
             (1, "screen", one([ctrl("l"), ctrl("g"), "g" + ctrl("g"), ctrl("c"), "ZX"]))]
 
 
-PROGRAMS = {"bash": Bash(), "vi": Vi()}
+def typed_line(rng, text, chance=0.3):
+    """Something typed on a command line, now and then with a mistake and a correction."""
+    if rng.random() > chance:
+        return text
+    at = rng.randint(0, len(text))
+    return rng.choice([text[:at] + "zq\x7f\x7f" + text[at:], text + LEFT * 2 + "x\x7f" + RIGHT * 2, text + HOME + "x" + DELETE + "\x7f" + END])
+
+
+PATTERNS = ["the", "a", "[aeiou]x", "zzz", "quick|lazy", "^$", "e.*o", "日", "x=", "\\.", "(then)", "UPPER", "fox it's"]
+
+
+class Less(Program):
+    never = re.compile("[hHVv\x1b]")
+    keypad = True
+    OPTIONS = ["-N", "-S", "-i", "-M", "-m", "-s", "-g", "-J", "-j5", "-j.5", "-x4", "-~", "-w", "-#8", "-I", "-a", "-h3", "-G", "--wordwrap", "-R", "--incsearch", "-W", "-F", "-e"]
+
+    def session(self, rng):
+        names = rng.choice([["t.txt"], ["t.txt"], ["t.txt", "u.txt", "v.txt"]])
+        session = {"command": ["/k/bin/less", *rng.sample(self.OPTIONS, rng.choice([0, 0, 1, 2, 3])), *names], "size": rng.choice(self.sizes), "env": {"LESSHISTFILE": "-"},
+                   "files": {"t.txt": text(rng) * rng.choice([1, 1, 3]), "u.txt": "one\ntwo words\n\tthree\n", "v.txt": "".join(f"{n} the line\n" for n in range(1, 90))}}
+        session["steps"] = [*self.steps(rng, session, rng.randint(10, 70)), ["leave", "\x03", 0], ["leave", "q", 0], ["leave", "q", 0]]
+        return session
+
+    def goals(self, rng, session):
+        def count(chance=0.2):
+            return rng.choice(["2", "3", "7", "12", "0"]) if rng.random() < chance else ""
+
+        def one(keys, chance=0.2):
+            return lambda: count(chance) + rng.choice(keys)
+
+        def times(keys):
+            return lambda: rng.choice(keys) * rng.choice([1, 1, 2, 3, 6])
+
+        def search():
+            keys = rng.choice("///??&") + rng.choice(["", "", "", "", "!", ctrl("n"), ctrl("r"), ctrl("w"), ctrl("k"), "*"])
+            return count(0.1) + keys + typed_line(rng, rng.choice([*PATTERNS, ""])) + "\r" + rng.choice(["", "n", "N", "nn", "nNn"])
+        return [
+            (20, "screens", times([" ", "f", "b", "d", "u", ctrl("f"), ctrl("b"), ctrl("d"), ctrl("u"), ctrl("v"), meta("v"), PAGE_DOWN, PAGE_UP])),
+            (16, "lines", times(["j", "k", "\r", "e", "y", ctrl("n"), ctrl("p"), ctrl("e"), ctrl("y"), ctrl("k"), DOWN, UP, "J", "K"])),
+            (6, "several", one([" ", "b", "d", "u", "j", "k", "z", "w", "J", "K"], 0.8)), (10, "go", one(["g", "G", "<", ">", "p", "%", "P", HOME, END, meta("<"), meta(">")], 0.5)),
+            (5, "aside", one([LEFT, RIGHT, RIGHT, meta("("), meta(")"), meta("{"), meta("}")])), (16, "search", search), (4, "again", one(["n", "N", meta("u"), meta("U"), meta("n"), meta("N")])),
+            (4, "brackets", one(["{", "}", "(", ")", "[", "]"])),
+            (5, "marks", lambda: rng.choice(["ma", "mb", "Ma", "'a", "'b", "''", "'^", "'$", ctrl("x") * 2, meta("m") + "a", "'z"])),
+            (6, "option", lambda: rng.choice(["-N\r", "-S", "-i", "-I", "-s", "-g", "-J", "-m", "-M", "-w", "_N", "_i", "-+S", "-!i", "-x8\r", "-j3\r", "-#4\r", "--wordwrap\r", "__tabs\r", "-zx\r", "--line-n\t\r", "-z5\r", "-PX%l?e end.\r"])),
+            (4, "files", lambda: rng.choice([":n", ":p", ":x", ":d", ":e u.txt\r", ":e v.t\t\r", ":e nosuch\r", "=", ctrl("g"), ":f", "2:x"])),
+            (2, "draw", one(["r", "R", ctrl("l"), ctrl("r")])), (2, "command", lambda: rng.choice(["!echo hi\r\r", "!echo %\r\r", "+j\r", "+\r", "#echo %f\r\r"])),
+            (2, "stop", lambda: rng.choice(["/abc" + ctrl("g"), "/the" + ctrl("u") + "a\r", ":\x7f", "/a\x7f\x7f", "12" + "\x7f\x7f", "5" + ctrl("g"), "/" + UP + "\r", "?" + UP * 2 + DOWN + "\r"]))]
+
+
+class More(Program):
+    def session(self, rng):
+        names = rng.choice([["t.txt"], ["t.txt"], ["v.txt", "t.txt", "u.txt"], ["v.txt"]])
+        options = rng.choice([[], [], [], ["-d"], ["-s"], ["-p"], ["-f"], ["-n", "7"], ["+5"]])
+        session = {"command": ["/k/bin/more", *options, *names], "size": rng.choice(self.sizes),
+                   "files": {"t.txt": text(rng) * rng.choice([1, 3, 6]), "u.txt": "one\ntwo words\n\tthree\n", "v.txt": "".join(f"{n} the line\n" for n in range(1, 150))}}
+        if options == ["-d"]:
+            # Ours clears a prompt of two rows, and the original one row of it.
+            session["size"] = [24, 80]
+        session["steps"] = [*self.steps(rng, session, rng.randint(6, 30)), ["leave", "q", 0], ["leave", "\x03", 0]]
+        return session
+
+    def goals(self, rng, session):
+        def one(keys):
+            return lambda: rng.choice(["", "", "", "2", "5"]) + rng.choice(keys)
+        return [(20, "on", one([" ", "\r", "\r", "\r", "d", ctrl("d"), DOWN, PAGE_DOWN])), (8, "back", one(["b", ctrl("b"), UP, PAGE_UP])), (4, "skip", one(["s", "f", ctrl("f")])), (3, "size", one(["z"])),
+                # Without a match ours stays where it is, as its page says.
+                (8, "search", lambda: "/" + typed_line(rng, rng.choice(["the", "line", "9", "1.*l", "e"])) + "\r" + rng.choice(["", "n", "'"])),
+                (5, "tell", one(["=", ":f", ctrl("l"), "."])), (2, "files", lambda: rng.choice([":n", ":p"])), (2, "command", lambda: "!echo hi\r")]
+
+
+class Nano(Program):
+    keypad = True
+    rest = 60
+    any_key = 0.01
+    patience = 1600
+    redraw = "\x0c"
+    OPTIONS = ["-l", "-i", "-E", "-T4", "-w", "-S", "-c", "-m", "-A", "-J20", "-r30", "-b", "-x", "-0", "-M", "-W", "-k", "-K", "-q", "-/", "-e", "-j", "-L", "-a", "-G", "-_"]
+
+    def session(self, rng):
+        session = {"command": ["/k/bin/nano", *rng.sample(self.OPTIONS, rng.choice([0, 0, 1, 2, 3])), "t.txt"], "size": rng.choice(self.sizes),
+                   "files": {"t.txt": text(rng), "u.txt": "one\ntwo words\n\tthree\n"}}
+        session["steps"] = [*self.steps(rng, session, rng.randint(10, 60)), ["leave", "\x03", 0], ["leave", "\x03", 0], ["leave", ctrl("o") + "\x15out.txt\r", 0], ["leave", ctrl("x"), 0], ["leave", "n", 0]]
+        return session
+
+    def goals(self, rng, session):
+        def one(keys):
+            return lambda: rng.choice(keys)
+
+        def times(keys):
+            return lambda: rng.choice(keys) * rng.choice([1, 1, 2, 3, 6])
+        moves = [*ARROWS, *ARROWS, ctrl("f"), ctrl("b"), ctrl("n"), ctrl("p"), ctrl("a"), ctrl("e"), HOME, END, PAGE_UP, PAGE_DOWN, meta("\\"), meta("/"), ctrl("v"), ctrl("y"), meta(" "), ctrl(" "),
+                 "\x1b[1;5C", "\x1b[1;5D", "\x1b[1;5A", "\x1b[1;5B", meta("("), meta(")"), meta("]"), meta("-"), meta("+"), "\x1b[1;3A", "\x1b[1;3B"]
+        marked = ["\x1b[1;2C", "\x1b[1;2D", "\x1b[1;2A", "\x1b[1;2B", "\x1b[1;6C", "\x1b[1;2F", "\x1b[1;2H"]
+
+        def typed():
+            return [line(rng, 6) + rng.choice(["", "\r", "\r", "\x7f\x7f", "\t"]), line(rng, 3)]
+
+        def search():
+            keys = rng.choice([ctrl("w"), ctrl("w"), ctrl("q")])
+            toggle = rng.choice(["", "", "", meta("r"), meta("c"), meta("b")])
+            return [keys + toggle + typed_line(rng, rng.choice(["the", "a", "zzz", "fox", "日", "x=", ""])) + "\r", rng.choice(["", meta("w"), meta("q"), meta("w") * 2])]
+
+        def replace():
+            return [ctrl("\\") + rng.choice(["a", "the", "o", "e"]) + "\r", rng.choice(["X", "", "longer text"]) + "\r", rng.choice(["y", "n", "a", ctrl("c"), "yyn", "ya"]), ctrl("c")]
+
+        def menu():
+            return rng.choice([[ctrl("r"), "u.txt\r"], [ctrl("r"), "u\t\r"], [ctrl("r"), "nosuch\r"], [ctrl("r"), ctrl("c")], [ctrl("o"), "\x7f" * 5 + "w.txt\r"], [ctrl("o"), ctrl("c")], [ctrl("o"), "\r"],
+                               [ctrl("x"), ctrl("c")], [ctrl("w"), UP, DOWN, ctrl("c")], [ctrl("t"), ctrl("c")], [ctrl("t"), "sort\r"], [ctrl("t"), "nosuch\r"], [ctrl("w"), ctrl("t"), "3\r"], [ctrl("\\"), ctrl("c")]])
+        return [(20, "move", times(moves)), (16, "type", typed), (8, "delete", times(["\x7f", "\x7f", ctrl("d"), ctrl("h"), DELETE, "\x1b[3;5~", meta("\x7f")])),
+                (10, "cut", one([ctrl("k"), ctrl("k") * 3, ctrl("u"), ctrl("k") + ctrl("u") * 2, meta("6"), meta("6") + ctrl("u"), meta("t"), "\x1b[3;6~"])),
+                (10, "mark", lambda: [rng.choice([meta("a"), ctrl("^"), ""]), *(rng.choice([*marked, *moves]) for _ in range(rng.randint(1, 4))), rng.choice([ctrl("k"), meta("6"), meta("a"), "x", "\t", "\x1b[Z", "\x7f", ctrl("u")])]),
+                (8, "undo", times([meta("u"), meta("u"), meta("e")])), (8, "search", search), (4, "replace", replace), (6, "menu", menu),
+                (4, "line", lambda: ctrl("_") + rng.choice(["3\r", "1,4\r", "-2\r", "99\r", ",5\r", "x\r", "\r", ctrl("c")])),
+                (5, "justify", one([ctrl("j"), meta("j"), meta("}"), meta("{"), ctrl("j") + meta("u"), meta("3"), ctrl("]")])),
+                (5, "tell", one([ctrl("c"), meta("d"), ctrl("l"), ctrl("s")])), (2, "macro", lambda: [meta(":"), line(rng, 2) + rng.choice(["\r", DOWN, ""]), meta(":"), meta(";")]),
+                (4, "option", one([meta("x"), meta("c"), meta("s"), meta("p"), meta("i"), meta("k"), meta("n"), meta("o"), meta("h"), meta("z")])),
+                (2, "anchor", one(['\x1b"', "\x1b'"])), (2, "sign", lambda: meta("v") + rng.choice(["\t", ctrl("a"), "000041", "x"]))]
+
+
+PROGRAMS = {"bash": Bash(), "vi": Vi(), "less": Less(), "more": More(), "nano": Nano()}

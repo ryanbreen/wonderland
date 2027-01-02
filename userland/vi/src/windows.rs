@@ -117,6 +117,8 @@ pub(crate) struct Windows {
     /// What the current window has selected while the windows are drawn: its text, the shape,
     /// the ends, and the block.
     pub selected: Option<(usize, Shape, (Pos, Pos), Option<Block>)>,
+    /// Where the cursor was in the selection that a command line has ended.
+    pub left: Pos,
     /// The first line that the current window showed when the cursor came to it.
     pub entered: usize,
     /// The windows were there from the start, which moves the keys of a command.
@@ -989,7 +991,9 @@ impl Visual {
         let mut windows = self.shown_files();
         let place = |file| files.iter().position(|&n| n == file);
         windows.sort_by_key(|&(_, file)| place(file).map_or(0, |at| at + 1));
-        let wanted = windows.iter().find(|window| top || files.first() == Some(&window.1));
+        let wanted = windows
+            .iter()
+            .find(|window| top || files.first() == Some(&window.1));
         let to = wanted.map_or(self.windows.current, |window| window.0);
         if windows.len() > 1 {
             let (rows, cols) = self.room();
@@ -1533,6 +1537,14 @@ impl Visual {
         true
     }
 
+    /// Note what is selected, for the windows that show it without being the one it is made in.
+    pub(crate) fn note_selected(&mut self) {
+        self.windows.selected = self.anchor.map(|(anchor, shape)| {
+            let ends = self.taken(anchor, shape);
+            (self.editor.number(), shape, ends, self.block())
+        });
+    }
+
     /// Draw the windows and their status lines.
     pub(crate) fn draw(&mut self, here: Pos) -> Drawn {
         let (rows, cols) = self.room();
@@ -1542,10 +1554,9 @@ impl Visual {
             lines: vec![Vec::new(); rows],
             ..Default::default()
         };
-        self.windows.selected = self.anchor.map(|(anchor, shape)| {
-            let ends = self.taken(anchor, shape);
-            (self.editor.number(), shape, ends, self.block())
-        });
+        if self.anchor.is_some() || self.asking.is_none() {
+            self.note_selected();
+        }
         self.compare_windows();
         self.fit_programs(&places);
         self.bind_windows(here, &places);
@@ -1615,7 +1626,10 @@ impl Visual {
         let options = self.editor.value("scrollopt");
         let has = |name: &[u8]| options.split(|&b| b == b',').any(|part| part == name);
         let (down, across, jumps) = (has(b"ver"), has(b"hor"), has(b"jump"));
-        let (scrolls, moves) = (self.editor.flag("scrollbind"), self.editor.flag("cursorbind"));
+        let (scrolls, moves) = (
+            self.editor.flag("scrollbind"),
+            self.editor.flag("cursorbind"),
+        );
         let entered = self.windows.leader != self.windows.current;
         self.windows.leader = self.windows.current;
         // Measured: the cursors go together when a command moves this one, and not when only the
@@ -1678,7 +1692,11 @@ impl Visual {
                     if !rows.wrap && rows.place(line, vi.pos.col).start < left {
                         let at = rows.at_column(line, left);
                         let hidden = rows.place(line, at).start < left;
-                        vi.pos.col = if hidden { crate::motion::next(line, at) } else { at };
+                        vi.pos.col = if hidden {
+                            crate::motion::next(line, at)
+                        } else {
+                            at
+                        };
                     }
                 }
                 if moves && there.is_none() {
@@ -1843,7 +1861,13 @@ impl Visual {
         Value::Text(text.into_bytes())
     }
     /// The line that an option asks for, if it has a format.
-    pub(crate) fn formatted(&self, option: &str, cols: usize, here: Pos, ruler: &Ruler) -> Option<Shown> {
+    pub(crate) fn formatted(
+        &self,
+        option: &str,
+        cols: usize,
+        here: Pos,
+        ruler: &Ruler,
+    ) -> Option<Shown> {
         let items = self.line_format(option);
         let value = |key: &Key<'_>| match key {
             Key::Field(key) => self.field(*key, here, ruler),
@@ -1916,7 +1940,12 @@ impl Visual {
     /// The rows for messages and the command line at the end of the screen: Vim's reference
     /// manual, cmdheight.
     pub(crate) fn message_rows(&self) -> usize {
-        let least = match self.windows.layout.as_ref().filter(|_| self.windows.are_many()) {
+        let least = match self
+            .windows
+            .layout
+            .as_ref()
+            .filter(|_| self.windows.are_many())
+        {
             Some(layout) => layout.least(),
             None => 1 + usize::from(self.editor.num("laststatus") > 1),
         };

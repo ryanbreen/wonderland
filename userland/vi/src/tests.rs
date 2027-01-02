@@ -663,13 +663,37 @@ fn the_mouse_can_point_anywhere_in_any_mode() {
         let sizes = [(24, 80), (9, 20), (3, 7), (1, 1)];
         for _ in 0..60 {
             let keys = dice.pick(&[
-                "i", "v", "V", "\x16", "d", "\x1b", ":", "x\r", "$", "G", ":sp\r", ":vs\r",
-                ":tabnew\r", ":set nowrap\r", ":set wrap\r", "3", "y", "p", "\x17c", "u", "q:",
-                ":set mousemodel=popup_setpos\r", ":set ch=3\r", "o", "\x0f",
+                "i",
+                "v",
+                "V",
+                "\x16",
+                "d",
+                "\x1b",
+                ":",
+                "x\r",
+                "$",
+                "G",
+                ":sp\r",
+                ":vs\r",
+                ":tabnew\r",
+                ":set nowrap\r",
+                ":set wrap\r",
+                "3",
+                "y",
+                "p",
+                "\x17c",
+                "u",
+                "q:",
+                ":set mousemodel=popup_setpos\r",
+                ":set ch=3\r",
+                "o",
+                "\x0f",
             ]);
             press(&mut vi, keys.as_bytes());
             for _ in 0..3 {
-                let bits = dice.pick(&["0", "1", "2", "32", "34", "64", "65", "66", "67", "8", "10", "16", "4"]);
+                let bits = dice.pick(&[
+                    "0", "1", "2", "32", "34", "64", "65", "66", "67", "8", "10", "16", "4",
+                ]);
                 let places = ["1", "2", "3", "7", "8", "9", "20", "24", "80", "65535"];
                 let (col, row) = (dice.pick(&places), dice.pick(&places));
                 let last = dice.pick(&["M", "M", "m"]);
@@ -852,7 +876,11 @@ const ANSWERED: [(&[&str], &str, [&str; 3]); 14] = [
 fn a_folder_shows_what_is_in_it() {
     let root = std::env::temp_dir().join(format!("vi-folder-{}", std::process::id()));
     std::fs::create_dir_all(root.join("sub/deep")).unwrap();
-    for (name, text) in [("b file", "text\n"), ("a", "first\n"), ("sub/in", "inside\n")] {
+    for (name, text) in [
+        ("b file", "text\n"),
+        ("a", "first\n"),
+        ("sub/in", "inside\n"),
+    ] {
         std::fs::write(root.join(name), text).unwrap();
     }
     let after = |keys: &[u8]| {
@@ -913,7 +941,10 @@ fn a_list_stays_with_its_folder_and_opens_only_files() {
     let list = after("").0;
     for name in ["socket", "endless"] {
         let (text, said) = after(&format!("/^{name}\r\r"));
-        assert_eq!((text, said), (list.clone(), format!("\"{name}\" is not a file")));
+        assert_eq!(
+            (text, said),
+            (list.clone(), format!("\"{name}\" is not a file"))
+        );
     }
     assert_eq!(after("/^report\r\r").0, "right\n");
     assert_eq!(after(":e #\r").0, list);
@@ -922,7 +953,9 @@ fn a_list_stays_with_its_folder_and_opens_only_files() {
     assert_eq!(after(":e #\r").0, list);
     assert_eq!(after("/^report\r\r").0, "right\n");
     // Also where a command goes to another folder before the file is read.
-    after(&format!(":cd {name}\r:bw!\r:e .\r:au BufReadPre * cd ../b\r"));
+    after(&format!(
+        ":cd {name}\r:bw!\r:e .\r:au BufReadPre * cd ../b\r"
+    ));
     assert_eq!(after("/^report\r\r").0, "right\n");
     after(":au! BufReadPre\r");
     // As the original does it, the text of a device is empty.
@@ -1942,7 +1975,10 @@ fn an_expression_of_the_sandbox_for_a_register_runs_there_later_too() {
         let out = std::env::temp_dir().join(format!("bu-vi-register-{}{runs}", std::process::id()));
         let mut vi = edit(b"one", b"");
         let call = format!("system('echo x >> {}')", out.display());
-        press(&mut vi, format!(":{way}execute \"normal! \\\"={call}\\r\"\r").as_bytes());
+        press(
+            &mut vi,
+            format!(":{way}execute \"normal! \\\"={call}\\r\"\r").as_bytes(),
+        );
         let _ = std::fs::remove_file(&out);
         // Without a new expression the last one runs again.
         press(&mut vi, b"\"=\rP");
@@ -2061,7 +2097,10 @@ fn a_text_that_is_no_file_goes_as_its_options_say() {
         said(b"setl bt=nofile bh=delete|hide", state),
         b"1\n0\n0\n1\n"
     );
-    assert_eq!(said(b"setl bt=nowrite bh=unload|hide", state), b"1\n0\n0\n1\n");
+    assert_eq!(
+        said(b"setl bt=nowrite bh=unload|hide", state),
+        b"1\n0\n0\n1\n"
+    );
     // Without such a kind a changed text stays, where Vim lets it go.
     assert_eq!(said(b"setl bh=unload|hide", state), b"1\n1\n1\n1\n");
     // Text that would be lost keeps its window, and so does the kind of the text.
@@ -2139,19 +2178,30 @@ fn an_event_leaves_an_empty_text_empty() {
     ed.fire("BufNewFile", b"new", &mut Vec::new()).unwrap();
     let mut vi = Visual::new(ed);
     for b in *b"ido\rdone" {
-        vi.key(if b == 13 { Key::Enter } else { Key::Byte(b) }, &mut io::sink());
+        vi.key(
+            if b == 13 { Key::Enter } else { Key::Byte(b) },
+            &mut io::sink(),
+        );
     }
     assert_eq!(vi.editor.buffer.bytes(), b"do\ndone\n");
 }
 
 /// What the text says after some keys, whose <CR>, <Esc>, <Tab>, and <C-R> are those keys.
 fn typed(text: &[u8], keys: &str) -> String {
-    let keys = keys.replace("<lt>Cmd>", "\x16<Cmd>").replace("<lt>CR>", "\x16<CR\x16>");
+    let keys = keys
+        .replace("<lt>Cmd>", "\x16<Cmd>")
+        .replace("<lt>CR>", "\x16<CR\x16>");
     let keys = keys.replace("<CR>", "\r").replace("<Esc>", "\x1b");
-    let keys = keys.replace("<Tab>", "\t").replace("<C-R>", "\x12").replace("<Up>", "\x10");
+    let keys = keys
+        .replace("<Tab>", "\t")
+        .replace("<C-R>", "\x12")
+        .replace("<Up>", "\x10");
     let vi = edit(text, keys.as_bytes());
     let text = vi.editor.buffer.bytes();
-    String::from_utf8(text).unwrap().trim_end().replace('\n', "|")
+    String::from_utf8(text)
+        .unwrap()
+        .trim_end()
+        .replace('\n', "|")
 }
 
 /// Measured in Debian's Vim 9.1, but for curl, scp, and X = a:b, where it takes the tab away.
@@ -2161,10 +2211,22 @@ fn a_recipe_gets_its_tab() {
         ("all: x<CR>cmd<CR>cmd", "all: x|\tcmd|\tcmd"),
         ("all: x<CR>echo a: b<CR>cmd", "all: x|\techo a: b|\tcmd"),
         ("all: x<CR>cmd<CR>b: c<CR>cmd", "all: x|\tcmd|b: c|\tcmd"),
-        ("all: x<CR>cmd \\<CR>more<CR>cmd", "all: x|\tcmd \\|\t\tmore|\tcmd"),
-        ("X := 1<CR>Y = \\<CR>a \\<CR>b<CR>Z = 1", "X := 1|Y = \\|    a \\|    b|Z = 1"),
-        ("ifdef X<CR>Y = 1<CR>else<CR>Y = 2<CR>endif<CR>Z = 1", "ifdef X|\tY = 1|else|\tY = 2|endif|Z = 1"),
-        ("all: x<CR>cmd<CR>curl http://x", "all: x|\tcmd|\tcurl http://x"),
+        (
+            "all: x<CR>cmd \\<CR>more<CR>cmd",
+            "all: x|\tcmd \\|\t\tmore|\tcmd",
+        ),
+        (
+            "X := 1<CR>Y = \\<CR>a \\<CR>b<CR>Z = 1",
+            "X := 1|Y = \\|    a \\|    b|Z = 1",
+        ),
+        (
+            "ifdef X<CR>Y = 1<CR>else<CR>Y = 2<CR>endif<CR>Z = 1",
+            "ifdef X|\tY = 1|else|\tY = 2|endif|Z = 1",
+        ),
+        (
+            "all: x<CR>cmd<CR>curl http://x",
+            "all: x|\tcmd|\tcurl http://x",
+        ),
         ("all: x<CR>cmd<CR>scp a:b c", "all: x|\tcmd|\tscp a:b c"),
         ("X = a:b<CR>Y = 1", "X = a:b|Y = 1"),
     ] {
@@ -2177,14 +2239,29 @@ fn a_recipe_gets_its_tab() {
         (".PHONY: test<CR>test:<CR>cmd", ".PHONY: test|test:|\tcmd"),
         ("a:<CR>b: c<CR>d :<CR>cmd", "a:|b: c|d :|\tcmd"),
         ("a:<CR>X = 1<CR>Y = 2", "a:|X = 1|Y = 2"),
-        ("a:<CR>x<CR>SOME_LONG_NAME ?= 1<CR>b", "a:|\tx|SOME_LONG_NAME ?= 1|b"),
-        ("a:<CR>X=1 cmd<CR>echo ==<CR># x", "a:|\tX=1 cmd|\techo ==|\t# x"),
+        (
+            "a:<CR>x<CR>SOME_LONG_NAME ?= 1<CR>b",
+            "a:|\tx|SOME_LONG_NAME ?= 1|b",
+        ),
+        (
+            "a:<CR>X=1 cmd<CR>echo ==<CR># x",
+            "a:|\tX=1 cmd|\techo ==|\t# x",
+        ),
         ("a:<CR>while :; do x; done", "a:|\twhile :; do x; done"),
         ("a:<CR>x<CR>include y<CR>z", "a:|\tx|include y|z"),
         ("a:<CR>included<CR>endif", "a:|\tincluded|\tendif"),
-        ("a:<CR>if x; then<CR>y<CR>else<CR>z<CR>fi", "a:|\tif x; then|\ty|\telse|\tz|\tfi"),
-        ("a:<CR>if x; then y; \\<CR>else z; fi<CR>b", "a:|\tif x; then y; \\|\t\telse z; fi|\tb"),
-        ("a:<CR>x<CR>ifeq (b,c)<CR>y<CR>else<CR>z<CR>endif", "a:|\tx|ifeq (b,c)|\ty|else|\tz|endif"),
+        (
+            "a:<CR>if x; then<CR>y<CR>else<CR>z<CR>fi",
+            "a:|\tif x; then|\ty|\telse|\tz|\tfi",
+        ),
+        (
+            "a:<CR>if x; then y; \\<CR>else z; fi<CR>b",
+            "a:|\tif x; then y; \\|\t\telse z; fi|\tb",
+        ),
+        (
+            "a:<CR>x<CR>ifeq (b,c)<CR>y<CR>else<CR>z<CR>endif",
+            "a:|\tx|ifeq (b,c)|\ty|else|\tz|endif",
+        ),
         (
             "ifdef X<CR>a:<CR>if x; then<CR>y<CR>else<CR>z<CR>fi<CR>else<CR>a: b<CR>endif",
             "ifdef X|\ta:|\tif x; then|\ty|\telse|\tz|\tfi|else|a: b|endif",
@@ -2194,7 +2271,10 @@ fn a_recipe_gets_its_tab() {
         assert_eq!(typed(b"", &keys), left, "{keys:?}");
     }
     // A line that is there keeps what it has, as a tab says what it is.
-    assert_eq!(typed(b"all: x\n\tcmd\nX = 1\n", ":set inde=make<CR>gg=G"), "all: x|\tcmd|X = 1");
+    assert_eq!(
+        typed(b"all: x\n\tcmd\nX = 1\n", ":set inde=make<CR>gg=G"),
+        "all: x|\tcmd|X = 1"
+    );
 }
 
 /// Measured in Debian's Vim 9.1, for the first ones: win_execute, setwinvar, and getwinvar leave
@@ -2202,15 +2282,39 @@ fn a_recipe_gets_its_tab() {
 #[test]
 fn a_look_at_another_window_changes_nothing_in_this_one() {
     for (keys, left) in [
-        ("iab<C-R>=win_execute(win_getid(2), 'normal! Gx')<CR>c<Esc>", "abcone two|three|our"),
-        ("A<C-R>=win_execute(win_getid(2), 'startinsert')<CR>Z<Esc>", "one twoZ|three|four"),
-        ("A<C-R>=win_execute(win_getid(2), 'normal! ggvG')<CR>Z<Esc>", "one twoZ|three|four"),
-        ("A<C-R>=col('.', win_getid(2))<CR>Z<Esc>", "one two1Z|three|four"),
-        (":vnoremap Q <lt>Cmd>call win_execute(win_getid(2), 'normal! Gx')<lt>CR><CR>vllQd", " two|three|our"),
-        (":vnoremap Q <lt>Cmd>call win_execute(win_getid(2), 'normal! ggVj')<lt>CR><CR>jVQd", "one two|four"),
-        (":onoremap Q <lt>Cmd>call win_execute(win_getid(2), 'normal! Gx')<lt>CR><CR>dQw", "one two|three|our"),
+        (
+            "iab<C-R>=win_execute(win_getid(2), 'normal! Gx')<CR>c<Esc>",
+            "abcone two|three|our",
+        ),
+        (
+            "A<C-R>=win_execute(win_getid(2), 'startinsert')<CR>Z<Esc>",
+            "one twoZ|three|four",
+        ),
+        (
+            "A<C-R>=win_execute(win_getid(2), 'normal! ggvG')<CR>Z<Esc>",
+            "one twoZ|three|four",
+        ),
+        (
+            "A<C-R>=col('.', win_getid(2))<CR>Z<Esc>",
+            "one two1Z|three|four",
+        ),
+        (
+            ":vnoremap Q <lt>Cmd>call win_execute(win_getid(2), 'normal! Gx')<lt>CR><CR>vllQd",
+            " two|three|our",
+        ),
+        (
+            ":vnoremap Q <lt>Cmd>call win_execute(win_getid(2), 'normal! ggVj')<lt>CR><CR>jVQd",
+            "one two|four",
+        ),
+        (
+            ":onoremap Q <lt>Cmd>call win_execute(win_getid(2), 'normal! Gx')<lt>CR><CR>dQw",
+            "one two|three|our",
+        ),
         // The window where someone types is closed there, and Insert mode goes on in the other.
-        ("A<C-R>=win_execute(win_getid(2), 'wincmd w | close')<CR>Z<Esc>", "Zone two|three|four"),
+        (
+            "A<C-R>=win_execute(win_getid(2), 'wincmd w | close')<CR>Z<Esc>",
+            "Zone two|three|four",
+        ),
     ] {
         let keys = format!(":split<CR>{keys}");
         assert_eq!(typed(b"one two\nthree\nfour", &keys), left, "{keys:?}");
@@ -2248,7 +2352,8 @@ fn a_command_of_an_event_that_goes_elsewhere_costs_no_text() {
     let file = folder.join("doc");
     let show = file.display();
     let start = format!(":set noswapfile<CR>:let g:first = bufnr()<CR>:new {show}<CR>ione<Esc>");
-    let check = ":call writefile([len(getbufline(g:first, 1, '$')), getbufvar(g:first, '&mod')], $OUT)<CR>";
+    let check =
+        ":call writefile([len(getbufline(g:first, 1, '$')), getbufvar(g:first, '&mod')], $OUT)<CR>";
     let result = folder.join("out");
     let check = check.replace("$OUT", &format!("'{}'", result.display()));
     for keys in [
@@ -2271,8 +2376,11 @@ fn a_command_of_an_event_that_goes_elsewhere_costs_no_text() {
 #[test]
 fn a_question_ends_when_the_text_is_another_one() {
     let mut vi = edit(b"one two\nthree two", b":set noswapfile\r:%s/two/2/gc\r");
-    vi.run_quietly(b"call timer_start(0, {-> deletebufline('%', 1)})", &mut io::sink())
-        .unwrap();
+    vi.run_quietly(
+        b"call timer_start(0, {-> deletebufline('%', 1)})",
+        &mut io::sink(),
+    )
+    .unwrap();
     vi.pass_time(&mut io::sink());
     vi.frame(24, 80);
     vi.key(Key::Byte(b'y'), &mut io::sink());
@@ -2294,8 +2402,24 @@ fn a_command_that_saves_and_leaves_looks_at_the_texts_again() {
     let show = folder.display().to_string();
     let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
     let leaves = [
-        "wq", "wq!", "x", "x!", "normal! ZZ", "wn", "wn!", "wN", "wN!", "wqall", "wqall!", "xall",
-        "xall!", "set awa | q", "set awa | qall", "set awa | n", "set aw | n", "set awa | e DIR/c",
+        "wq",
+        "wq!",
+        "x",
+        "x!",
+        "normal! ZZ",
+        "wn",
+        "wn!",
+        "wN",
+        "wN!",
+        "wqall",
+        "wqall!",
+        "xall",
+        "xall!",
+        "set awa | q",
+        "set awa | qall",
+        "set awa | n",
+        "set aw | n",
+        "set awa | e DIR/c",
         "set awa | close",
     ];
     // What the event does, and what the texts a and b are then.
@@ -2303,11 +2427,18 @@ fn a_command_that_saves_and_leaves_looks_at_the_texts_again() {
         ("call setbufline('DIR/a', 1, 'late')", "late", "more b"),
         ("call setbufline('DIR/b', 1, 'late')", "more a", "late"),
         ("wincmd p", "more a", "more b"),
-        ("if tabpagenr('$') > 1 | tabnext | endif", "more a", "more b"),
+        (
+            "if tabpagenr('$') > 1 | tabnext | endif",
+            "more a",
+            "more b",
+        ),
         ("close", "more a", "more b"),
         ("wincmd p | close!", "more a", "more b"),
     ];
-    for (leave, event) in leaves.iter().flat_map(|leave| events.map(|event| (leave, event))) {
+    for (leave, event) in leaves
+        .iter()
+        .flat_map(|leave| events.map(|event| (leave, event)))
+    {
         for (when, opens) in [("Pre", "sp"), ("Post", "sp"), ("Post", "tab sp")] {
             for name in ["a", "b", "c"] {
                 std::fs::write(folder.join(name), name).unwrap();
@@ -2338,7 +2469,10 @@ fn a_command_that_saves_and_leaves_looks_at_the_texts_again() {
             let (here, there) = held.split_once("-\n").unwrap();
             for (name, text, held) in [("a", a, here), ("b", b, there)] {
                 let saved = read(name).trim_end() == text;
-                assert!(saved || !ends && held.trim_end() == text, "{what}: {name} is {held:?}");
+                assert!(
+                    saved || !ends && held.trim_end() == text,
+                    "{what}: {name} is {held:?}"
+                );
             }
         }
     }
@@ -2362,7 +2496,11 @@ fn text_that_is_not_saved_stays_whatever_bufhidden_says() {
         ] {
             let mut vi = edit(b"other", b":set noswapfile\r");
             let mut run = |line: &str| vi.run_quietly(line.as_bytes(), &mut io::sink());
-            run(&format!("split {} | set bufhidden={kind} | let g:n = bufnr()", file.display())).unwrap();
+            run(&format!(
+                "split {} | set bufhidden={kind} | let g:n = bufnr()",
+                file.display()
+            ))
+            .unwrap();
             run("call setline(1, 'changed')").unwrap();
             if leave == "only" {
                 run("wincmd w").unwrap();
@@ -2371,7 +2509,11 @@ fn text_that_is_not_saved_stays_whatever_bufhidden_says() {
             let text = "call setline(1, getbufline(g:n, 1) + ['gone'])";
             run(&format!("exe 'sp | ene! | set bh= bt=nofile' | {text}")).unwrap();
             let line = vi.editor.buffer.line(1).unwrap();
-            assert_eq!(line, if stays { &b"changed"[..] } else { b"gone" }, "{kind} {leave}");
+            assert_eq!(
+                line,
+                if stays { &b"changed"[..] } else { b"gone" },
+                "{kind} {leave}"
+            );
         }
         // The same without a name, unless buftype says that nobody saves it.
         for (new, leave, stays) in [
@@ -2394,7 +2536,11 @@ fn text_that_is_not_saved_stays_whatever_bufhidden_says() {
             run("let g:held = getbufline(g:n, 1) == ['changed']").unwrap();
             run("exe 'sp | ene! | set bh= bt=nofile' | call setline(1, g:held)").unwrap();
             let line = vi.editor.buffer.line(1).unwrap();
-            assert_eq!(line, if stays { b"1" } else { b"0" }, "{new} {kind} {leave}");
+            assert_eq!(
+                line,
+                if stays { b"1" } else { b"0" },
+                "{new} {kind} {leave}"
+            );
         }
     }
     std::fs::remove_dir_all(folder).unwrap();
