@@ -373,7 +373,10 @@ impl<'a> Parser<'a> {
                 let id = id.ok_or_else(|| {
                     let id = if user { "UID" } else { "GID" };
                     let given = locale(OsStr::from_bytes(name));
-                    let text = format!("invalid {} name or {id} argument to {op}: {given}", &op[1..]);
+                    let text = format!(
+                        "invalid {} name or {id} argument to {op}: {given}",
+                        &op[1..]
+                    );
                     match &named {
                         Err(why) => format!("{text}: {}", bu_diag::file_error(why)),
                         Ok(_) => text,

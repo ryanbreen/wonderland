@@ -234,3 +234,28 @@ fn an_endless_device_is_equal_to_itself() {
         .unwrap();
     check(&out, 0, "", "/dev/zero from two places");
 }
+
+#[test]
+fn a_list_that_nobody_sees_ends_at_the_first_difference() {
+    let dir = fixture("unseen");
+    let path = |name: &str| dir.join(name);
+    fs::write(path("a"), b"one\ntwo\n").unwrap();
+    fs::write(path("b"), b"ons\ntwo\nmore\n").unwrap();
+    fs::write(path("c"), b"one\n").unwrap();
+    for (args, status, stderr) in [
+        ("-l a b", 1, ""),
+        ("-l a c", 1, "cmp: EOF on c after byte 4\n"),
+        ("a c", 1, "cmp: EOF on c after byte 4\n"),
+        ("-lb a a", 0, ""),
+    ] {
+        let out = cmp()
+            .args(args.split(' '))
+            .current_dir(&dir)
+            .stdout(Stdio::null())
+            .output()
+            .unwrap();
+        check(&out, status, "", args);
+        assert_eq!(String::from_utf8_lossy(&out.stderr), stderr, "{args}");
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}

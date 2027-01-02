@@ -1,11 +1,14 @@
 //! The three ELF editors validate the entire new image before publishing.
-use crate::{targets, Elf, Layout, Section};
+use crate::{
+    load::{load, Parts},
+    targets, Elf, Layout, Section,
+};
 use bu_ar::Staged;
 use std::{
     borrow::Cow,
     ffi::{OsStr, OsString},
     fs,
-    io::{Error, IsTerminal, Read, Result, Write},
+    io::{Error, IsTerminal, Result, Write},
     ops::Range,
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
@@ -238,8 +241,19 @@ fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<bool> {
             bu_ar::Input::Object(file) => source = file,
         }
     }
-    let mut data = Vec::new();
-    source.read_to_end(&mut data)?;
+    // With these options alone, the debugging information only takes time.
+    const PLAIN: [&str; 5] = [
+        "strip-all",
+        "strip-debug",
+        "strip-unneeded",
+        "output",
+        "preserve-dates",
+    ];
+    let parts = match args.only(&PLAIN) && rewrite::Mode::new(args, cmd == "strip").debug {
+        true => Parts::Kept,
+        false => Parts::All,
+    };
+    let data = load(source, parts)?;
     let result = if cmd == "elfedit" {
         header::update(&data, args, input)?
     } else {

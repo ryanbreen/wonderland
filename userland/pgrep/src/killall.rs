@@ -322,9 +322,10 @@ pub fn run(
                 continue;
             }
         }
-        // This can take a while, so the process is looked at again after it.
+        // This can take a while, so the process is looked at again after it. Signal 0 does
+        // nothing to a process that came in its place.
         let name = whole_name(proc, &row);
-        if !still_selected(proc, row.pid, &row) {
+        if (sig != 0 || has("interactive")) && !still_selected(proc, row.pid, &row) {
             continue;
         }
         // It can have started another program since, under the same name or the same 15 bytes.

@@ -7,7 +7,7 @@ use super::{
     folded,
     lint::Once,
     pattern::Matches,
-    record::{csv_fields, separators, Splitter},
+    record::{csv_fields, replace_few, separators, Splitter},
     syntax,
     table::{Key, Look, Table},
     units,
@@ -320,8 +320,14 @@ impl Vm {
         let mut out = std::mem::take(&mut self.scratch);
         out.clear();
         let literal = !replacement.contains(&b'&') && !replacement.contains(&b'\\');
-        let mut matches = Matches::new(&re, &s, self.cfg.bytes, 0);
-        let (mut end, mut count) = (0, 0);
+        let few = if all && literal {
+            replace_few(&re, &s, &replacement, &mut out)
+        } else {
+            None
+        };
+        // After the few bytes nothing is left to look for.
+        let (mut end, mut count) = few.map_or((0, 0), |count| (s.len(), count));
+        let mut matches = Matches::new(&re, &s, self.cfg.bytes, end);
         while let Some(m) = matches.next()? {
             count += 1;
             out.extend_from_slice(&s[end..m.start]);

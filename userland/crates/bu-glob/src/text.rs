@@ -59,7 +59,7 @@ impl Text {
     }
     /// Quote removal.
     pub fn without_marks(mut self) -> Self {
-        if self.flags.contains(&EMPTY) {
+        if bu_bytes::find_byte(&self.flags, EMPTY).is_some() {
             let mut flags = self.flags.iter();
             self.bytes.retain(|_| flags.next() != Some(&EMPTY));
             self.flags.retain(|&f| f != EMPTY);

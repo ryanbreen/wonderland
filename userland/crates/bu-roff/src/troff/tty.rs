@@ -312,6 +312,8 @@ enum What {
 struct Looks {
     styles: Vec<Style>,
     places: HashMap<Style, u32>,
+    /// The place of the last one that was asked for, which most of the next ones are too.
+    last: u32,
     /// The texts that are not one character.
     texts: Vec<Box<str>>,
 }
@@ -321,10 +323,12 @@ const TEXTS: u32 = char::MAX as u32 + 1;
 
 impl Looks {
     fn cell(&mut self, row: i64, column: i64, text: &str, style: Style, what: What) -> Cell {
-        let next = self.styles.len() as u32;
-        let place = *self.places.entry(style).or_insert(next);
-        if place == next {
-            self.styles.push(style);
+        if self.styles.get(self.last as usize) != Some(&style) {
+            let next = self.styles.len() as u32;
+            self.last = *self.places.entry(style).or_insert(next);
+            if self.last == next {
+                self.styles.push(style);
+            }
         }
         let mut chars = text.chars();
         let text = match (chars.next(), chars.next()) {
@@ -340,7 +344,7 @@ impl Looks {
             column: column.clamp(-COLUMNS, COLUMNS) as i16,
             what,
             text,
-            style: place,
+            style: self.last,
         }
     }
 
@@ -537,9 +541,43 @@ fn is_mark(text: &str) -> bool {
     chars.next().is_none() && first.is_some_and(|c| c != '\x08' && crate::character_columns(c) == 0)
 }
 
+/// Such a row if each of its characters is one column wide and to the right of the one before
+/// it, as in most rows.
+fn simple(cells: &[Cell], looks: &Looks) -> Option<String> {
+    if cells.first().is_some_and(|cell| cell.column < 0) {
+        return None;
+    }
+    let mut out = String::with_capacity(cells.len() + 16);
+    let mut at = 0;
+    let mut space = [0; 4];
+    for cell in cells.iter().filter(|cell| cell.what == What::Text) {
+        let column = i64::from(cell.column);
+        let mut chars = looks.text(cell, &mut space).chars();
+        let (Some(c), None) = (chars.next(), chars.next()) else {
+            return None;
+        };
+        let narrow = match c {
+            ' '..='~' => true,
+            '\x08' | '\u{a0}' | '\u{ad}' => false,
+            _ => crate::character_columns(c) == 1,
+        };
+        if !narrow || column < at {
+            return None;
+        }
+        out.extend(std::iter::repeat_n(' ', (column - at) as usize));
+        out.push(c);
+        at = column + 1;
+    }
+    out.truncate(out.trim_end_matches(' ').len());
+    Some(out)
+}
+
 /// A row without fonts. Text printed over other text replaces it, as col(1)
 /// with -b has it.
 fn plain(cells: &[Cell], looks: &Looks) -> String {
+    if let Some(row) = simple(cells, looks) {
+        return row;
+    }
     let mut row: BTreeMap<i64, char> = BTreeMap::new();
     let mut marks: Vec<(i64, char)> = Vec::new();
     // A terminal cannot go back past its first column, so all of the row moves along.

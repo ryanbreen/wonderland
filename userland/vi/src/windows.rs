@@ -1492,13 +1492,17 @@ impl Visual {
     /// Do without a screen that nobody would see, because the next key is there: only scroll as
     /// far as the text would. Returns whether that can be, which it is not when something is
     /// over the text or waits for an answer.
-    pub(crate) fn skip_frame(&mut self) -> bool {
-        let covered = self.pager.is_some() || self.covered.is_some() || self.asking.is_some();
+    pub(crate) fn skip_frame(&mut self, next: &bu_screen::Key) -> bool {
+        let covered = self.pager.is_some() || self.covered.is_some();
         let busy = self.show_match.is_some() || self.previewed.is_some() || self.alert;
         let completes = self.insertion.prefix.is_some() || self.insertion.completion.is_some();
         let asks = self.editor.question().is_some() || completes;
         if covered || busy || asks || self.screen.0 == 0 || self.editor.flag("slowopen") {
             return false;
+        }
+        if self.asking.is_some() {
+            // The text stays where it is. The whole line shows before the key that ends it.
+            return matches!(next, bu_screen::Key::Byte(b' '..));
         }
         self.arrange();
         self.show(self.pos);

@@ -110,13 +110,33 @@ impl Blocks {
 
 /// Whether BLOCK has a NUL, and whether it has a byte outside ASCII.
 fn survey(block: &[u8]) -> (bool, bool) {
-    let (mut null, mut high) = (0, 0);
-    // Go over a part twice while it is at hand.
-    for part in block.chunks(4096) {
-        null = part.iter().fold(null, |any, &b| any | u8::from(b == 0));
-        high = part.iter().fold(high, |any, &b| any | b);
+    // So many bytes side by side, so that none waits for the one before it.
+    let (parts, rest) = block.as_chunks::<128>();
+    let (mut low, mut high) = ([u8::MAX; 128], [0; 128]);
+    for part in parts {
+        for ((low, high), &b) in low.iter_mut().zip(&mut high).zip(part) {
+            *low = b.min(*low);
+            *high |= b;
+        }
     }
-    (null != 0, high >= 0x80)
+    let low = low.iter().chain(rest).fold(u8::MAX, |low, &b| b.min(low));
+    let high = high.iter().chain(rest).fold(0, |high, &b| high | b);
+    (low == 0, high >= 0x80)
+}
+
+#[test]
+fn a_survey_finds_one_byte_anywhere() {
+    for len in [0, 1, 127, 128, 129, 300] {
+        let mut text = vec![b'a'; len];
+        assert_eq!(survey(&text), (false, false));
+        for at in 0..len {
+            for (byte, found) in [(0, (true, false)), (0x80, (false, true))] {
+                text[at] = byte;
+                assert_eq!(survey(&text), found, "{len} {at}");
+            }
+            text[at] = b'a';
+        }
+    }
 }
 
 /// Whether TEXT is UTF-8. Most of it is likely to be ASCII.
@@ -465,6 +485,15 @@ fn scan_nearby(
     Ok(count)
 }
 
+/// Copy a block of a binary file. A NUL ends a line there, so it becomes an LF.
+fn ends_for_nulls(block: &[u8], copy: &mut Vec<u8>) {
+    copy.clear();
+    copy.extend_from_slice(block);
+    for byte in copy {
+        *byte = if *byte == 0 { b'\n' } else { *byte };
+    }
+}
+
 impl<W: Write> Run<'_, W> {
     fn error(&mut self, path: &OsStr, e: io::Error) {
         self.failed = true;
@@ -684,7 +713,7 @@ impl<W: Write> Run<'_, W> {
             .filter(|_| lines.is_none() && o.delim == b'\n' && !o.invert);
         let mut near = 0;
         // In a binary file, where the first match is all that counts, a copy of the block shows
-        // which lines cannot have it. A NUL ends a line there.
+        // which lines cannot have it.
         let ends_at_first = o.quiet || o.list.is_some() || !o.count;
         let skip_binary =
             (self.search.lines()).filter(|_| ends_at_first && o.delim == b'\n' && !o.invert);
@@ -726,12 +755,17 @@ impl<W: Write> Run<'_, W> {
                     }
                 }
                 // Leave a partial record for the original assembler.
-                if fresh && len == 0 && !binary {
+                if fresh && len == 0 && (!binary || o.count) {
                     fresh = false;
                     if let Some(re) = lines {
-                        let block = &buf[..buf.len() - partial];
+                        // A NUL can have ended the record before within the last, partial line.
+                        let mut block = &buf[..buf.len().saturating_sub(partial)];
+                        if binary {
+                            ends_for_nulls(block, &mut copy);
+                            block = &copy;
+                        }
                         if !block.is_empty() {
-                            let check = detect && !ascii && o.charset == Charset::Utf8;
+                            let check = detect && !binary && !ascii && o.charset == Charset::Utf8;
                             let (number, printer) = (&mut number, &mut printer);
                             let hits = if !ordinary || printer.first {
                                 scan_lines(re, block, check, number, printer)?
@@ -774,12 +808,8 @@ impl<W: Write> Run<'_, W> {
                     }
                 }
                 if let Some(re) = skip_binary.filter(|_| binary && len == 0 && near == 0) {
-                    copy.clear();
-                    copy.extend_from_slice(&buf[..buf.len().saturating_sub(partial)]);
+                    ends_for_nulls(&buf[..buf.len().saturating_sub(partial)], &mut copy);
                     if !copy.is_empty() {
-                        for byte in &mut copy {
-                            *byte = if *byte == 0 { b'\n' } else { *byte };
-                        }
                         let line = re.line(&copy, 0)?;
                         let (start, end) =
                             line.map_or((copy.len(), copy.len()), |r| (r.start, r.end + 1));

@@ -224,8 +224,8 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
             if task && index == usize::from(opt.mixed) {
                 stat.comm.clone_from(&process_name);
             }
-            // Threads can have IDs of their own.
-            let own = task
+            // Threads can have IDs of their own. Those of the process are the ones of its leader.
+            let own = (task && tid != pid)
                 .then(|| proc.thread(pid, tid).status(pid).ok())
                 .flatten();
             let own = own.filter(|own| ids(own, b"Uid").is_some() && ids(own, b"Gid").is_some());

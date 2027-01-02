@@ -486,6 +486,9 @@ fn html(x: &mut Exchange, settings: &Settings, list: &[Entry]) -> Vec<u8> {
         b"</h1><hr><pre><a href=\"../\">../</a>\r\n",
     ]
     .concat();
+    const DATE: &str = "%d-%b-%Y %H:%M";
+    // Files that were written together share their date.
+    let mut last = (None, String::new());
     for entry in list {
         let end: &[u8] = if entry.is_folder { b"/" } else { b"" };
         let mut shown = [&entry.name, end].concat();
@@ -511,18 +514,23 @@ fn html(x: &mut Exchange, settings: &Settings, list: &[Entry]) -> Vec<u8> {
         out.extend(tail);
         out.extend(b"</a>");
         out.resize(out.len() + WIDTH + 1 - width, b' ');
-        const DATE: &str = "%d-%b-%Y %H:%M";
-        let date = match settings.autoindex_localtime {
-            true => x.clock.local(entry.modified, DATE),
-            false => utc(entry.modified, DATE),
-        };
+        if last.0 != Some(entry.modified) {
+            let date = match settings.autoindex_localtime {
+                true => x.clock.local(entry.modified, DATE),
+                false => utc(entry.modified, DATE),
+            };
+            last = (Some(entry.modified), date);
+        }
         let size = match (entry.is_folder, settings.autoindex_exact_size) {
             (true, true) => format!("{:>19}", "-"),
             (false, true) => format!("{:>19}", entry.size),
             (true, false) => format!("{:>7}", "-"),
             (false, false) => format!("{:>7}", rounded(entry.size)),
         };
-        out.extend(format!("{date} {size}\r\n").as_bytes());
+        out.extend_from_slice(last.1.as_bytes());
+        out.push(b' ');
+        out.extend_from_slice(size.as_bytes());
+        out.extend_from_slice(b"\r\n");
     }
     out.extend(b"</pre><hr></body>\r\n</html>\r\n");
     out

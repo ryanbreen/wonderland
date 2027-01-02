@@ -252,7 +252,7 @@ impl<W: Fill> Writer<'_, W> {
     /// case. What is something else by now, or cannot be opened, is left to the way that looks.
     fn open_ahead(&self, spot: &Spot, from: Origin) -> Option<(File, fs::Metadata)> {
         let o = self.o;
-        let plain = o.tar && o.op == b'c' && !o.dereference && o.selection.takes_any_time();
+        let plain = o.tar && o.op == b'c' && !o.progress.lost.get() && !o.dereference && o.selection.takes_any_time();
         if !plain || from.is_none_or(|(_, kind)| kind != FILE) {
             return None;
         }
@@ -277,7 +277,8 @@ impl<W: Fill> Writer<'_, W> {
         let labels = self.o.labels.acls || self.o.labels.selinux;
         let collect =
             (self.o.xattrs.enabled || labels) && matches!(e.kind(), FILE | DIR) && !e.hard;
-        if e.stored > 0 || collect || e.kind() == FILE && !e.hard {
+        let closed = !collect && e.kind() == FILE && self.o.progress.lost.get();
+        if !closed && (e.stored > 0 || collect || e.kind() == FILE && !e.hard) {
             let open = |at: bu_sys::Entry| self.o.metadata.open(at, self.o.dereference, false);
             let (file, known) = ahead.unzip();
             let mut file = match file.map_or_else(|| self.way.at(spot, open), Ok) {
@@ -360,6 +361,11 @@ impl<W: Fill> Writer<'_, W> {
             }
         } else {
             cpio::header(&mut self.out, self.format, &e)?
+        }
+        if closed {
+            // The archive counts the data, and takes none of it.
+            self.out.copy(&mut io::empty(), e.stored)?;
+            zeros(&mut self.out, pad(e.stored, self.format.align()))?;
         }
         if let Some((mut file, source)) = data {
             let start = self.out.pos;
@@ -959,7 +965,9 @@ pub(super) fn archive(
         o.blocking.buffer()
     };
     let inner = progress::Records { inner: sink, options: o, bulk };
-    let out = Output { inner: Pieces::new(inner, piece, pos), pos, failed: false };
+    let mut inner = Pieces::new(inner, piece, pos);
+    inner.lost = o.progress.lost.get();
+    let out = Output { inner, pos, failed: false };
     let mut writer = Writer::new(o, previous, format, out, dest);
     if o.tar && pos == 0 && (o.volume.label.is_some() || format == Format::Pax) {
         tar::volume::header(&mut writer.out, o, 1, None)?;

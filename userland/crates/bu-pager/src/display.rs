@@ -21,6 +21,8 @@ use std::{
 // Keep both transitions out of --no-keypad sessions.
 struct Output {
     keypad: bool,
+    /// What goes out with the next flush, so that a screen is one write.
+    held: Vec<u8>,
 }
 impl Write for Output {
     fn write(&mut self, s: &[u8]) -> io::Result<usize> {
@@ -29,11 +31,14 @@ impl Write for Output {
         } else {
             s.strip_suffix(b"\x1b[?1l\x1b>").unwrap_or(s)
         };
-        bu_sys::stdout().write_all(bytes)?;
+        self.held.extend_from_slice(bytes);
         Ok(s.len())
     }
     fn flush(&mut self) -> io::Result<()> {
-        bu_sys::stdout().flush()
+        let held = std::mem::take(&mut self.held);
+        let mut out = bu_sys::stdout();
+        out.write_all(&held)?;
+        out.flush()
     }
 }
 
@@ -302,15 +307,15 @@ impl Display {
     /// keeps it off.
     pub fn open(&mut self, opt: &Options) -> io::Result<()> {
         if !self.primary && self.screen.is_none() {
-            self.screen = Some(Screen::new(
-                Output {
-                    keypad: !opt.no_keypad,
-                },
-                true,
-            )?);
+            let out = Output {
+                keypad: !opt.no_keypad,
+                held: Vec::new(),
+            };
+            let screen = self.screen.insert(Screen::new(out, true)?);
             if !opt.no_keypad {
-                bu_sys::stdout().write_all(b"\x1b[?1h\x1b=")?
+                screen.out().write_all(b"\x1b[?1h\x1b=")?
             }
+            screen.out().flush()?;
         }
         self.set_mouse(opt.mouse != 0)
     }

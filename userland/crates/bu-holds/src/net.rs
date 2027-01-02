@@ -10,6 +10,7 @@ use super::{
 use bu_netcfg::kernel::{word, Attrs, Request, DUMP};
 use bu_proc::Proc;
 use std::{
+    cell::OnceCell,
     collections::HashMap,
     ffi::{OsStr, OsString},
     fs, io,
@@ -223,7 +224,8 @@ impl Sockets {
         if p.native() {
             return Ok(());
         }
-        let data = p.read(format!("net/{}", proto.name()))?;
+        let mut data = Vec::new();
+        p.read_into(format!("net/{}", proto.name()), &mut data)?;
         self.rows.extend(
             data.split(|&b| b == b'\n')
                 .filter_map(|line| inet(line, proto)),
@@ -254,13 +256,17 @@ impl Sockets {
         });
     }
     fn load(&mut self, p: &Proc, table: &str, row: impl Fn(&[u8]) -> Option<(u64, Socket)>) {
-        let data = p.read(format!("net/{table}")).unwrap_or_default();
+        let mut data = Vec::new();
+        if p.read_into(format!("net/{table}"), &mut data).is_err() {
+            return;
+        }
         self.rows
             .extend(data.split(|&b| b == b'\n').filter_map(row));
         self.rows.remove(&0);
     }
     pub fn load_unix(&mut self, p: &Proc) -> io::Result<()> {
-        let data = p.read("net/unix")?;
+        let mut data = Vec::new();
+        p.read_into("net/unix", &mut data)?;
         self.rows
             .extend(data.split(|&b| b == b'\n').filter_map(unix));
         Ok(())
@@ -451,10 +457,12 @@ impl View<'_> {
 
 // hosts(5), services(5). Resolve aliases on input, emit the first name on
 // output. Keeping the original bytes also handles non-UTF-8 local names.
+// Each file is read once there is something to look up in it.
 #[derive(Default)]
 pub struct Names {
-    hosts: Vec<(IpAddr, Vec<u8>)>,
-    services: Vec<(Protocol, u16, Vec<u8>)>,
+    etc: PathBuf,
+    hosts: OnceCell<Vec<(IpAddr, Vec<u8>)>>,
+    services: OnceCell<Vec<(Protocol, u16, Vec<u8>)>>,
 }
 fn words(line: &[u8]) -> impl Iterator<Item = &[u8]> {
     line.split(|&b| b == b'#')
@@ -468,18 +476,33 @@ fn address(bytes: &[u8]) -> Option<IpAddr> {
 }
 impl Names {
     pub fn read(p: &Proc) -> Self {
-        let etc = p.procfs().with_file_name("etc");
-        let mut names = Self::default();
-        for line in fs::read(etc.join("hosts"))
+        Self {
+            etc: p.procfs().with_file_name("etc"),
+            ..Self::default()
+        }
+    }
+    fn hosts(&self) -> &[(IpAddr, Vec<u8>)] {
+        self.hosts.get_or_init(|| self.read_hosts())
+    }
+    fn read_hosts(&self) -> Vec<(IpAddr, Vec<u8>)> {
+        let mut hosts = Vec::new();
+        for line in fs::read(self.etc.join("hosts"))
             .unwrap_or_default()
             .split(|&b| b == b'\n')
         {
             let mut fields = words(line);
             if let Some(addr) = fields.next().and_then(address) {
-                names.hosts.extend(fields.map(|name| (addr, name.to_vec())));
+                hosts.extend(fields.map(|name| (addr, name.to_vec())));
             }
         }
-        for line in fs::read(etc.join("services"))
+        hosts
+    }
+    fn services(&self) -> &[(Protocol, u16, Vec<u8>)] {
+        self.services.get_or_init(|| self.read_services())
+    }
+    fn read_services(&self) -> Vec<(Protocol, u16, Vec<u8>)> {
+        let mut services = Vec::new();
+        for line in fs::read(self.etc.join("services"))
             .unwrap_or_default()
             .split(|&b| b == b'\n')
         {
@@ -496,25 +519,25 @@ impl Names {
                 b"udp" => Protocol::Udp,
                 _ => continue,
             };
-            names.services.extend(
+            services.extend(
                 std::iter::once(name)
                     .chain(fields)
                     .map(|s| (protocol, port, s.to_vec())),
             );
         }
-        names
+        services
     }
     pub fn addresses(&self, name: &[u8]) -> Vec<IpAddr> {
         if let Some(ip) = address(name) {
             return vec![ip];
         }
-        self.hosts
+        self.hosts()
             .iter()
             .filter_map(|(ip, n)| n.eq_ignore_ascii_case(name).then_some(*ip))
             .collect()
     }
     pub fn host(&self, addr: IpAddr) -> Option<&[u8]> {
-        self.hosts
+        self.hosts()
             .iter()
             .find(|(ip, _)| *ip == addr)
             .map(|(_, name)| name.as_slice())
@@ -523,13 +546,13 @@ impl Names {
         if name.iter().all(u8::is_ascii_digit) {
             return number(name, 10)?.try_into().ok();
         }
-        self.services
+        self.services()
             .iter()
             .find(|(p, _, n)| *p == proto && n == name)
             .map(|(_, port, _)| *port)
     }
     pub fn service(&self, proto: Protocol, port: u16) -> Option<&[u8]> {
-        self.services
+        self.services()
             .iter()
             .find(|(p, n, _)| *p == proto && *n == port)
             .map(|(_, _, name)| name.as_slice())
