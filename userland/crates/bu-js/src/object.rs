@@ -192,7 +192,7 @@ impl Vm {
         };
         self.heap.intern(text.as_str())
     }
-    fn open(&self, raw: Value, attrs: u8) -> Prop {
+    pub(crate) fn open(&self, raw: Value, attrs: u8) -> Prop {
         if attrs & ACCESSOR != 0 {
             if let Some(Kind::Accessor { get, set }) = raw.obj().map(|o| &self.heap.o(o).kind) {
                 let value = |o: ObjId| Value::from_obj((o != ObjId::NONE).then_some(o));
@@ -228,6 +228,10 @@ impl Vm {
                 }
                 Ok(self.own_raw(o, key).map(|(v, attrs)| self.open(v, attrs)))
             }
+            Kind::Outside(b) if b.exotic => {
+                let first = self.answers_at(o) == Some(true);
+                self.get_own_outside(o, key, first)
+            }
             _ => Ok(self.own_raw(o, key).map(|(v, attrs)| self.open(v, attrs))),
         }
     }
@@ -257,9 +261,20 @@ impl Vm {
     }
     pub(crate) fn get_with(&mut self, o: ObjId, key: Key, receiver: Value) -> Res {
         let mut at = o;
+        // One that is asked when nothing else has the name.
+        let mut last = None;
         loop {
             match &self.heap.o(at).kind {
                 Kind::Proxy(_) => return self.proxy_get(at, key, receiver),
+                Kind::Outside(b) if b.exotic => {
+                    if self.answers_at(at) == Some(true) || matches!(key, Key::Idx(_)) {
+                        if let Some(p) = self.ask(at, key)? {
+                            return Ok(p.value);
+                        }
+                    } else {
+                        last = last.or(Some(at));
+                    }
+                }
                 Kind::Namespace(_) => {
                     let p = self.get_own(at, key)?;
                     return Ok(p.map_or(Value::Undefined, |p| p.value));
@@ -282,7 +297,14 @@ impl Vm {
             }
             at = self.heap.proto(at);
             if at == ObjId::NONE {
-                return Ok(Value::Undefined);
+                let found = match last {
+                    Some(last) => self.ask(last, key)?,
+                    None => None,
+                };
+                if found.is_none() && self.on_missing.is_some() {
+                    self.tell_missing(o, key);
+                }
+                return Ok(found.map_or(Value::Undefined, |p| p.value));
             }
         }
     }
@@ -379,11 +401,19 @@ impl Vm {
             },
         };
         let mut at = first;
+        let mut last = None;
         loop {
             let object = self.heap.o(at);
             match object.kind {
                 Kind::Proxy(_) | Kind::Namespace(_) | Kind::Typed(_) => {
                     return self.get_with(at, key, v)
+                }
+                // What it or its prototypes have goes first, so a place can remember that.
+                Kind::Outside(ref b) if b.exotic => {
+                    if self.answers_at(at) == Some(true) || matches!(key, Key::Idx(_)) {
+                        return self.get_with(at, key, v);
+                    }
+                    last = last.or(Some(at));
                 }
                 Kind::Array { len, .. } if key == Key::Str(names::length) => {
                     return Ok(Value::from(len))
@@ -422,15 +452,32 @@ impl Vm {
             }
             at = self.heap.proto(at);
             if at == ObjId::NONE {
-                return Ok(Value::Undefined);
+                let found = match last {
+                    Some(last) => self.ask(last, key)?,
+                    None => None,
+                };
+                if found.is_none() && self.on_missing.is_some() {
+                    self.tell_missing(first, key);
+                }
+                return Ok(found.map_or(Value::Undefined, |p| p.value));
             }
         }
     }
     pub(crate) fn has(&mut self, o: ObjId, key: Key) -> Res<bool> {
         let mut at = o;
+        let mut last = None;
         loop {
             match &self.heap.o(at).kind {
                 Kind::Proxy(_) => return self.proxy_has(at, key),
+                Kind::Outside(b) if b.exotic => {
+                    if self.answers_at(at) == Some(true) || matches!(key, Key::Idx(_)) {
+                        if self.ask(at, key)?.is_some() {
+                            return Ok(true);
+                        }
+                    } else {
+                        last = last.or(Some(at));
+                    }
+                }
                 Kind::Namespace(n) => {
                     if !matches!(key, Key::Sym(_)) {
                         return Ok(self.export_at(n, key).is_some());
@@ -446,7 +493,10 @@ impl Vm {
             }
             at = self.heap.proto(at);
             if at == ObjId::NONE {
-                return Ok(false);
+                return match last {
+                    Some(last) => Ok(self.ask(last, key)?.is_some()),
+                    None => Ok(false),
+                };
             }
         }
     }
@@ -469,6 +519,11 @@ impl Vm {
         loop {
             match &self.heap.o(at).kind {
                 Kind::Proxy(_) => return self.proxy_set(at, key, v, receiver),
+                Kind::Outside(b) if b.exotic && receiver.obj() == Some(at) => {
+                    if let Some(done) = self.tell(at, key, v)? {
+                        return Ok(done);
+                    }
+                }
                 Kind::Namespace(_) => return Ok(false),
                 Kind::Typed(_) if self.is_numeric(key) => {
                     if receiver.obj() == Some(at) {
@@ -524,10 +579,11 @@ impl Vm {
         }
     }
     fn is_exotic(&self, o: ObjId) -> bool {
-        matches!(
-            self.heap.o(o).kind,
-            Kind::Proxy(_) | Kind::Namespace(_) | Kind::Typed(_)
-        )
+        match &self.heap.o(o).kind {
+            Kind::Proxy(_) | Kind::Namespace(_) | Kind::Typed(_) => true,
+            Kind::Outside(b) => b.exotic,
+            _ => false,
+        }
     }
     /// Write to a property that is there, and writable, and no accessor.
     fn write_own(&mut self, o: ObjId, key: Key, v: Value) -> Res<bool> {
@@ -652,6 +708,7 @@ impl Vm {
                 && !self.heap.shapes[shape.at()].dict
                 && self.heap.shapes[next.at()].count == self.heap.shapes[shape.at()].count + 1
                 && self.heap.next_shape(shape, key, WEC) == Some(next)
+                && !self.is_exotic(o)
                 && self.protos_are_plain(o)
             {
                 ic.seen.set(Seen {
@@ -720,6 +777,11 @@ impl Vm {
     pub(crate) fn define_own(&mut self, o: ObjId, key: Key, desc: &Desc) -> Res<bool> {
         match self.heap.o(o).kind {
             Kind::Proxy(_) => return self.proxy_define(o, key, desc),
+            Kind::Outside(ref b) if b.exotic => {
+                if let Some(done) = self.define_outside(o, key, desc)? {
+                    return Ok(done);
+                }
+            }
             Kind::Namespace(_) => {
                 let Some(old) = self.get_own(o, key)? else {
                     return Ok(false);
@@ -1036,6 +1098,12 @@ impl Vm {
     pub(crate) fn delete(&mut self, o: ObjId, key: Key) -> Res<bool> {
         match &self.heap.o(o).kind {
             Kind::Proxy(_) => return self.proxy_delete(o, key),
+            Kind::Outside(b) if b.exotic => {
+                let first = self.answers_at(o) == Some(true);
+                if let Some(done) = self.delete_outside(o, key, first)? {
+                    return Ok(done);
+                }
+            }
             Kind::Namespace(n) => {
                 if !matches!(key, Key::Sym(_)) {
                     return Ok(self.export_at(n, key).is_none());
@@ -1094,8 +1162,11 @@ impl Vm {
                 _ => 0,
             };
         self.room(count * size_of::<Key>())?;
-        let object = self.heap.o(o);
         let mut keys = vec![];
+        if self.answers_at(o).is_some() {
+            keys = self.keys_outside(o);
+        }
+        let object = self.heap.o(o);
         match &object.kind {
             Kind::Proxy(_) => return self.proxy_keys(o),
             Kind::Namespace(n) => keys.extend(n.exports.iter().map(|e| e.0)),
@@ -1201,6 +1272,9 @@ impl Vm {
         }
         if let Kind::Proxy(_) = self.heap.o(o).kind {
             return self.proxy_prevent_extensions(o);
+        }
+        if self.answers_at(o).is_some() {
+            return Ok(false);
         }
         if let Kind::Typed(t) = &self.heap.o(o).kind {
             // Elements could come and go with the buffer.
@@ -1329,6 +1403,7 @@ impl Vm {
             let plain = match p.kind {
                 Kind::String(s) => self.heap.len(s) == 0,
                 Kind::Proxy(_) | Kind::Typed(_) | Kind::Mapped(_) => false,
+                Kind::Outside(ref b) => !b.exotic,
                 _ => true,
             };
             if !plain || !p.elems.is_empty() || p.flags & SPARSE != 0 {

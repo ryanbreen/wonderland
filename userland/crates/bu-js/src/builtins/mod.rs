@@ -93,7 +93,7 @@ impl Vm {
         self.symbols[i]
     }
     /// The key of an entry of the library, and the part it plays: a getter is 1, a setter 2.
-    fn def_key(&mut self, name: &str) -> (Key, u8) {
+    pub(crate) fn def_key(&mut self, name: &str) -> (Key, u8) {
         let (name, part) = match (name.strip_prefix("get "), name.strip_prefix("set ")) {
             (Some(name), _) => (name, 1),
             (_, Some(name)) => (name, 2),

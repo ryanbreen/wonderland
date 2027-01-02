@@ -8,12 +8,13 @@ use crate::{
     lexer::SyntaxError,
     module::Modules,
     names,
+    outside::{Answers, Name},
     promise::Job,
     stack::Stack,
     string::JsStr,
     value::*,
 };
-use std::{collections::VecDeque, fmt::Display, rc::Rc, time::Duration};
+use std::{any::Any, collections::VecDeque, fmt::Display, rc::Rc, time::Duration};
 
 /// How much a script gets. Past each of these it gets a `RangeError`.
 #[derive(Clone, Copy, Debug)]
@@ -124,12 +125,25 @@ pub struct Vm {
     pub(crate) random: u64,
     /// Rejected promises that nothing handles yet.
     pub(crate) unhandled: Vec<Value>,
+    /// Those that the host was told of, and that code took care of after that.
+    pub(crate) late: Vec<Value>,
     /// What the host does with a promise that a statement leaves alone.
     pub(crate) dropped: Option<Rc<DropFn>>,
+    /// What the host wants to find again, and who answers for the properties of its classes.
+    pub(crate) data: Option<Rc<dyn Any>>,
+    pub(crate) answers: Vec<Option<Rc<dyn Answers>>>,
+    pub(crate) on_missing: Option<Rc<dyn Fn(Name, &str)>>,
+    /// How many of the values that Rust code holds on to belong to a loop of the host.
+    pub(crate) floor: usize,
+    refuses_eval: bool,
+    /// The host takes `import()` over.
+    pub(crate) importer: Option<Rc<ImportFn>>,
     /// Where the last value was thrown by a statement of the program.
     pub(crate) thrown: Option<(Rc<Code>, u32)>,
 }
 type DropFn = dyn Fn(&mut Vm, ObjId) -> Res<()>;
+/// The specifier, the name of the text that asks, and the promise for the module.
+pub type ImportFn = dyn Fn(&mut Vm, &str, &str, ObjId);
 
 /// A value that the collector leaves alone until the host lets it go.
 #[derive(Debug, PartialEq, Eq)]
@@ -173,12 +187,33 @@ impl Vm {
             ticks: TICKS,
             random: seed | 1,
             unhandled: vec![],
+            late: vec![],
             dropped: None,
+            data: None,
+            answers: vec![],
+            on_missing: None,
+            floor: 0,
+            refuses_eval: false,
+            importer: None,
             thrown: None,
         };
         vm.new_realm();
         vm.restart_clock();
         vm
+    }
+    /// Whether `eval` and the constructors of functions refuse every text, as a page can wish.
+    pub fn refuse_eval(&mut self, yes: bool) {
+        self.refuses_eval = yes;
+    }
+    pub(crate) fn may_eval(&mut self) -> Res<()> {
+        if self.refuses_eval {
+            return self.throw(ErrorKind::Eval, "the page allows no code from a text");
+        }
+        Ok(())
+    }
+    /// Whether the script that runs now has used up its time or its memory, and is ending.
+    pub fn is_over(&self) -> bool {
+        self.ending
     }
     /// Give the script its whole time again, before a new one begins.
     pub fn restart_clock(&mut self) {
@@ -382,6 +417,7 @@ impl Vm {
         m.values(&self.kept);
         m.values(&self.handles);
         m.values(&self.unhandled);
+        m.values(&self.late);
         self.thrown.iter().for_each(|t| m.code(&t.0));
     }
     pub fn collect(&mut self) {
@@ -471,7 +507,7 @@ impl Vm {
     /// the first values.
     pub(crate) fn forget_temps(&mut self, but: usize) {
         if self.depth == 0 {
-            self.heap.temps.truncate(but);
+            self.heap.temps.truncate(self.floor + but);
         }
     }
     /// Whether there is time left.
@@ -659,15 +695,29 @@ impl Vm {
     }
     /// Rejected promises that no code took care of, since the last time that this was asked.
     pub fn unhandled_rejections(&mut self) -> Vec<Value> {
+        let list = self.unhandled_promises();
+        let results = list.iter().filter_map(|&p| self.promise_result(p));
+        results.filter_map(Result::err).collect()
+    }
+    /// The same promises themselves. Nothing keeps them from the collector.
+    pub fn unhandled_promises(&mut self) -> Vec<ObjId> {
         let list = std::mem::take(&mut self.unhandled);
-        let mut out = vec![];
-        for v in list {
-            if let Some(Kind::Promise(p)) = v.obj().map(|o| &self.heap.o(o).kind) {
-                if !p.handled {
-                    out.push(p.result);
-                }
-            }
+        let list = list.iter().filter_map(|v| v.obj());
+        list.filter(|&p| !self.is_handled(p)).collect()
+    }
+    /// Whether code takes care of what becomes of a promise.
+    pub fn is_handled(&self, p: ObjId) -> bool {
+        matches!(&self.heap.o(p).kind, Kind::Promise(p) if p.handled)
+    }
+    /// The host told of a promise that nobody took care of. Once somebody does, `handled_late`
+    /// has it.
+    pub fn told_of(&mut self, p: ObjId) {
+        if let Kind::Promise(p) = &mut self.heap.m(p).kind {
+            p.told = !p.handled;
         }
-        out
+    }
+    pub fn handled_late(&mut self) -> Vec<ObjId> {
+        let list = std::mem::take(&mut self.late);
+        list.iter().filter_map(|v| v.obj()).collect()
     }
 }

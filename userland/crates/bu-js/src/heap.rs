@@ -4,6 +4,7 @@ use crate::{
     code::{Code, Seen},
     interp::LEXICAL,
     kinds::*,
+    outside::{Name, Reach},
     stack::Stack,
     string::{JsStr, MAX_LENGTH},
     value::*,
@@ -210,6 +211,10 @@ pub struct Heap {
     codes: Vec<Weak<Code>>,
     /// Shapes that the realms begin new objects with.
     pub kept_shapes: Vec<ShapeId>,
+    /// The objects of the host, those that are gone, and the one that knows which live.
+    pub outside: Map<Name, ObjId>,
+    pub dropped: Vec<Name>,
+    pub reach: Option<Rc<Reach>>,
 }
 
 /// The least garbage that is worth a collection.
@@ -338,6 +343,9 @@ impl Heap {
             marked_code: 0,
             codes: vec![],
             kept_shapes: vec![],
+            outside: Map::default(),
+            dropped: vec![],
+            reach: None,
         }
     }
     pub fn new(names: &[&str]) -> Self {
@@ -1122,18 +1130,35 @@ impl Heap {
         // A value of a weak map lives while its key does (ephemerons, after Hayes 1997).
         // Each map is read once, and what its keys do not hold yet waits for them.
         let mut read = 0;
-        while let Some(id) = m.weak.get(read) {
-            read += 1;
-            if let Kind::WeakMap(table) = &self.objs[id.at()].kind {
-                for entry in table.iter() {
-                    if self.is_marked(entry.key) {
-                        m.value(entry.value);
-                    } else {
-                        let list = m.waiting.entry(waiting_key(entry.key)).or_default();
-                        list.push(entry.value);
+        loop {
+            while let Some(id) = m.weak.get(read) {
+                read += 1;
+                if let Kind::WeakMap(table) = &self.objs[id.at()].kind {
+                    for entry in table.iter() {
+                        if self.is_marked(entry.key) {
+                            m.value(entry.value);
+                        } else {
+                            let list = m.waiting.entry(waiting_key(entry.key)).or_default();
+                            list.push(entry.value);
+                        }
                     }
                 }
+                self.drain(&mut m);
             }
+            // Objects of the host can hold each other in ways that only the host knows.
+            let Some(reach) = self.reach.clone() else {
+                break;
+            };
+            let (live, waiting): (Vec<_>, Vec<_>) =
+                (self.outside.iter()).partition(|(_, o)| self.objs[o.at()].mark);
+            let names = |list: Vec<(&Name, &ObjId)>| list.iter().map(|n| *n.0).collect::<Vec<_>>();
+            let more = reach(&names(live), &names(waiting));
+            let more = more.iter().filter_map(|name| self.outside.get(name));
+            let more: Vec<_> = more.filter(|o| !self.objs[o.at()].mark).collect();
+            if more.is_empty() {
+                break;
+            }
+            more.iter().for_each(|o| m.object(**o));
             self.drain(&mut m);
         }
         let mut finished = vec![];
@@ -1177,6 +1202,13 @@ impl Heap {
             if o.mark {
                 o.mark = false;
             } else if !matches!(o.kind, Kind::Free) {
+                if let Kind::Outside(b) = &o.kind {
+                    let name = (b.class, b.id);
+                    if self.outside.get(&name) == Some(&ObjId(i as u32)) {
+                        self.outside.remove(&name);
+                    }
+                    self.dropped.push(name);
+                }
                 o.kind = Kind::Free;
                 if o.flags & SPARSE != 0 {
                     self.sparse.remove(&ObjId(i as u32));
