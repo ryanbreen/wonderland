@@ -930,7 +930,7 @@ fn formatted(given: &[Value]) -> Result<Vec<u8>> {
 /// terminal gives two cells to.
 pub(crate) fn cells_alone(unit: Unit) -> usize {
     let columns = Columns {
-        tabstop: 8,
+        tabstop: crate::Stops::EIGHT,
         list: false,
     };
     match unit {

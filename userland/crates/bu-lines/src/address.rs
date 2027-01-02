@@ -228,7 +228,7 @@ impl Editor {
                 },
                 mark: &mark,
                 area: self.area,
-                tabstop: self.num("tabstop"),
+                tabstop: self.stops(),
                 outer: self.outer_groups,
             },
         )

@@ -1,6 +1,7 @@
 //! What the indents of a YAML text say: which line belongs to which. The operator = compares
 //! this before and after, so that new indents never change it. YAML 1.2.2, 6.1 and 8.1.
 use crate::styles::{after_key, bare, plain, Flow};
+use crate::texts::Below;
 use std::cmp::Ordering;
 use std::ops::Range;
 
@@ -73,9 +74,9 @@ impl Nesting {
             ..Self::default()
         }
     }
-    pub(crate) fn read(&mut self, line: &[u8]) {
+    pub(crate) fn read(&mut self, line: &[u8], below: Below) {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
-        let place = self.place(line);
+        let place = self.place(line, below);
         self.places.push(place);
     }
     /// Whether the last line that was read starts an entry of the top level.
@@ -105,7 +106,7 @@ impl Nesting {
         })
     }
 
-    fn place(&mut self, line: &[u8]) -> Place {
+    fn place(&mut self, line: &[u8], below: Below) -> Place {
         let row = self.places.len();
         let col = line.iter().take_while(|&&b| b == b' ').count();
         let text = line[col..].trim_ascii_end();
@@ -177,14 +178,14 @@ impl Nesting {
         if same {
             self.open.pop();
         }
-        match self.opens(text, col, row) {
+        match self.opens(text, col, row, below) {
             true if !outside => around.map_or(Place::Top, |(_, row, at)| Place::In(row, at, same)),
             _ => Place::Unsure,
         }
     }
 
     /// Read the dashes, the key, and the value of a line. Says whether they are certain.
-    fn opens(&mut self, text: &[u8], col: usize, row: usize) -> bool {
+    fn opens(&mut self, text: &[u8], col: usize, row: usize, below: Below) -> bool {
         let around = self.open.last().map(|(col, ..)| *col);
         let (mut at, mut last) = (0, None);
         while let [b'-' | b'?' | b':', rest @ ..] = &text[at..] {
@@ -222,7 +223,11 @@ impl Nesting {
             }
             Some(b'"' | b'\'' | b'[' | b'{') => {
                 self.parent = parent;
-                self.flow.read(value).is_none_or(|end| ends(&value[end..]))
+                let end = self.flow.read(value);
+                if self.flow.is_open() && !below.ends_flow(self.flow) {
+                    self.flow = Flow::default();
+                }
+                end.is_none_or(|end| ends(&value[end..]))
             }
             _ => {
                 // More than one line can be a plain text, which can look like something else.

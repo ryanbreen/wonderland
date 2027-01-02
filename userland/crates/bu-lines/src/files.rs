@@ -777,6 +777,7 @@ impl Editor {
         (self.side, self.started) = (None, None);
         self.cut = !self.options.ex && self.in_global;
         self.loaded = true;
+        self.landed = None;
         let partial = !self.options.ex && !data.is_empty() && !data.ends_with(b"\n");
         self.buffer.load(data, partial);
         self.buffer.passing = super::buffers::is_passing(self.value("buftype"));
@@ -1252,6 +1253,15 @@ impl Editor {
                     self.mention(&name);
                 }
                 if self.awaits_for(events[0], &name) {
+                    // Measured: another file is not written over, also by a command.
+                    let other = self.options.ex && cmd != b'W' && self.name != name;
+                    if other
+                        && !force
+                        && !self.flag("writeany")
+                        && Disk::now(&name) != Disk::Missing
+                    {
+                        return Err(EXISTS);
+                    }
                     self.buffer.mark(b'[', lo, 0)?;
                     self.buffer.mark(b']', hi.max(1), 0)?;
                     self.with_place(|editor| editor.run_for_file(events[0], &name, force, out))?;
@@ -1416,12 +1426,11 @@ impl Editor {
                         self.io_error(&name, e);
                         self.blame(&name, super::messages::UNWRITABLE)
                     })?;
-                    if full
-                        && (!self.options.ex
-                            || !adds
-                                && (current
-                                    || self.name.is_empty() && self.value("buftype").is_empty()))
-                    {
+                    // Measured: a file that has other text too is not the one of this text.
+                    // Where Vim is compatible it is, but only :w! writes it.
+                    let kinds = [&b""[..], b"help", b"nowrite", b"quickfix"];
+                    let names = self.name.is_empty() && kinds.contains(&self.value("buftype"));
+                    if full && (!self.options.ex || !adds && (current || names)) {
                         self.buffer.written();
                     }
                     if self.options.ex {
@@ -1454,11 +1463,7 @@ impl Editor {
                         let done = if adds { " appended" } else { " written" };
                         self.tell_file(&name, flags.trim_end(), (lines, size), done);
                     }
-                    // Measured: a file that has other text too is not the one of this text.
-                    // Where Vim is compatible it is, but only :w! writes it.
-                    let adopts = self.name.is_empty()
-                        && [&b""[..], b"help", b"nowrite"].contains(&self.value("buftype"))
-                        && (!self.options.ex || full && (!adds || self.compatible));
+                    let adopts = names && (!self.options.ex || full && (!adds || self.compatible));
                     if refused {
                         // What it holds is still not in the text.
                     } else if full && !adds && (adopts || current) {

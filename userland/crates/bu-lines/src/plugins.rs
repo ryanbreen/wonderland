@@ -401,6 +401,10 @@ impl Editor {
                 list.extend_from_slice(bytes(&file));
                 list.push(b'\n');
             }
+            for known in super::compilers::names() {
+                list.extend_from_slice(known.as_bytes());
+                list.push(b'\n');
+            }
             return out.write_all(&super::seen(&list)).map_err(|_| super::WRITE);
         }
         let plain = !name.iter().any(|b| b"*?[/".contains(b));
@@ -409,7 +413,8 @@ impl Editor {
             true => self.files_for(&place, true),
             false => Vec::new(),
         };
-        if files.is_empty() {
+        let known = super::compilers::commands(name).filter(|_| files.is_empty());
+        if files.is_empty() && known.is_none() {
             return Err(self.blame(name, NO_COMPILER));
         }
         // Vim's reference manual, compiler-select.
@@ -424,7 +429,12 @@ impl Editor {
         };
         let mut nobody = io::empty();
         self.execute(set, &mut Input::typed(&mut nobody), out)?;
-        let result = self.read_own(files, out);
+        let result = match known {
+            Some(lines) => lines.lines().try_for_each(|line| {
+                self.execute(line.as_bytes(), &mut Input::typed(&mut nobody), out)
+            }),
+            None => self.read_own(files, out),
+        };
         let _ = self.execute(
             b"delcommand CompilerSet",
             &mut Input::typed(&mut nobody),

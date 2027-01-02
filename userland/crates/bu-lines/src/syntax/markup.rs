@@ -895,6 +895,18 @@ pub(super) fn toml(scan: &mut Scan) {
     }
 }
 
+/// The window of the quickfix list: a file, a place in it, and a message, with a | after each of
+/// the first two.
+pub(super) fn places(scan: &mut Scan) {
+    for kind in *b"/#" {
+        let Some(end) = scan.find_text(scan.at, b"|") else {
+            return;
+        };
+        scan.to(end, kind);
+        scan.put(1, b'e');
+    }
+}
+
 pub(super) fn diff(scan: &mut Scan) {
     let s = scan.s;
     let numbers = s.first().is_some_and(u8::is_ascii_digit)

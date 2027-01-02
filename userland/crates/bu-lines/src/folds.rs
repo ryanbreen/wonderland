@@ -47,7 +47,7 @@ enum How {
         width: usize,
         most: usize,
         ignored: Vec<u8>,
-        tabstop: usize,
+        tabstop: crate::Stops,
     },
     Marker {
         start: Vec<u8>,
@@ -89,17 +89,21 @@ fn made(list: &[Fold], above: usize, script: &mut Vec<u8>) {
 fn is_turned(fold: &Fold) -> bool {
     fold.state != State::ByLevel || fold.inner.iter().any(is_turned)
 }
-/// The commands that open and close some folds. With `all` those that have no state of their
-/// own are closed too, because the commands that made them left them so.
-fn turned(list: &[Fold], above: usize, all: bool, script: &mut Vec<u8>) {
+/// The commands that open and close some folds, where `least` more levels are open by the option
+/// foldlevel. With `all` those that have no state of their own are turned too, because the
+/// commands that made them left them closed.
+fn turned(list: &[Fold], above: usize, all: bool, least: usize, script: &mut Vec<u8>) {
     for fold in list.iter().filter(|fold| all || is_turned(fold)) {
         let top = above + fold.top;
+        let open = fold.state == State::Open || fold.state == State::ByLevel && least > 0;
         // What is inside can only be reached while this one is open.
         let inner = all || fold.inner.iter().any(is_turned);
-        if fold.state == State::Open || inner && !fold.inner.is_empty() {
-            script.extend(format!("silent! {}foldopen\n", top + 1).bytes());
-            turned(&fold.inner, top, all, script);
-            if fold.state != State::Open {
+        if open || inner && !fold.inner.is_empty() {
+            if all || fold.state != State::ByLevel || !open {
+                script.extend(format!("silent! {}foldopen\n", top + 1).bytes());
+            }
+            turned(&fold.inner, top, all, least.saturating_sub(1), script);
+            if !open {
                 // A line that is in no other fold, so that this one closes.
                 let mut free = 0;
                 for inner in &fold.inner {
@@ -296,7 +300,7 @@ impl Editor {
                 width: self.shift_width(),
                 most: self.num("foldnestmax").min(DEEPEST),
                 ignored: self.value("foldignore").to_vec(),
-                tabstop: self.num("tabstop"),
+                tabstop: self.stops(),
             },
             b"marker" => {
                 let (start, end) = markers(self.value("foldmarker")).unwrap_or((b"{{{", b"}}}"));
@@ -580,7 +584,11 @@ impl Editor {
 
     /// Whether some lines can be hidden now.
     pub fn has_folds(&self) -> bool {
-        self.folds().is_some_and(|folds| !folds.is_empty()) && self.flag("foldenable")
+        self.folds().is_some_and(|folds| !folds.is_empty()) && self.closes()
+    }
+    /// Whether folds close. Measured: none does while a substitution asks.
+    fn closes(&self) -> bool {
+        self.flag("foldenable") && self.question().is_none()
     }
     /// A number that is another one when folds may have changed.
     pub fn folds_version(&self) -> usize {
@@ -594,13 +602,13 @@ impl Editor {
         }
         let width = self.text_width.unwrap_or(80).max(1);
         let columns = Columns {
-            tabstop: self.num("tabstop").max(1),
+            tabstop: self.stops(),
             list: false,
         };
         // Measured: also with nowrap.
         let tall = |row: usize| {
             let line = self.buffer.line(row + 1).unwrap_or_default();
-            match line.len() * columns.tabstop > width {
+            match line.len() * columns.tabstop.widest() > width {
                 true => columns.width(line).max(1).div_ceil(width),
                 false => 1,
             }
@@ -608,7 +616,7 @@ impl Editor {
         rows.map(tall).sum::<usize>() <= least
     }
     fn closed(&self, row: usize) -> Option<Closed> {
-        match self.flag("foldenable") {
+        match self.closes() {
             true => self.shut(row),
             false => None,
         }
@@ -668,7 +676,7 @@ impl Editor {
     /// is closed. A closed one is the last. For the column that shows them.
     pub fn folds_at(&self, row: usize) -> Vec<(usize, usize, bool)> {
         let mut all = Vec::new();
-        let Some(folds) = self.folds().filter(|_| self.flag("foldenable")) else {
+        let Some(folds) = self.folds().filter(|_| self.closes()) else {
             return all;
         };
         let closed = self.closed(row).map(|closed| closed.level);
@@ -832,7 +840,7 @@ impl Editor {
         if manual {
             made(&folds.all, 0, &mut script);
         }
-        turned(&folds.all, 0, manual, &mut script);
+        turned(&folds.all, 0, manual, self.num("foldlevel"), &mut script);
         script
     }
     fn enable_folds(&mut self) {

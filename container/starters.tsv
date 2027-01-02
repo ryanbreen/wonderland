@@ -606,6 +606,7 @@ vdir	link
 vi	link
 view	name	view < FILE: another status
 vigr	name	vigr --version: another messages
+vimdiff	name	vimdiff: another output
 vipw	link
 visudo	link
 vlock	link

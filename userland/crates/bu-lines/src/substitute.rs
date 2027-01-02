@@ -128,7 +128,7 @@ impl Substitution {
 pub(crate) struct Confirmation<'a> {
     answers: &'a mut dyn BufRead,
     out: &'a mut dyn Write,
-    tabstop: usize,
+    tabstop: crate::Stops,
     /// ex -s does not show what it asks about.
     silent: bool,
     /// Whether there was something to ask about.
@@ -170,7 +170,7 @@ impl Confirmation<'_> {
             for (i, part) in bytes.split(|&b| b == b'\t').enumerate() {
                 if i != 0 {
                     col = col
-                        .checked_add(self.tabstop - col % self.tabstop)
+                        .checked_add(self.tabstop.after(col) - col)
                         .ok_or(WRITE)?;
                 }
                 col = col.checked_add(bu_screen::columns(part)).ok_or(WRITE)?;
@@ -540,7 +540,7 @@ impl Editor {
             silent: self.silent(),
             asked: false,
             rest: None,
-            tabstop: self.num("tabstop"),
+            tabstop: self.stops(),
             error: None,
         };
         let joins = sub.pattern == b"\\n" && sub.replacement.is_empty();

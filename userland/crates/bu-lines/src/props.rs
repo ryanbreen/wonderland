@@ -761,11 +761,12 @@ impl Editor {
             return columns.column(line, at);
         }
         let (mut col, mut texts) = (0, texts.into_iter().peekable());
+        let mut along = columns.along(0);
         for (offset, unit) in line.unit_indices() {
             while let Some(own) = texts.next_if(|own| own.at <= offset) {
                 col += columns.width(&own.text);
             }
-            let cells = columns.cells(unit, col);
+            let cells = along.cells(unit, col);
             if offset >= at {
                 let last = unit == bu_bytes::Unit::Scalar('\t') && !columns.list;
                 return col + if last { cells.max(1) - 1 } else { 0 };

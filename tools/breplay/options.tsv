@@ -64,6 +64,7 @@ ifquery	-l --state	-l,--list --state --read-environment -a,--all --allow -v,--ve
 #alias	unxz	xz	@default-d	replace	b.xz
 #alias	vdir	ls	@default-lb	defaults	empty	a\b
 #alias	view	vi	@default-R	readonly	doc
+#alias	vimdiff	vi	@default-d	files	a	b
 #alias	xzcat	xz	@default-dc	list-file	--files=names
 #alias	zcat	gzip	@default-dc	magic	raw
 #alias	zegrep	zgrep	@default-E	alternation	-ao	(hi|bye)+
@@ -198,7 +199,7 @@ exch	@source-dest	@source-dest -h,--help -V,--version
 envsubst	-v @input	-v,--variables @input
 mountpoint	-q -d	-q,--quiet -d,--fs-devno -x,--devno
 umount	-l -f -R -a -t	-l,--lazy -f,--force -R,--recursive -a,--all -t:,--types: -c,--no-canonicalize -q,--quiet -v,--verbose --fake -A,--all-targets -d,--detach-loop -i,--internal-only -n,--no-mtab -O:,--test-opts: -r,--read-only
-vi,view	@file @editing @substitution @write-quit @visual	-c: -w: -t:,--tag: -u: -R -r @file @editing @substitution @write-quit @visual
+vi,view,vimdiff	@file @editing @substitution @write-quit @visual	-c: -w: -t:,--tag: -u: -R -r @file @editing @substitution @write-quit @visual
 expand	-t -i @-NUM	-t:,--tabs: -i,--initial @-NUM
 expr	match substr index length + - * / %	match,: substr index length + - * / % = != < <= > >= & |
 factor	-h @input	-h,--exponents @input

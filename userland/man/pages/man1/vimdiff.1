@@ -1,0 +1,34 @@
+.TH VIMDIFF 1 "January 2027" "Wonderland" "User Commands"
+.SH NAME
+vimdiff \- show where files differ, side by side, and edit them
+.SH SYNOPSIS
+.B vimdiff
+[OPTIONS] FILE1 FILE2 [FILE ...]
+.SH DESCRIPTION
+Start vi as
+.B vi \-d
+does: two to eight files open beside each other, or with \fB\-o\fR one above the other, and what differs between them has colors.
+If FILE2 is a folder, it stands for the file in it that has the name of FILE1. The options are those of vi.
+.PP
+Lines that are the same are folded but for six around each change, and the windows scroll together.
+\fB]c\fR goes to the next change and \fB[c\fR to the one before. \fBdo\fR gets the change at the cursor from the other file, and
+\fBdp\fR puts it there. \fBCtrl-W w\fR goes to the other window. \fB:wqa\fR saves all files and leaves, and \fB:qa!\fR leaves without saving.
+.PP
+COMPARING TEXTS in vi(1) has the other commands, and the option diffopt, which says how the files are compared.
+.SH EXAMPLES
+See what an edit changed, and take parts of it back with \fBdo\fR:
+.PP
+.EX
+vimdiff notes.txt notes.txt.orig
+.EE
+.PP
+Let Git show its differences this way:
+.PP
+.EX
+git config diff.tool vimdiff
+git difftool
+.EE
+.SH SEE ALSO
+.BR vi (1),
+.BR diff (1),
+.BR sdiff (1)

@@ -10,12 +10,12 @@ use crate::rows::Rows;
 use crate::status;
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::colors::{Look, Part};
-use bu_lines::{coded, settings::FillChars, Columns, ListChars, Pattern};
+use bu_lines::{coded, settings::FillChars, Columns, ListChars, Pattern, Stops};
 use bu_screen::Key;
 use std::{borrow::Cow, cell::RefCell, cmp::Ordering};
 
 pub(crate) const PLAIN: Columns = Columns {
-    tabstop: 8,
+    tabstop: Stops::EIGHT,
     list: false,
 };
 
@@ -521,6 +521,10 @@ fn render(
         if ends || line.is_empty() && own.over != Look::NONE {
             paint.put(b" ", 1, own);
         }
+        while behind.free.is_some_and(|last| paint.col <= last) && paint.col < paint.edge {
+            let own = look(line.len(), paint.col, 1);
+            paint.put(b" ", 1, own);
+        }
     }
     paint.put_tail(&tail(paint.col));
     if behind.goes_on(paint.col) {
@@ -691,7 +695,7 @@ pub(crate) fn part_of(message: &[u8]) -> Option<Part> {
 }
 
 /// How the titles of listings start.
-const TITLES: [&[u8]; 7] = [
+const TITLES: [&[u8]; 8] = [
     b"    Name              Args",
     b"Type Name Content",
     b"mark line",
@@ -699,6 +703,7 @@ const TITLES: [&[u8]; 7] = [
     b"change line",
     b"number changes",
     b"--- ",
+    b"Tab page ",
 ];
 
 /// The part of a drawn row after some columns, with the look that it has there.
@@ -975,9 +980,8 @@ impl Visual {
     }
 
     pub(crate) fn columns(&self) -> Columns {
-        let tabstop = self.editor.num("tabstop");
         Columns {
-            tabstop: if tabstop == 0 { PLAIN.tabstop } else { tabstop },
+            tabstop: self.editor.stops(),
             // A tab that has characters of its own is as wide as without list.
             list: self.editor.flag("list") && self.list_chars().tab.is_none(),
         }
@@ -1011,6 +1015,8 @@ impl Visual {
         let (whole, number_too) = (lined_as(b"line"), lined_as(b"number"));
         let entry = self.editor.current_entry();
         let block = self.block();
+        let free = self.anchor.filter(|_| selecting && self.is_free());
+        let free = free.map(|(anchor, _)| self.block_between(anchor, self.pos, false).right);
         let marked = self.marked_on_screen(&shown, selecting);
         let columns = self.columns_behind(here);
         let (nothing, special) = (self.look_of(Part::NonText), self.look_of(Part::SpecialKey));
@@ -1103,7 +1109,7 @@ impl Visual {
             let signs = self.sign_width();
             // Text above the screen shows as <<<, from the first column on. Measured: the number
             // of the cursor's line stays in front of it where the others are relative.
-            let kept = match relative && numbered && signs == 0 && row == self.pos.row {
+            let kept = match relative && numbered && signs == 0 && row == here.row {
                 true => row.to_string().len(),
                 false => 0,
             };
@@ -1227,6 +1233,9 @@ impl Visual {
                 },
                 cursor: cursor_at.filter(|_| row == here.row && hidden.is_none()),
                 block: block.is_some(),
+                free: free.filter(|_| {
+                    block.is_some_and(|block| (block.top..=block.bottom).contains(&row))
+                }),
                 special,
                 nothing,
                 concealed: conceal,
@@ -1262,8 +1271,8 @@ impl Visual {
             if number > 0 {
                 let w = number - 1;
                 let away = match relative {
-                    true if holds(self.pos) => 0,
-                    true => self.away(row, self.pos.row),
+                    true if holds(here) => 0,
+                    true => self.away(row, here.row),
                     false => 1,
                 };
                 let num = match away {
@@ -1295,7 +1304,7 @@ impl Visual {
                 }
             }
             if signs + number > 0 {
-                let own = self.look_of(match row.cmp(&self.pos.row) {
+                let own = self.look_of(match row.cmp(&here.row) {
                     _ if hidden.is_some() => Part::Folded,
                     Ordering::Equal if current && number_too => Part::CursorLineNr,
                     Ordering::Less if relative => Part::LineNrAbove,
@@ -1555,6 +1564,9 @@ impl Visual {
         let line = self.line(here.row);
         let own = self.rows_of(here.row);
         let rows = if own.inside.is_empty() { rows } else { &own };
+        if self.is_free() && self.outside[0].is_some_and(|(p, _)| p == here) {
+            return rows.place(line, here.col).start + self.past_place();
+        }
         match self.inserting || self.ahead || self.editor.flag("list") {
             true => rows.place(line, here.col).start,
             false => rows.column(line, here.col),
@@ -1570,6 +1582,9 @@ impl Visual {
         let line = self.line(self.pos.row);
         let own = self.rows_of(self.pos.row);
         let rows = if own.inside.is_empty() { rows } else { &own };
+        if self.is_free() && self.outside[0].is_some_and(|(p, _)| p == self.pos) {
+            return rows.place(line, self.pos.col).start + self.past_place();
+        }
         match self.ahead {
             true => rows.place(line, self.pos.col).start,
             false => rows.column(line, self.pos.col),
@@ -2144,11 +2159,14 @@ impl Visual {
         let line = self.line(here.row);
         let column = 1 + match self.inserting || self.ahead {
             _ if self.editor.closed_fold(here.row).is_some() => 0,
+            _ if self.is_free() && self.outside[0].is_some_and(|(p, _)| p == here) => {
+                rows.place(line, here.col).start + self.past_place()
+            }
             true => rows.place(line, here.col).start,
             false => rows.column(line, here.col),
         };
         let location = match byte == column {
-            _ if self.line(here.row).is_empty() && !self.inserting => format!("{row},0-1"),
+            _ if self.line(here.row).is_empty() && !self.inserting => format!("{row},0-{column}"),
             true => format!("{row},{byte}"),
             false => format!("{row},{byte}-{column}"),
         };

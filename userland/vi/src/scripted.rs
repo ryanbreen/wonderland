@@ -75,6 +75,15 @@ impl Visual {
         self.number_window();
         self.editor.mode = self.drawing.unwrap_or_else(|| self.mode_name());
         self.editor.selected_from = self.anchor.map(|(from, _)| (from.row, from.col));
+        let marks = self
+            .selected
+            .as_ref()
+            .map(crate::operate::Selection::past_marks);
+        let marks = marks.unwrap_or_default();
+        let corners = self.outside.map(|known| known.filter(|_| self.is_free()));
+        let [here, start] = corners.map(Option::unwrap_or_default);
+        self.editor.beyond =
+            [here, start, marks[0], marks[1]].map(|(p, past)| ((p.row, p.col), past));
         let last = self.selected.as_ref().map(|last| last.shape);
         let shape = self.anchor.map(|(_, shape)| shape).or(last);
         self.editor.last_selection = match shape {
@@ -115,7 +124,7 @@ impl Visual {
     /// Type the keys of feedkeys(), when the keys that called it are done.
     pub(crate) fn type_waiting(&mut self, out: &mut dyn io::Write) {
         // Those that they call for in their turn come after them.
-        let mut left = 1000;
+        let mut left = self.editor.keys_to_type.len() + 10_000;
         while self.expansion == 0 && !self.editor.keys_to_type.is_empty() && left > 0 {
             left -= 1;
             let feed = self.editor.keys_to_type.remove(0);

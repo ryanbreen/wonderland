@@ -874,7 +874,12 @@ impl Editor {
         if !here && !name.is_empty() && !read {
             let new = self.disk == Disk::Missing;
             let event = if new { "BufNewFile" } else { "BufReadPost" };
+            let clean = !self.buffer.modified();
             let result = self.with_place(|editor| editor.fire(event, &name, out));
+            if clean && self.number == taken {
+                // Measured: what its commands put there is not a change of the user's.
+                self.set_flag("modified", false);
+            }
             self.go_on_after(result, out)?;
             // The commands can have gone to another file.
             if self.number == taken {
@@ -951,6 +956,7 @@ impl Editor {
             self.make_room(number, name, keep);
             self.follow_folder();
             self.loaded = true;
+            self.landed = None;
             // Measured: Vim looks whether the file is another one when it is entered.
             self.unsure = self.ask;
             // Another window that shows the file has its own place there.

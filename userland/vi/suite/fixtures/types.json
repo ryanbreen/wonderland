@@ -1,0 +1,96 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "colors"
+    },
+    {
+      "kind": "file",
+      "path": "colors/a.lua",
+      "text": "#!/usr/bin/lua\n"
+    },
+    {
+      "kind": "file",
+      "path": "colors/a note",
+      "text": "--[==[ a long\nnote ]] ]==]\nlocal function f(a, ...)\n  if not a and ... then return nil elseif a ~= 1.5e3 then goto out end\n  for k, v in pairs(t) do print(k .. \"x\\n\\065\", 'y', #v) end\n  repeat a = a // 0x1F until true\n  ::out::\n  self:go(\"a\")\n  return { __index = [[long\ntext]], string.format(\"%d\", 3) }\nend\nwhile false do io.write(_VERSION) break end\n"
+    },
+    {
+      "kind": "file",
+      "path": "colors/a.awk",
+      "text": "# a note\nBEGIN { FS = \":\"; n = 1 + 2.5; printf(\"%-5s\\n\", $1) }\n/^[^a-z][[:alpha:]]+\\.x$/ && NF > 3 { a[$1]++; print $2, NR; next }\nfunction g(x, y) { if (x ~ /b|c/) return substr(x, 2); else while (y--) delete a[y] }\nEND { for (k in a) print k, length(k) | \"sort\" }\n"
+    },
+    {
+      "kind": "file",
+      "path": "colors/nginx.conf",
+      "text": "# a note\nworker_processes 4;\nhttp {\n    server {\n        listen 80 default_server;\n        listen [::]:443 ssl;\n        root /srv/www;\n        location ~ \\.php$ {\n            proxy_set_header Host $host;\n            proxy_pass http://127.0.0.1:8080;\n            return 404;\n        }\n        rewrite \"^/a$\" \"/b?c=$arg_c\" last;\n        client_max_body_size 10m;\n    }\n}\n"
+    },
+    {
+      "kind": "file",
+      "path": "colors/a.tf",
+      "text": "# a note\n/* another\none */\nterraform {\n  required_version = \">= 1.5\"\n}\nresource \"aws_instance\" \"web\" {\n  count    = 2 // three\n  enabled  = true\n  name     = \"web-${count.index}\"\n  kinds    = [for s in a : upper(s) if s != null]\n  script   = <<-EOT\n    echo ${name}\n  EOT\n}\nvariable \"x\" {\n  type = list(string)\n}\n"
+    },
+    {
+      "kind": "file",
+      "path": "colors/CMakeLists.txt",
+      "text": "# a note\n#[[ another\none ]]\ncmake_minimum_required(VERSION 3.20)\nproject(demo LANGUAGES C)\nif(WIN32 AND NOT APPLE)\n  set(A \"x ${CMAKE_BINARY_DIR} \\\"y\\\"\" CACHE STRING \"\")\nelseif(DEFINED ENV{HOME})\n  message(STATUS \"${A}\")\nelse()\n  foreach(f IN LISTS FILES)\n    own(${f})\n  endforeach()\nendif()\ntarget_link_libraries(demo $<BOOL:x>)\n"
+    },
+    {
+      "kind": "directory",
+      "path": "colors/systemd"
+    },
+    {
+      "kind": "file",
+      "path": "colors/systemd/a.service",
+      "text": "# a note\n[Unit]\nDescription=A demo\n[Service]\nExecStart=/usr/bin/demo --port 80\nRestart=always\n"
+    },
+    {
+      "kind": "file",
+      "path": "colors/after.vim",
+      "text": "let g:known = split('Comment Constant Identifier Statement PreProc Type Special Todo Underlined Error')\nset nowrap\nsyntax on\nfiletype on\nfor f in ['a.lua', 'a.awk', 'nginx.conf', 'a.tf', 'CMakeLists.txt', 'systemd/a.service']\n  exe 'e' f\n  call Note(f, &ft, &syn)\n  for l in range(1, line('$'))\n    let out = ''\n    for c in range(1, len(getline(l)))\n      let name = synIDattr(synIDtrans(synID(l, c, 1)), 'name')\n      let out .= getline(l)[c - 1] == ' ' ? ' ' : index(g:known, name) < 0 ? '.' : name == 'Special' ? 'X' : name == 'PreProc' ? 'R' : name == 'Todo' ? '!' : name[0]\n    endfor\n    call Note(getline(l))\n    call Note(out)\n  endfor\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "indents"
+    },
+    {
+      "kind": "file",
+      "path": "indents/a.awk",
+      "text": "# a note\nBEGIN {\nFS = \":\"\nif (x)\ny = 1\nelse\ny = 2\nfor (i = 0; i < 3; i++) {\nprint i\nwhile (j > 2)\nj--\n}\nprint \"a\", \\\n\"b\"\nprint a,\nb\nprintf(\"%s\",\na)\n}\n/x/ { print; next }\n"
+    },
+    {
+      "kind": "file",
+      "path": "indents/nginx.conf",
+      "text": "user a;\nevents {\nworker_connections 1024;\n}\nhttp {\ninclude mime.types;\nlog_format main '$a - $b'\n'\"$c\" $d'\n'$e';\nserver {\nlisten 80;\n# comment {\nlocation / {\nproxy_pass http://x;\n}\nlocation ~ \\.php$ {\nif ($a = b) {\nreturn 404;\n}\n}\nlocation ~ \"^/a{2}\" {\ntry_files $uri\n$uri/\n=404;\n}\n}\nmap $a $b {\ndefault 1;\n\"~x\" 2;\n}\n}\n"
+    },
+    {
+      "kind": "file",
+      "path": "indents/a.tf",
+      "text": "terraform {\nrequired_providers {\naws = {\nsource = \"x\"\n}\n}\n}\nvariable \"a\" {\ntype = list(object({\nname = string\n}))\ndefault = [\n\"a\",\n\"b\",\n]\n}\n"
+    },
+    {
+      "kind": "file",
+      "path": "indents/CMakeLists.txt",
+      "text": "cmake_minimum_required(VERSION 3.20)\nproject(x\nLANGUAGES C\nVERSION 1)\nif(WIN32)\nset(a b)\nif(NOT x)\nmessage(\"a (b\")\nendif()\nelseif(APPLE)\nset(c\nd\ne\n)\nelse()\nforeach(f IN LISTS g)\nmessage(STATUS ${f})\nendforeach()\nendif()\nfunction(foo a b)\n# a comment (\nwhile(a)\nbreak()\nendwhile()\nadd_custom_command(\nOUTPUT a\nCOMMAND b\nDEPENDS c)\nendfunction()\ninstall(TARGETS a\nDESTINATION b)\n"
+    },
+    {
+      "kind": "file",
+      "path": "indents/a.sql",
+      "text": "CREATE TABLE t (\nid INT,\nname TEXT\n);\nINSERT INTO t (a, b)\nVALUES (1,\n2);\nCREATE TRIGGER u AFTER INSERT ON t\nBEGIN\nUPDATE t SET a = 1;\nEND;\nSELECT 1;\n"
+    },
+    {
+      "kind": "file",
+      "path": "indents/a.vim",
+      "text": "if a | echo 1\nendif\nif a\n\" comment\necho 1\n\\ . 2\n\" if\nendif\nlet d = {\n\\ 'a': {\n\\   'b': 1,\n\\ },\n\\ }\necho 3\nfor x in y | echo x | endfor\nwhile 1\nif 1\ncontinue\nendif\nendwhile\ncommand! X if 1\ncommand! Y call z()\nfun! G() dict\nreturn 1\nendfun\naug y\nau!\naug END\ndef H(a: number,\nb: string): number\nreturn [\n1,\n2\n]\nenddef\ncall map(x, {k, v ->\n\\ v})\nfunction X.y()\nendfunction\nfinally\nlet if = 1\nvar l = a +\nb\nif a\nlet b = 1\nif c | echo d | endif\necho e\nelseif f\necho g\nelse\necho h\nendif\nfunction! F(a) abort\nfor i in [1, 2]\nwhile x\ncall y()\nendwhile\nendfor\ntry\nthrow 'a'\ncatch /b/\necho c\nfinally\necho d\nendtry\nlet x = [\n\\ 1,\n\\ 2,\n\\ ]\nreturn {\n\\ 'a': 1}\nendfunction\naugroup x\nautocmd!\nautocmd BufRead * if a\n\\ | echo b\n\\ | endif\naugroup END\n\" comment if\ndef G()\nvar x = {\na: 1,\nb: 2\n}\nif x\necho a\nendif\nenddef\n"
+    },
+    {
+      "kind": "file",
+      "path": "indents/after.vim",
+      "text": "filetype plugin indent on\nfor f in ['a.awk', 'nginx.conf', 'a.tf', 'CMakeLists.txt', 'a.sql', 'a.vim']\n  exe 'e!' f\n  setl sw=4 et fo=\n  normal! gg=G\n  call Note(f, &ft)\n  call map(getline(1, '$'), 'Note(v:val)')\nendfor\n\ncall Done()\n"
+    }
+  ]
+}

@@ -37,6 +37,11 @@ impl Head {
     }
 }
 
+/// Whether one space follows a period, which the letter p of formatoptions keeps in a line.
+pub(crate) fn ends_short(before: &[u8], after: &[u8]) -> bool {
+    before.ends_with(b".") && after.starts_with(b" ") && !after.get(1).is_some_and(blank)
+}
+
 impl Visual {
     /// Format whole lines, and leave the cursor at the last of them, or with `stay` where
     /// it was.
@@ -50,6 +55,8 @@ impl Visual {
         let mut out: Vec<Text> = Vec::new();
         let comments = self.editor.formats(b'q').then(|| self.editor.comments());
         let numbers = self.editor.formats(b'n');
+        // A paragraph goes on after a blank at the end of a line.
+        let goes = self.editor.formats(b'w');
         let code = self.indents_code() && !self.editor.formats(b'/');
         let head = |line: &[u8]| Head::of(line, comments.as_ref(), numbers, code);
         let mut row = from;
@@ -68,6 +75,7 @@ impl Visual {
                 let after = head(next);
                 let before = &heads[heads.len() - 1];
                 let goes_on = match &comments {
+                    _ if goes && !self.line(last).last().is_some_and(blank) => false,
                     _ if before.is_trailing() || after.is_trailing() => false,
                     None => true,
                     Some(comments) => {
@@ -173,7 +181,8 @@ impl Visual {
             let mut rest = &line[head.bytes..];
             // Blanks between two words and at the end of a line stay, and one space goes
             // between two lines without any.
-            if let Some((word, _)) = words.last().filter(|_| blanks.is_empty()) {
+            let last = words.last().filter(|_| blanks.is_empty());
+            if let Some((word, _)) = last.filter(|(word, _)| self.editor.parts(word, rest)) {
                 let ends = matches!(word.last(), Some(b'.' | b'!' | b'?'));
                 let twice = ends && self.editor.flag("joinspaces");
                 blanks = if twice { b"  " } else { b" " };
@@ -197,14 +206,42 @@ impl Visual {
         let mut alone = true;
         let mut place = None;
         let lone = self.editor.formats(b'1');
+        let sentences = self.editor.formats(b'p');
+        let goes = self.editor.formats(b'w');
+        // Whether a word stays in the line of the one before it.
+        let stays = |number: usize| {
+            let Some((word, gap)) = words.get(number) else {
+                return false;
+            };
+            let before = number
+                .checked_sub(1)
+                .map_or(&b""[..], |before| words[before].0);
+            // A word of one letter goes with the word after it.
+            let alone = lone && before.len() == 1;
+            let short = || sentences && ends_short(before, &[gap, &word[..]].concat());
+            number > 0 && (gap.is_empty() || alone || short())
+        };
         for (number, &(word, gap)) in words.iter().enumerate() {
             let mut end = columns.width_from(gap, columns.width(&line)) + columns.width(word);
-            if let Some((after, gap)) = words.get(number + 1).filter(|_| lone && word.len() == 1) {
-                // A word of one letter goes with the word after it.
-                end = columns.width_from(gap, end) + columns.width(after);
+            let mut last = number;
+            while stays(last + 1) && end <= width {
+                last += 1;
+                end = columns.width_from(words[last].1, end) + columns.width(words[last].0);
             }
-            if !alone && end > width {
+            if !alone && end > width && !stays(number) {
+                if goes {
+                    line.extend_from_slice(gap);
+                }
                 out.push(std::mem::replace(&mut line, next.clone()).into());
+                if head.marks.is_some() && head.item.is_none() && next.iter().all(blank) {
+                    // Measured: blanks that stand for the marks of the first line are an
+                    // indent for the line after them, which only autoindent keeps.
+                    next.truncate(if self.editor.flag("autoindent") {
+                        next.len()
+                    } else {
+                        0
+                    });
+                }
                 alone = true;
             }
             if !alone {

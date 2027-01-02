@@ -1,0 +1,79 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "short"
+    },
+    {
+      "kind": "file",
+      "path": "short/a",
+      "text": "teh the abc zq owl oq\none two\nteh the abc zq owl oq\n"
+    },
+    {
+      "kind": "file",
+      "path": "short/after.vim",
+      "text": "set nohlsearch\niab teh the\ncab zq abc\nab oq owl\nfunc! N()\n  call Note(line('.'), col('.'), @/)\nendfunc\ncall feedkeys(\"/zq\\r:call N()\\r?oq\\r:call N()\\r/teh\\r:call N()\\r/oq\\<C-]>x\\<BS>\\r:call N()\\ri\\<C-R>='oq'\\r\\<Esc>\", 'tx')\ncall Note(getline('.'))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "opened"
+    },
+    {
+      "kind": "file",
+      "path": "opened/a.c",
+      "text": "int x;\n"
+    },
+    {
+      "kind": "file",
+      "path": "opened/after.vim",
+      "text": "set cindent autoindent sw=4 et\nfunc! T(gap, keys)\n  %d\n  call setline(1, ['int x;', '', ''] + repeat([''], a:gap) + ['int main(void)', '{'])\n  exe \"normal! 2Go\" . a:keys . \"\\<Esc>\"\n  let t = getline(3)\n  let c = cindent(3)\n  exe \"normal! 3GO\" . a:keys . \"\\<Esc>\"\n  call Note(a:gap, a:keys, t, c, getline(3))\nendfunc\nfor g in [-1, 0, 1]\n  for k in ['int', 'int y;', 'if (t) {']\n    if g < 0\n      %d\n      call setline(1, ['int x;', '', 'int main(void)', '{'])\n      exe \"normal! 2GS\" . k . \"\\<Esc>\"\n      call Note(k, getline(2), cindent(2))\n    else\n      call T(g, k)\n    endif\n  endfor\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "column"
+    },
+    {
+      "kind": "file",
+      "path": "column/a",
+      "text": "x\n"
+    },
+    {
+      "kind": "file",
+      "path": "column/after.vim",
+      "text": "for s in [0, 1]\n  let &sol = s\n  for c in ['4', '1;+2', '4p', '3,4nu', '4l', '1m4', '4m1', '1t4', '4t1', '4>', '4d', '4y', '4k x', '4s/e/E/', '4pu', '/seven/;/b c/', '3|s/e/E', \"'b\"]\n    sil %d | call setline(1, [\"\\tone two three\", '  four five six', 'seven eight nine', \"\\tten eleven twelve\", '  a b c d e f g h', 'x y z'])\n    let @\" = \"  reg\\n\" | 2mark b\n    exe \"normal! 2G09l\"\n    sil! call execute(c)\n    call Note(s, c, line('.'), col('.'))\n  endfor\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "accept"
+    },
+    {
+      "kind": "file",
+      "path": "accept/a",
+      "text": "abcdefghijkl\n"
+    },
+    {
+      "kind": "file",
+      "path": "accept/after.vim",
+      "text": "for o in ['menu,preview', 'menuone', '']\n  let &cot = o\n  for l in ['mnopqrstuvwx', 'abzdefghijklzzz']\n    for k in [\"\\<C-N>\\<C-Y>\", \"\\<C-N>\\<C-N>\\<C-Y>\", \"\\<C-P>\\<C-Y>\\<C-Y>\", \"\\<C-N>\\<C-E>\"]\n      for w in ['jj', 'ab']\n        %d | call setline(1, ['abcdefghijkl', '', l])\n        call feedkeys('2GS' . w . k . \"\\<Esc>\", 'tx')\n        call Note(o, l, strtrans(k), w, getline(2), col('.'))\n      endfor\n    endfor\n  endfor\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "said"
+    },
+    {
+      "kind": "file",
+      "path": "said/a",
+      "text": "one two\nthree\nfour\n"
+    },
+    {
+      "kind": "file",
+      "path": "said/after.vim",
+      "text": "set report=0\nfor k in ['ggyl', 'ggyw', 'ggvjy', 'ggyy', 'ggp', 'gg>>', 'ggguu', 'ggguj', 'gg>j', \"gg\\<C-V>y\"]\n  call Note(k, execute(\"normal! \" . k))\nendfor\n\ncall Done()\n"
+    }
+  ]
+}

@@ -14,6 +14,8 @@ pub(crate) const USUAL: &str = concat!(
     r"%Dmake[%*\d]: Entering directory '%f',",
     r"%Xmake: Leaving directory '%f',",
     r"%Xmake[%*\d]: Leaving directory '%f',",
+    r"%-Gmake: *** %.%#,",
+    r"%-Gmake[%*\d]: *** %.%#,",
     r"%f:%l:%c: %m,",
     r"%f:%l:%c:%m,",
     r"%f:%l: %m,",

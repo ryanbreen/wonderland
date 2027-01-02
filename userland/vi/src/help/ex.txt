@@ -290,7 +290,7 @@ sm[agic], sno[magic], sl[eep]
     Replace with the option magic on or off, and wait some seconds, or
     thousandths as in sleep 500m.
 
-                                                     *:lc* *:lcd* *:tc* *:tcd*
+                                 *:lc* *:lcd* *:lchdir* *:tc* *:tcd* *:tchdir*
 lc[d], tc[d], dr[op] FILE, checkt[ime]
     Change the directory for this window or this tab page, edit a file, which
     becomes the argument list, and look whether another program changed a
@@ -316,8 +316,8 @@ mak[e], gr[ep], vim[grep], cf[ile], cex[pr], cb[uffer], cc, cn[ext], cp[revious]
     them, list them, and run a command at each. |vi| describes them under
     LISTS OF ERRORS, with their relatives.
 
-                              *:@* *:cd* *:ve* *:version* *:vi* *:visual* *:o*
-                                                                       *:open*
+                          *:@* *:cd* *:chdir* *:ve* *:version* *:vi* *:visual*
+                                                                  *:o* *:open*
 so[urce], @, cd, pre[serve], rec[over], ve[rsion], vi[sual], o[pen]
     Run the commands in a file or in a register, change the directory, or with
     cd - go back to the one before, save the edits for -r, recover them, show
@@ -358,12 +358,13 @@ PATTERNS                                                         *ex-patterns*
 A pattern is a basic regular expression, as in grep(1), with Vim's additions.
 With nomagic, . * [ and ~ are ordinary characters.
 
-                                        */\+* */\=* */\?* */\{N,M}* */\{-N,M}*
+                                  */\+* */\=* */\?* */\{N,M}* */\{* */\{-N,M}*
 \+, \=, \?, \{N,M}, \{-N,M}
     One or more, none or one, and from N to M of what is before, as many as
     there can be, or as few with -.
 
-                                    */\bar* */\&* */\(...\)* */\%(...\)* */\1*
+                             */\bar* */\&* */\(...\)* */\(* */\%(...\)* */\%(*
+                                                                         */\1*
 \|, \&, \(...\), \%(...\), \1
     One or the other, both at the same place, a group, a group without a
     number, and the text of a group.
@@ -385,8 +386,8 @@ With nomagic, . * [ and ~ are ordinary characters.
     all others or, for the last four, without the digits. \_ before a class, a
     dot, or a bracket adds the end of the line, and \n is that end.
 
-                        */\%d123* */\%x2a* */\%u20AC* */\%[abc]* */\%^* */\%$*
-                                                                 */\%V* */\%#*
+                              */\%d123* */\%x2a* */\%u20AC* */\%[abc]* */\%[]*
+                                                   */\%^* */\%$* */\%V* */\%#*
 \%d123, \%x2a, \%u20AC, \%[abc], \%^, \%$, \%V, \%#
     A character by its number, a sequence of which the end can be missing, the
     start and the end of the text, the last selection, and the cursor. \%23l,
