@@ -1,0 +1,602 @@
+# Ukrainian messages of Wonderland: ls, cp, mv, and install.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: uk\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "cannot access %s"
+msgstr "немає доступу до %s"
+
+msgid "cannot read symbolic link %s"
+msgstr "не вдається прочитати символьне посилання %s"
+
+msgid "cannot open directory %s"
+msgstr "не вдається відкрити каталог %s"
+
+msgid "reading directory %s"
+msgstr "читання каталогу %s"
+
+msgid "%s: not listing already-listed directory"
+msgstr "%s: каталог уже показано, вдруге не показується"
+
+msgid "invalid time style format %s"
+msgstr "неправильний формат %s для стилю часу"
+
+msgid "unrecognized prefix: %s"
+msgstr "невідомий префікс: %s"
+
+msgid "unparsable value for LS_COLORS environment variable"
+msgstr "незрозуміле значення змінної середовища LS_COLORS"
+
+msgid "time out of range"
+msgstr "час поза діапазоном"
+
+msgid "invalid line width"
+msgstr "неправильна ширина рядка"
+
+msgid "invalid tab size"
+msgstr "неправильна ширина табуляції"
+
+msgid "ignoring invalid width in environment variable COLUMNS: %s"
+msgstr "неправильну ширину в змінній середовища COLUMNS пропущено: %s"
+
+msgid "ignoring invalid tab size in environment variable TABSIZE: %s"
+msgstr "неправильну ширину табуляції в змінній середовища TABSIZE пропущено: %s"
+
+msgid "ignoring invalid value of environment variable QUOTING_STYLE: %s"
+msgstr "неправильне значення змінної середовища QUOTING_STYLE пропущено: %s"
+
+msgid "--dired and --zero are incompatible"
+msgstr "--dired і --zero несумісні"
+
+msgid "  - +FORMAT (e.g., +%H:%M) for a 'date'-style format"
+msgstr "  - +ФОРМАТ (наприклад, +%H:%M) для формату як у «date»"
+
+msgid "Usage:"
+msgstr "Використання:"
+
+msgid "List files or the contents of directories. The default operand is ."
+msgstr "Показує список файлів або вміст каталогів. Без аргументу це ."
+
+msgid "Include hidden entries, with or without . and .."
+msgstr "Показувати приховані записи, з . і .. або без них"
+
+msgid "Show directory names only, or recurse into directories"
+msgstr "Показувати лише імена каталогів або заходити в каталоги"
+
+msgid "Omit backup names or names matching GLOB"
+msgstr "Пропускати імена резервних копій або ті, що підходять під GLOB"
+
+msgid "Follow operand links or all links"
+msgstr "Слідувати за посиланнями з аргументів або за всіма"
+
+msgid "Choose lines, columns, rows or a comma list"
+msgstr "Вибрати рядки, стовпці, ряди або список через кому"
+
+msgid "Show details, numeric IDs, omit owner or omit group"
+msgstr "Показати подробиці або числові ID, пропустити власника або групу"
+
+msgid "Show blocks, inode numbers, binary units or KiB blocks"
+msgstr "Показати блоки, номери inode, двійкові одиниці або блоки по КіБ"
+
+msgid "Select display units"
+msgstr "Вибрати одиниці виведення"
+
+msgid "Order by time, size, version, extension or disk order"
+msgstr "Упорядкувати за часом, розміром, версією, розширенням або порядком на диску"
+
+msgid "Reverse order or put directories first"
+msgstr "Обернути порядок або показати каталоги першими"
+
+msgid "Select access or change time and date format"
+msgstr "Вибрати час доступу або зміни та формат дати"
+
+msgid "Mark types, directories or use LS_COLORS"
+msgstr "Позначати типи або каталоги, або використовувати LS_COLORS"
+
+msgid "Escape, print literally, quote, or mask control characters"
+msgstr "Керівні символи показати кодами, буквально, в лапках або сховати"
+
+msgid "Emit editor offsets or terminal file links"
+msgstr "Видати позиції для редакторів або посилання на файли для терміналів"
+
+msgid "Set line width or tab spacing"
+msgstr "Задати ширину рядка або табуляції"
+
+msgid "Show usage or release information"
+msgstr "Показати використання або версію"
+
+msgid "total"
+msgstr "усього"
+
+msgid "%s%s argument '%s' too large"
+msgstr "аргумент «%3$s» для %1$s%2$s завеликий"
+
+msgid "invalid %s%s argument '%s'"
+msgstr "неправильний аргумент «%3$s» для %1$s%2$s"
+
+msgid "invalid suffix in %s%s argument '%s'"
+msgstr "неправильне закінчення аргументу «%3$s» для %1$s%2$s"
+
+msgid " (backup: %s)"
+msgstr " (резервна копія: %s)"
+
+msgid "renamed %s -> %s"
+msgstr "перейменовано: %s -> %s"
+
+msgid "exchanged %s <-> %s"
+msgstr "обміняно: %s <-> %s"
+
+msgid "copied %s -> %s"
+msgstr "скопійовано: %s -> %s"
+
+msgid "created directory %s"
+msgstr "створено каталог %s"
+
+msgid "removed %s"
+msgstr "вилучено: %s"
+
+msgid "removed directory %s"
+msgstr "вилучено каталог %s"
+
+msgid "skipped %s"
+msgstr "пропущено: %s"
+
+msgid "creating directory %s"
+msgstr "створення каталогу %s"
+
+msgid "cp files at DEST or use -t DIRECTORY before sources."
+msgstr "Копіює файли в ЦІЛЬ; або вкажіть -t КАТАЛОГ перед джерелами."
+
+msgid "install files at DEST or use -t DIRECTORY before sources."
+msgstr "Копіює файли в ЦІЛЬ і задає їхні атрибути; або вкажіть -t КАТАЛОГ перед джерелами."
+
+msgid "mv files at DEST or use -t DIRECTORY before sources."
+msgstr "Перейменовує файли або переміщує їх у ЦІЛЬ; або вкажіть -t КАТАЛОГ перед джерелами."
+
+msgid "WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled"
+msgstr "УВАГА: --preserve-context пропущено; у цьому ядрі немає SELinux"
+
+msgid "cannot make both hard and symbolic links"
+msgstr "не можна створити водночас жорсткі й символьні посилання"
+
+msgid "multiple target directories specified"
+msgstr "вказано кілька цільових каталогів"
+
+msgid "invalid mode %s"
+msgstr "неправильний режим %s"
+
+msgid "invalid user %s"
+msgstr "неправильний користувач %s"
+
+msgid "invalid group %s"
+msgstr "неправильна група %s"
+
+msgid "warning: ignoring --context; it requires an SELinux-enabled kernel"
+msgstr "увага: --context пропущено; потрібне ядро з SELinux"
+
+msgid "--reflink can be used only with --sparse=auto"
+msgstr "--reflink працює лише з --sparse=auto"
+
+msgid "cannot preserve security context without an SELinux-enabled kernel"
+msgstr "без ядра з SELinux не можна зберегти контекст безпеки"
+
+msgid "missing file operand"
+msgstr "не вказано файл"
+
+msgid "the strip option may not be used when installing a directory"
+msgstr "під час встановлення каталогу не можна вживати --strip"
+
+msgid "target directory not allowed when installing a directory"
+msgstr "під час встановлення каталогу не можна вказати цільовий каталог"
+
+msgid "extra operand %s"
+msgstr "зайвий аргумент %s"
+
+msgid "options --compare (-C) and --preserve-timestamps are mutually exclusive"
+msgstr "параметри --compare (-C) і --preserve-timestamps несумісні"
+
+msgid "options --compare (-C) and --strip are mutually exclusive"
+msgstr "параметри --compare (-C) і --strip несумісні"
+
+msgid "WARNING: ignoring --strip-program option as -s option was not specified"
+msgstr "УВАГА: --strip-program пропущено, бо не вказано -s"
+
+msgid "cannot combine --backup with --exchange, -n, or --update=none-fail"
+msgstr "--backup не можна поєднати з --exchange, -n або --update=none-fail"
+
+msgid "--backup is mutually exclusive with -n or --update=none-fail"
+msgstr "--backup несумісний з -n і --update=none-fail"
+
+msgid "the --compare (-C) option is ignored when you specify a mode with non-permission bits"
+msgstr "--compare (-C) не діє, якщо в режимі є біти, крім прав доступу"
+
+msgid "cannot change owner and permissions of %s"
+msgstr "не вдається змінити власника й права доступу %s"
+
+msgid "cannot create directory %s"
+msgstr "не вдається створити каталог %s"
+
+msgid "cannot combine --target-directory (-t) and --no-target-directory (-T)"
+msgstr "не можна поєднати --target-directory (-t) і --no-target-directory (-T)"
+
+msgid "missing destination file operand after %s"
+msgstr "після %s не вказано цільовий файл"
+
+msgid "failed to access %s"
+msgstr "не вдалося звернутися до %s"
+
+msgid "target directory %s"
+msgstr "цільовий каталог %s"
+
+msgid "target %s"
+msgstr "ціль %s"
+
+msgid "with --parents, the destination must be a directory"
+msgstr "з --parents ціль має бути каталогом"
+
+msgid "%s: replace %s, overriding mode %04lo (%s)? "
+msgstr "%s: замінити %s попри режим %04lo (%s)? "
+
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s: %s недоступний для запису (режим %04lo, %s); усе одно спробувати? "
+
+msgid "%s: overwrite %s? "
+msgstr "%s: перезаписати %s? "
+
+msgid "warning: source directory %s specified more than once"
+msgstr "увага: початковий каталог %s вказано кілька разів"
+
+msgid "warning: source file %s specified more than once"
+msgstr "увага: початковий файл %s вказано кілька разів"
+
+msgid "cannot change ownership of %s"
+msgstr "не вдається змінити власника %s"
+
+msgid "omitting directory %s"
+msgstr "каталог %s пропущено"
+
+msgid "-r not specified; omitting directory %s"
+msgstr "не вказано -r; каталог %s пропущено"
+
+msgid "cannot move %s to %s"
+msgstr "не вдається перемістити %s в %s"
+
+msgid "cannot copy %s to %s"
+msgstr "не вдається скопіювати %s в %s"
+
+msgid "Save replaced files"
+msgstr "Зберігати замінювані файли"
+
+msgid "Select the simple backup suffix"
+msgstr "Вибрати закінчення простих резервних копій"
+
+msgid "Put all outputs in DIR"
+msgstr "Поміщати все в КАТ"
+
+msgid "Use DEST literally"
+msgstr "Розуміти ЦІЛЬ буквально"
+
+msgid "Report completed operations"
+msgstr "Повідомляти про виконані дії"
+
+msgid "Also report how files are copied"
+msgstr "Повідомляти й про те, як копіюються файли"
+
+msgid "Request security labeling (unavailable)"
+msgstr "Просити контекст безпеки (недоступно)"
+
+msgid "Show usage"
+msgstr "Показати використання"
+
+msgid "Show release"
+msgstr "Показати версію"
+
+msgid "Copy trees with links and attributes intact"
+msgstr "Копіювати дерева, зберігаючи посилання й атрибути"
+
+msgid "Descend into directories"
+msgstr "Заходити в каталоги"
+
+msgid "Create hard links"
+msgstr "Створювати жорсткі посилання"
+
+msgid "Create symbolic links"
+msgstr "Створювати символьні посилання"
+
+msgid "Leave existing file contents intact"
+msgstr "Не змінювати вміст наявних файлів"
+
+msgid "Read special files when copying trees"
+msgstr "Читати особливі файли під час копіювання дерев"
+
+msgid "Follow argument links, all links or no links"
+msgstr "Слідувати за посиланнями з аргументів, за всіма або за жодним"
+
+msgid "Keep symbolic and hard links"
+msgstr "Зберігати символьні й жорсткі посилання"
+
+msgid "Exclude named attributes"
+msgstr "Виключити названі атрибути"
+
+msgid "Append source paths to the target directory"
+msgstr "Додавати початкові шляхи до цільового каталогу"
+
+msgid "Seek over zeros (always, auto, never)"
+msgstr "Пропускати нулі (always, auto, never)"
+
+msgid "Let the two share their data where the system does so (auto) or not at all (never)"
+msgstr "Хай обидва ділять дані там, де система це вміє (auto), або ніколи (never)"
+
+msgid "Unlink the old output before creating a file"
+msgstr "Вилучати старий файл перед створенням нового"
+
+msgid "Stay on the source filesystem"
+msgstr "Лишатися у файловій системі джерела"
+
+msgid "Create directories instead of copying"
+msgstr "Створювати каталоги замість копіювання"
+
+msgid "Create missing leading directories"
+msgstr "Створювати відсутні батьківські каталоги"
+
+msgid "Use the default copy behavior"
+msgstr "Копіювати звичайним способом"
+
+msgid "Request source labels (unavailable)"
+msgstr "Просити контекст джерела (недоступно)"
+
+msgid "Set permissions (default 755)"
+msgstr "Задати права доступу (типово 755)"
+
+msgid "Set owner"
+msgstr "Задати власника"
+
+msgid "Set group"
+msgstr "Задати групу"
+
+msgid "Take the symbols out of installed programs"
+msgstr "Прибирати символи зі встановлюваних програм"
+
+msgid "Use PROGRAM for that instead of strip"
+msgstr "Використати для цього ПРОГРАМУ замість strip"
+
+msgid "Leave equivalent files alone"
+msgstr "Не чіпати однакових файлів"
+
+msgid "Keep source times"
+msgstr "Зберігати час джерела"
+
+msgid "Require a rename"
+msgstr "Вимагати перейменування"
+
+msgid "Give the two files each other's names"
+msgstr "Обміняти імена двох файлів"
+
+msgid "Ask before replacement"
+msgstr "Питати перед заміною"
+
+msgid "Force replacement"
+msgstr "Замінювати примусово"
+
+msgid "Keep existing files"
+msgstr "Зберігати наявні файли"
+
+msgid "Replace only older files by default"
+msgstr "Без КОЛИ замінювати лише старіші файли"
+
+msgid "Trim source names"
+msgstr "Прибирати скісні риски в кінці імен джерел"
+
+msgid "preserving times for %s"
+msgstr "збереження часу %s"
+
+msgid "failed to preserve ownership for %s"
+msgstr "не вдалося зберегти власника %s"
+
+msgid "listing attributes of %s"
+msgstr "читання списку атрибутів %s"
+
+msgid "getting attribute %s of %s"
+msgstr "читання атрибута %s у %s"
+
+msgid "setting attribute %s for %s"
+msgstr "запис атрибута %s для %s"
+
+msgid "the extended attributes of %s are lost"
+msgstr "розширені атрибути %s втрачаються"
+
+msgid "setting attributes for %s"
+msgstr "запис атрибутів %s"
+
+msgid "cannot change permissions of %s"
+msgstr "не вдається змінити права доступу %s"
+
+msgid "preserving permissions for %s"
+msgstr "збереження прав доступу %s"
+
+msgid "backup type"
+msgstr "вид резервної копії"
+
+msgid "interrupted"
+msgstr "перервано"
+
+msgid "cannot tell whether %s is just-created"
+msgstr "не вдалося визначити, чи %s щойно створено"
+
+msgid "will not overwrite just-created %s with %s"
+msgstr "щойно створений %s не буде перезаписано файлом %s"
+
+msgid "cannot stat %s"
+msgstr "не вдається прочитати стан %s"
+
+msgid "cannot remove %s"
+msgstr "не вдається вилучити %s"
+
+msgid "cannot backup %s"
+msgstr "не вдається зробити резервну копію %s"
+
+msgid "cannot open %s for reading"
+msgstr "не вдається відкрити %s для читання"
+
+msgid "cannot overwrite non-directory %s with directory %s"
+msgstr "не можна перезаписати %s, не каталог, каталогом %s"
+
+msgid "cannot overwrite directory %s with non-directory %s"
+msgstr "не можна перезаписати каталог %s файлом %s, не каталогом"
+
+msgid "%s and %s are the same file"
+msgstr "%s і %s — той самий файл"
+
+msgid "cannot create hard link %s to %s"
+msgstr "не вдається створити жорстке посилання %s на %s"
+
+msgid "cannot create symbolic link %s to %s"
+msgstr "не вдається створити символьне посилання %s на %s"
+
+msgid "cannot create symbolic link %s"
+msgstr "не вдається створити символьне посилання %s"
+
+msgid "cannot create fifo %s"
+msgstr "не вдається створити іменований канал %s"
+
+msgid "cannot create special file %s"
+msgstr "не вдається створити особливий файл %s"
+
+msgid "cannot create regular file %s"
+msgstr "не вдається створити звичайний файл %s"
+
+msgid "failed to get attributes of %s"
+msgstr "не вдалося прочитати атрибути %s"
+
+msgid "cannot make directory %s"
+msgstr "не вдається створити каталог %s"
+
+msgid "will not create hard link %s to directory %s"
+msgstr "жорстке посилання %s на каталог %s не створюється"
+
+msgid "failed to clone %s from %s"
+msgstr "не вдалося клонувати %s з %s"
+
+msgid "backing up %s might destroy source;  %s not moved"
+msgstr "резервна копія %s могла б знищити джерело;  %s не переміщено"
+
+msgid "backing up %s might destroy source;  %s not copied"
+msgstr "резервна копія %s могла б знищити джерело;  %s не скопійовано"
+
+msgid "%s: can make relative symbolic links only in current directory"
+msgstr "%s: відносні символьні посилання можливі лише в поточному каталозі"
+
+msgid "not writing through dangling symlink %s"
+msgstr "запис через символьне посилання %s, яке нікуди не веде, не виконується"
+
+msgid "not replacing %s"
+msgstr "%s не замінюється"
+
+msgid "cannot exchange %s and %s"
+msgstr "не вдається обміняти %s і %s"
+
+msgid "%s was replaced before it was copied"
+msgstr "%s замінили до копіювання"
+
+msgid "error reading %s"
+msgstr "помилка читання %s"
+
+msgid "error writing %s"
+msgstr "помилка запису %s"
+
+msgid "invalid destination"
+msgstr "неправильна ціль"
+
+msgid "strip process terminated abnormally"
+msgstr "strip завершився аварійно"
+
+msgid "cannot run %s"
+msgstr "не вдається запустити %s"
+
+msgid "another file has taken its name"
+msgstr "інший файл зайняв його ім'я"
+
+msgid "Another file has taken its name during the copy"
+msgstr "Інший файл зайняв його ім'я під час копіювання"
+
+msgid "cannot move %s to a subdirectory of itself, %s"
+msgstr "не можна перемістити %s у власний підкаталог %s"
+
+msgid "cannot copy a directory, %s, into itself, %s"
+msgstr "не можна скопіювати каталог %s у самого себе, %s"
+
+msgid "will not copy %s through just-created symlink %s"
+msgstr "%s не копіюється через щойно створене символьне посилання %s"
+
+msgid "cannot overwrite %s"
+msgstr "не вдається перезаписати %s"
+
+msgid "inter-device move failed: %s to %s; unable to remove target"
+msgstr "не вдалося перемістити між пристроями: %s в %s; не вдається вилучити ціль"
+
+msgid "another program made %s during the move, so the copy reported here is removed"
+msgstr "інша програма створила %s під час переміщення, тому показану тут копію вилучено"
+
+msgid "Keep mode, ownership, and timestamps by default; LIST can also name links, xattr, or all"
+msgstr "Без СПИСКУ зберігати режим, власника й час; у СПИСКУ можна назвати й links, xattr або all"
+
+msgid "Copy a directory into the one that a link of its name leads to"
+msgstr "Копіювати каталог у той, на який веде посилання з його ім'ям"
+
+msgid "NAME"
+msgstr "ІМ'Я"
+
+msgid "OPTION"
+msgstr "ПАРАМЕТР"
+
+msgid "FILE"
+msgstr "ФАЙЛ"
+
+msgid "UNIT"
+msgstr "ОДИНИЦЯ"
+
+msgid "STYLE"
+msgstr "СТИЛЬ"
+
+msgid "WHEN"
+msgstr "КОЛИ"
+
+msgid "COLS"
+msgstr "СТОВПЦІ"
+
+msgid "SOURCE"
+msgstr "ДЖЕРЕЛО"
+
+msgid "DEST"
+msgstr "ЦІЛЬ"
+
+msgid "CONTROL"
+msgstr "СПОСІБ"
+
+msgid "TEXT"
+msgstr "ТЕКСТ"
+
+msgid "DIR"
+msgstr "КАТ"
+
+msgid "LABEL"
+msgstr "КОНТЕКСТ"
+
+msgid "LIST"
+msgstr "СПИСОК"
+
+msgid "MODE"
+msgstr "РЕЖИМ"
+
+msgid "USER"
+msgstr "КОРИСТУВАЧ"
+
+msgid "GROUP"
+msgstr "ГРУПА"
+
+msgid "PROGRAM"
+msgstr "ПРОГРАМА"

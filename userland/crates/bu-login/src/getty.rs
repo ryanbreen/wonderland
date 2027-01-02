@@ -578,7 +578,7 @@ fn return_terminal(fd: BorrowedFd<'_>, logs: &mut Logs) -> Result<(), String> {
         cmd: "logout",
     };
     if let Err(missed) = bu_accounts::log(root(), &record) {
-        logs.warn("auth log", &missed.why);
+        logs.warn("auth log", &missed.to_string());
     }
     Ok(())
 }

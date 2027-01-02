@@ -82,7 +82,7 @@ fn text(value: Option<&OsStr>) -> String {
     value
         .to_str()
         .map(str::to_owned)
-        .unwrap_or_else(|| bu_quote::diagnostic(value))
+        .unwrap_or_else(|| bu_quote::diagnostic(value).into())
 }
 /// A number that may be larger than any count: that is as good as the largest one.
 fn all_digits(text: &str) -> Option<u64> {
@@ -702,7 +702,7 @@ struct Watch<'a> {
     index: usize,
     unchanged: u64,
 }
-fn label(path: &OsStr) -> String {
+fn label(path: &OsStr) -> bu_quote::Quoted {
     if path == "-" {
         "'standard input'".into()
     } else {

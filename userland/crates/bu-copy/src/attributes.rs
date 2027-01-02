@@ -283,7 +283,7 @@ impl Engine {
 
     /// The name leads to nothing that can get attributes.
     pub(super) fn unreached(&self, dst: &Path, e: io::Error) -> io::Error {
-        failed(e, || format!("cannot access {}", self.shown(dst)))
+        failed(e, || failure::access(self.shown(dst)))
     }
 
     /// Whether a new file loses the list that it gets from its directory,
@@ -344,7 +344,7 @@ impl Engine {
 
     fn warn(&self, error: &io::Error) {
         if let Some(warn) = self.options.warn {
-            warn(message(error).unwrap_or_default());
+            warn(message(error).unwrap_or(&Message::default()));
         }
     }
 
@@ -408,7 +408,7 @@ impl Engine {
             let modified = (m.mtime(), m.mtime_nsec());
             if let Err(e) = to.set_times(accessed, modified) {
                 let e = failed(e, || {
-                    format!("preserving times for {}", self.shown(to.path))
+                    tr!("preserving times for %s", self.shown(to.path))
                 });
                 if !install && self.stage.is_none() {
                     return Err(self.unfinished(to, m, e));
@@ -490,7 +490,7 @@ impl Engine {
             return Ok(false);
         }
         let name = self.shown(to.path);
-        let e = failed(e, || format!("failed to preserve ownership for {name}"));
+        let e = failed(e, || tr!("failed to preserve ownership for %s", name));
         if self.stage.is_none() {
             return Err(self.unfinished(to, m, e));
         }
@@ -509,7 +509,7 @@ impl Engine {
         }
         let (moving, link) = (self.stage.is_some(), m.is_symlink());
         let mut errors: Vec<io::Error> = Vec::new();
-        let mut problem = |name: &[u8], e: io::Error, what: &dyn Fn() -> String| {
+        let mut problem = |name: &[u8], e: io::Error, what: &dyn Fn() -> Message| {
             let e = failed(e, what);
             if level == Xattr::Require || moving && !reserved(name, &e) {
                 errors.push(e);
@@ -535,7 +535,7 @@ impl Engine {
                 return Ok(())
             }
             Err(e) => {
-                problem(b"", e, &|| format!("listing attributes of {}", from()));
+                problem(b"", e, &|| tr!("listing attributes of %s", from()));
                 Cow::Borrowed(&[][..])
             }
         };
@@ -550,7 +550,7 @@ impl Engine {
             let value = match whole(|buffer| native::get(src, link, name, buffer)) {
                 Ok(value) => value,
                 Err(e) => {
-                    let what = || format!("getting attribute {shown} of {}", from());
+                    let what = || tr!("getting attribute %s of %s", shown, from());
                     problem(name, e, &what);
                     continue;
                 }
@@ -559,7 +559,7 @@ impl Engine {
                 Ok(()) => forked |= cfg!(target_os = "macos") && name == b"com.apple.ResourceFork",
                 Err(e) if unsupported(&e) => lost = Some(e),
                 Err(e) => {
-                    let what = || format!("setting attribute {shown} for {}", to());
+                    let what = || tr!("setting attribute %s for %s", shown, to());
                     problem(name, e, &what)
                 }
             }
@@ -572,28 +572,31 @@ impl Engine {
         if let Some(e) = lost {
             if moving {
                 self.warn(&failed(e, || {
-                    format!("the extended attributes of {} are lost", to())
+                    tr!("the extended attributes of %s are lost", to())
                 }));
             } else if level == Xattr::Require {
-                problem(b"", e, &|| format!("setting attributes for {}", to()));
+                problem(b"", e, &|| tr!("setting attributes for %s", to()));
             }
         }
         let Some(first) = errors.first() else {
             return Ok(());
         };
-        let texts: Vec<_> = errors.iter().filter_map(message).collect();
-        Err(said(first.kind(), texts.join("\n")))
+        let mut text = Message::default();
+        for one in errors.iter().filter_map(message) {
+            text.next_line();
+            text += one;
+        }
+        Err(said(first.kind(), text))
     }
 
     /// The permissions could not be changed.
     fn refused(&self, to: &Target, e: io::Error) -> io::Error {
         failed(e, || match self.options.operation {
             Operation::Install { .. } => {
-                format!("cannot change permissions of {}", self.shown(to.path))
+                tr!("cannot change permissions of %s", self.shown(to.path))
             }
             _ => {
-                let name = bu_quote::locale(&*self.name(to.path));
-                format!("preserving permissions for {name}")
+                tr!("preserving permissions for %s", bu_quote::marked(&*self.name(to.path)))
             }
         })
     }

@@ -1,4 +1,5 @@
 use crate::names::key;
+use bu_messages::tr;
 use bu_sys::{Entry as Place, Status};
 use std::{
     env,
@@ -74,16 +75,15 @@ impl Backup {
             .or_else(|| env::var_os("SIMPLE_BACKUP_SUFFIX"))
             .filter(|s| !s.is_empty() && !s.as_bytes().contains(&b'/'))
             .unwrap_or_else(|| "~".into());
-        let kind = if explicit {
-            "backup type"
-        } else {
-            "$VERSION_CONTROL"
+        let kind = match explicit {
+            true => tr!("backup type"),
+            false => "$VERSION_CONTROL".into(),
         };
         let method = method
             .or(control.as_deref())
             .filter(|method| !method.is_empty())
             .unwrap_or(OsStr::new("existing"));
-        Ok(match bu_choice::choose(kind, method, CONTROLS) {
+        Ok(match bu_choice::choose(&kind, method, CONTROLS) {
             Ok("none") => Self::None,
             Ok("simple") => Self::Simple(suffix),
             Ok("existing") => Self::Existing(suffix),

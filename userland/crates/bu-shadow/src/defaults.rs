@@ -29,12 +29,12 @@ pub fn changes(a: &Args) -> Result<bool> {
         let change = SETTINGS.iter().any(|(_, key, _)| *key == Some(option.name));
         any |= change;
         if !change && !matches!(option.name, "defaults" | "root" | "prefix") {
-            let text = format!("options -D and --{} conflict", option.name);
+            let text = named!("%s: options %s and %s conflict", "-D", Message::from("--") + option.name);
             return Err(Kind::Combination.with(text));
         }
     }
     if !a.0.operands.is_empty() {
-        return Err(Kind::Combination.with("options -D and a login conflict"));
+        return Err(Kind::Combination.with(tr!("options -D and a login conflict")));
     }
     Ok(any)
 }
@@ -67,7 +67,7 @@ fn checked(root: &Path, a: &Args, key: &str, value: &[u8]) -> Result<Vec<u8>> {
             let db = Db::load(root)?;
             edit::group_id(&db, value)?.to_string().into_bytes()
         }
-        "HOME" => absolute("base directory", value)?.to_vec(),
+        "HOME" => absolute(bad_base, value)?.to_vec(),
         "INACTIVE" => {
             edit::inactive(value)?;
             value.to_vec()
@@ -78,7 +78,7 @@ fn checked(root: &Path, a: &Args, key: &str, value: &[u8]) -> Result<Vec<u8>> {
         }
         _ => {
             if !value.is_empty() {
-                absolute("shell", value)?;
+                absolute(bad_shell, value)?;
                 edit::check_shell("useradd", edit::system_root(a, root), value);
             }
             value.to_vec()
@@ -97,7 +97,7 @@ pub fn change(root: &Path, a: &Args) -> Result<()> {
         }
         // A # would start a comment, and a line end another setting.
         if value.iter().any(|b| *b == b'#' || b.is_ascii_control()) {
-            return Err(Kind::Value.with(format!("invalid field '{}'", shown(value))));
+            return Err(Kind::Value.with(named!("%s: invalid field '%s'", shown(value))));
         }
     }
     let dir = root.join("etc/default");

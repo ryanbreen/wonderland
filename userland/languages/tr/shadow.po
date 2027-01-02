@@ -1,0 +1,413 @@
+# Turkish messages of Wonderland: useradd.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: tr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "missing account cleanup status"
+msgstr "hesap temizliğinin durumu eksik"
+
+msgid "account cleanup failed"
+msgstr "hesap temizlenemedi"
+
+msgid "%s: options %s and %s conflict"
+msgstr "%s: %s ve %s seçenekleri birlikte kullanılamaz"
+
+msgid "options -D and a login conflict"
+msgstr "-D seçeneği ve kullanıcı adı birlikte kullanılamaz"
+
+msgid "%s: invalid field '%s'"
+msgstr "%s: geçersiz alan “%s”"
+
+msgid "unsafe %s"
+msgstr "%s güvenli değil"
+
+msgid "%s: -K requires KEY=VALUE"
+msgstr "%s: -K AD=DEĞER ister"
+
+msgid "-K %s is not supported"
+msgstr "-K %s desteklenmiyor"
+
+msgid "configuration error - unknown item '%s' (notify administrator)"
+msgstr "yapılandırma hatası - bilinmeyen öğe “%s” (yöneticiye bildirin)"
+
+msgid "invalid %s '%s'"
+msgstr "geçersiz %s: “%s”"
+
+msgid "configuration error - cannot parse %s value: '%s'"
+msgstr "yapılandırma hatası - %s değeri anlaşılamıyor: “%s”"
+
+msgid "ID reserved or already in use"
+msgstr "Kimlik ayrılmış ya da zaten kullanılıyor"
+
+msgid "%s: Can't get unique UID (no more available UIDs)"
+msgstr "%s: Benzersiz UID bulunamıyor (boş UID kalmadı)"
+
+msgid "%s: Can't get unique GID (no more available GIDs)"
+msgstr "%s: Benzersiz GID bulunamıyor (boş GID kalmadı)"
+
+msgid "%s: invalid user ID '%s'"
+msgstr "%s: geçersiz kullanıcı kimliği “%s”"
+
+msgid "%s: invalid group ID '%s'"
+msgstr "%s: geçersiz grup kimliği “%s”"
+
+msgid "%s: invalid numeric argument '%s'"
+msgstr "%s: geçersiz sayı “%s”"
+
+msgid "%s: invalid comment '%s'"
+msgstr "%s: geçersiz açıklama “%s”"
+
+msgid "%s: invalid date '%s'"
+msgstr "%s: geçersiz tarih “%s”"
+
+msgid "%s: Warning: missing or non-executable shell '%s'"
+msgstr "%s: Uyarı: kabuk “%s” yok ya da çalıştırılamaz"
+
+msgid "WARNING: --badname is deprecated and will be removed"
+msgstr "UYARI: --badname eskidi ve kaldırılacak"
+
+msgid "%s: invalid user name '%s': use --badname to ignore"
+msgstr "%s: geçersiz kullanıcı adı “%s”: --badname buna izin verir"
+
+msgid "%s: invalid user name '%s'"
+msgstr "%s: geçersiz kullanıcı adı “%s”"
+
+msgid "%s: Can't get unique subordinate UID range"
+msgstr "%s: Benzersiz alt UID aralığı bulunamıyor"
+
+msgid "%s: Can't get unique subordinate GID range"
+msgstr "%s: Benzersiz alt GID aralığı bulunamıyor"
+
+msgid "%s: %s flag is only allowed with the %s flag"
+msgstr "%s: %s yalnız %s ile kullanılabilir"
+
+msgid "cannot create directory %s: %s"
+msgstr "dizin %s oluşturulamıyor: %s"
+
+msgid "warning: the home directory %s already exists."
+msgstr "uyarı: ev dizini %s zaten var."
+
+msgid "Not copying any file from skel directory into it."
+msgstr "İskelet dizininden içine hiçbir dosya kopyalanmıyor."
+
+msgid "the failed logins of the ID were not cleared: %s"
+msgstr "kimliğin başarısız girişleri sıfırlanmadı: %s"
+
+msgid "%s: warning: %s"
+msgstr "%s: uyarı: %s"
+
+msgid "%s: shadow passwords required for -e"
+msgstr "%s: -e için gölge parolalar gerekir"
+
+msgid "%s: shadow passwords required for -f"
+msgstr "%s: -f için gölge parolalar gerekir"
+
+msgid "%s: UID %lu is not unique"
+msgstr "%s: UID %lu benzersiz değil"
+
+msgid "%s: can't create user"
+msgstr "%s: kullanıcı oluşturulamıyor"
+
+msgid "%s warning: %s's uid %d is greater than SYS_UID_MAX %d"
+msgstr "%1$s uyarı: %2$s kullanıcısının UID değeri %3$d, SYS_UID_MAX %4$d değerinden büyük"
+
+msgid "%s warning: %s's uid %d outside of the UID_MIN %d and UID_MAX %d range."
+msgstr "%1$s uyarı: %2$s kullanıcısının UID değeri %3$d, UID_MIN %4$d ile UID_MAX %5$d aralığının dışında."
+
+msgid "%s: group %s exists - if you want to add this user to that group, use -g."
+msgstr "%s: grup %s var - kullanıcıyı o gruba eklemek için -g kullanın."
+
+msgid "%s: can't create group"
+msgstr "%s: grup oluşturulamıyor"
+
+msgid "%s: can't create subordinate user IDs"
+msgstr "%s: alt kullanıcı kimlikleri oluşturulamıyor"
+
+msgid "%s: can't create subordinate group IDs"
+msgstr "%s: alt grup kimlikleri oluşturulamıyor"
+
+msgid "%s: Permission denied."
+msgstr "%s: Erişim engellendi."
+
+msgid "%s: cannot lock %s; try again later."
+msgstr "%s: %s kilitlenemiyor; sonra yeniden deneyin."
+
+msgid "invalid number"
+msgstr "geçersiz sayı"
+
+msgid "invalid name"
+msgstr "geçersiz ad"
+
+msgid "%s: invalid group name '%s'"
+msgstr "%s: geçersiz grup adı “%s”"
+
+msgid "%s: invalid base directory '%s'"
+msgstr "%s: geçersiz taban dizini “%s”"
+
+msgid "%s: invalid home directory '%s'"
+msgstr "%s: geçersiz ev dizini “%s”"
+
+msgid "%s: invalid shell '%s'"
+msgstr "%s: geçersiz kabuk “%s”"
+
+msgid "invalid skeleton directory '%s'"
+msgstr "geçersiz iskelet dizini “%s”"
+
+msgid "choose one root"
+msgstr "tek bir kök dizin verin"
+
+msgid "%s: cannot access chroot directory %s: %s"
+msgstr "%s: chroot dizini %s erişilemiyor: %s"
+
+msgid "%s: -Z cannot be used with --prefix"
+msgstr "%s: -Z, --prefix ile kullanılamaz"
+
+msgid "%s: -Z requires SELinux enabled kernel"
+msgstr "%s: -Z için SELinux'lu bir çekirdek gerekir"
+
+msgid "Create an account, locked unless -p gives a password."
+msgstr "Hesap oluşturur; -p parola vermezse hesap kilitli olur."
+
+msgid "Create the home from the skeleton."
+msgstr "Ev dizinini iskeletten oluştur."
+
+msgid "Set the login shell."
+msgstr "Giriş kabuğunu ayarla."
+
+msgid "Set comma-separated supplementary groups."
+msgstr "Virgülle ayrılmış ek grupları ayarla."
+
+msgid "Select the user ID."
+msgstr "Kullanıcı kimliğini seç."
+
+msgid "Set the home path."
+msgstr "Ev dizininin yolunu ayarla."
+
+msgid "Allocate in the system ID range."
+msgstr "Kimliği sistem aralığından al."
+
+msgid "Set the account comment."
+msgstr "Hesap açıklamasını ayarla."
+
+msgid "Select a primary group."
+msgstr "Ana grubu seç."
+
+msgid "Set the expiry day or clear with -1."
+msgstr "Bitiş gününü ayarla ya da -1 ile kaldır."
+
+msgid "Leave the filesystem unchanged."
+msgstr "Dosya sistemini değiştirme."
+
+msgid "Edit a caller-owned offline database."
+msgstr "Çağıranın çevrimdışı veritabanını düzenle."
+
+msgid "Create a same-named private group."
+msgstr "Aynı adda özel grup oluştur."
+
+msgid "Resolve account paths under DIR."
+msgstr "Hesap yollarını DİZİN altında ara."
+
+msgid "Use the default group and create none."
+msgstr "Varsayılan grubu kullan, grup oluşturma."
+
+msgid "Accept a user ID that is in use, with -u."
+msgstr "-u ile, kullanımda olan kullanıcı kimliğini kabul et."
+
+msgid "Set the password field."
+msgstr "Parola alanını ayarla."
+
+msgid "Set the days from password expiry to a locked account."
+msgstr "Parolanın bitişinden hesabın kilitlenmesine dek geçecek günleri ayarla."
+
+msgid "Put the home in DIR."
+msgstr "Ev dizinini DİZİN içine koy."
+
+msgid "Take the files of a new home from DIR, with -m."
+msgstr "-m ile, yeni ev dizininin dosyalarını DİZİN'den al."
+
+msgid "Replace a setting of login.defs."
+msgstr "login.defs içindeki bir ayarı değiştir."
+
+msgid "Keep the count of failed logins of the user ID."
+msgstr "Kullanıcı kimliğinin başarısız giriş sayısını koru."
+
+msgid "Give a system account subordinate IDs too."
+msgstr "Sistem hesabına da alt kimlikler ver."
+
+msgid "Print the defaults, or change them with -b, -e, -f, -g, and -s."
+msgstr "Varsayılanları göster ya da -b, -e, -f, -g ve -s ile değiştir."
+
+msgid "Refused: there is no SELinux."
+msgstr "Reddedilir: SELinux yok."
+
+msgid "Accept a name that new accounts do not get."
+msgstr "Yeni hesapların almadığı bir adı kabul et."
+
+msgid "Print the program version."
+msgstr "Program sürümünü göster."
+
+msgid "Show usage."
+msgstr "Kullanımı göster."
+
+msgid "%s, so the name or the ID can be another account's too"
+msgstr "%s, bu yüzden ad ya da kimlik başka bir hesabın da olabilir"
+
+msgid "invalid root"
+msgstr "geçersiz kök dizin"
+
+msgid "unsafe root directory"
+msgstr "güvensiz kök dizin"
+
+msgid "%s has more than one entry of '%s', which %s can repair"
+msgstr "%s içinde “%s” için birden çok girdi var; %s bunu onarabilir"
+
+msgid "invalid field in the %s entry of '%s'"
+msgstr "%s girdisinde geçersiz alan: “%s”"
+
+msgid "%s: group '%s' does not exist"
+msgstr "%s: grup “%s” yok"
+
+msgid "%s: user '%s' does not exist"
+msgstr "%s: kullanıcı “%s” yok"
+
+msgid "%s: group '%s' already exists"
+msgstr "%s: grup “%s” zaten var"
+
+msgid "%s: user '%s' already exists"
+msgstr "%s: kullanıcı “%s” zaten var"
+
+msgid "%s takes the name out"
+msgstr "%s adı çıkarır"
+
+msgid "only gshadow has that group, and grpconv takes it out"
+msgstr "o grup yalnız gshadow içinde var, grpconv onu çıkarır"
+
+msgid "group '%s' still names '%s', and the account would get its rights; %s"
+msgstr "grup “%s” hâlâ “%s” adını içeriyor ve hesap onun haklarını alırdı; %s"
+
+msgid "missing original database"
+msgstr "özgün veritabanı eksik"
+
+msgid "account database changed"
+msgstr "hesap veritabanı değişti"
+
+msgid "invalid home"
+msgstr "geçersiz ev dizini"
+
+msgid "unsafe mail directory"
+msgstr "güvensiz posta dizini"
+
+msgid "the saved files are not those that the account journal lists"
+msgstr "saklanan dosyalar hesap günlüğünün listeledikleri değil"
+
+msgid "cannot acquire %s: %s"
+msgstr "%s alınamıyor: %s"
+
+msgid "cannot replace lock %s: %s"
+msgstr "kilit %s değiştirilemiyor: %s"
+
+msgid "lock %s is not a file"
+msgstr "kilit %s bir dosya değil"
+
+msgid "existing lock file %s without a PID"
+msgstr "var olan kilit dosyası %s PID içermiyor"
+
+msgid "existing lock file %s with an invalid PID '%s'"
+msgstr "var olan kilit dosyası %s geçersiz PID “%s” içeriyor"
+
+msgid "lock %s already used by PID %lu"
+msgstr "kilit %s zaten PID %lu tarafından kullanılıyor"
+
+msgid "%s changed in the meantime"
+msgstr "%s bu arada değişti"
+
+msgid "%s is not as it was written"
+msgstr "%s yazıldığı gibi değil"
+
+msgid "the old %s is not kept as %s: %s"
+msgstr "eski %s, %s olarak saklanmadı: %s"
+
+msgid "a lock file of a lost edit is missing"
+msgstr "yitik bir düzenlemenin kilit dosyası eksik"
+
+msgid "%s changed after a lost edit"
+msgstr "%s yitik bir düzenlemeden sonra değişti"
+
+msgid "%s is not as it was restored"
+msgstr "%s geri yüklendiği gibi değil"
+
+msgid "the saved copy of %s is missing"
+msgstr "%s saklanan kopyası eksik"
+
+msgid "%s is not the same as its saved copy"
+msgstr "%s saklanan kopyasıyla aynı değil"
+
+msgid "the account journal does not have one state file"
+msgstr "hesap günlüğünde tam bir durum dosyası yok"
+
+msgid "the account journal is not a directory"
+msgstr "hesap günlüğü bir dizin değil"
+
+msgid "%s; the account journal is in %s"
+msgstr "%s; hesap günlüğü burada: %s"
+
+msgid "unsafe %s ownership, type, link count, or mode"
+msgstr "%s sahibi, türü, bağ sayısı ya da kipi güvensiz"
+
+msgid "root required"
+msgstr "root yetkisi gerekli"
+
+msgid "password lock changed during open"
+msgstr "parola kilidi açılış sırasında değişti"
+
+msgid "account database changed during open"
+msgstr "hesap veritabanı açılış sırasında değişti"
+
+msgid "failed to restore %s: %s"
+msgstr "%s geri yüklenemedi: %s"
+
+msgid "invalid account file"
+msgstr "geçersiz hesap dosyası"
+
+msgid "cannot check processes: %s"
+msgstr "süreçler denetlenemiyor: %s"
+
+msgid "skeleton nesting exceeds 64 directories"
+msgstr "iskelet 64 dizinden derin"
+
+msgid "unsafe skeleton directory"
+msgstr "güvensiz iskelet dizini"
+
+msgid "unsafe skeleton entry"
+msgstr "iskelette güvensiz girdi"
+
+msgid "special files in a skeleton are refused"
+msgstr "iskeletteki özel dosyalar reddedilir"
+
+msgid "no record of this in the auth log: %s"
+msgstr "kimlik doğrulama günlüğünde bunun kaydı yok: %s"
+
+msgid "unsafe home parent"
+msgstr "güvensiz üst ev dizini"
+
+msgid "OPTIONS"
+msgstr "SEÇENEKLER"
+
+msgid "LOGIN"
+msgstr "HESAP"
+
+msgid "PATH"
+msgstr "YOL"
+
+msgid "DATE"
+msgstr "TARİH"
+
+msgid "HASH"
+msgstr "ÖZET"
+
+msgid "DAYS"
+msgstr "GÜN"

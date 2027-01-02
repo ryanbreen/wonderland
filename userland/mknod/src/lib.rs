@@ -2,7 +2,6 @@
 mod mode;
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
-use bu_quote::Style;
 use std::ffi::OsStr;
 use std::path::Path;
 use std::process::ExitCode;
@@ -99,8 +98,7 @@ pub fn run_with_args(
             let quoted = if fifo {
                 bu_quote::diagnostic(path)
             } else {
-                String::from_utf8(Style::ShellEscape.quote_bytes(path.as_encoded_bytes()))
-                    .expect("shell escape quotes malformed bytes")
+                bu_quote::plain(path)
             };
             status = diag.error(format!("{prefix}{quoted}: {reason}"), 1);
         }

@@ -10,7 +10,7 @@
 //! 3. `take_identity`: supplementary groups, then the group IDs, then the user
 //!    IDs, each read back; for a target other than root, regaining uid 0 must
 //!    then fail.
-use bu_accounts::{master, parse, today, Account, Database, Result};
+use bu_accounts::{master, parse, today, Account, Database};
 use bu_sys::accounts::{class, session as sys};
 pub use bu_sys::accounts::session::{become_root, caller_uid, groups, real_uid, Secret};
 use std::{
@@ -23,6 +23,9 @@ use std::{
     },
     path::Path,
 };
+
+/// The commands here do not speak the user's language yet.
+type Result<T> = std::result::Result<T, String>;
 
 /// The group that owns terminals, tty.
 pub const TTY_GROUP: u32 = if cfg!(target_os = "freebsd") { 4 } else { 5 };

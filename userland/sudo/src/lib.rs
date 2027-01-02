@@ -686,10 +686,11 @@ impl Call<'_> {
             return Ok(());
         };
         if !missed.elsewhere {
-            return Err(format!("auth log: {missed}"));
+            let start = bu_diag::Message::from("auth log: ");
+            return Err(start + missed.why);
         }
         if !self.elsewhere.replace(true) {
-            say(&[b"unable to write log file ", missed.why.as_bytes()]);
+            say(&[b"unable to write log file ", &missed.why]);
         }
         Ok(())
     }
@@ -1628,7 +1629,7 @@ impl Call<'_> {
     /// Record a call that the rules allow. Without a record it does
     /// not go on.
     fn allowed(&self) -> Result<(), u8> {
-        self.log(None).map_err(|why| fail(&[why.as_bytes()]))?;
+        self.log(None).map_err(|why| fail(&[&why]))?;
         self.tell(Matter::Allowed, None);
         if self.unlogged.get() && !self.defaults.ignore_logfile_errors {
             return Err(1);
@@ -2079,7 +2080,7 @@ impl Call<'_> {
                 }
                 let logged = self.log(Some(code.word()));
                 talk.wait_out();
-                logged.map_err(|why| fail(&[why.as_bytes()]))?;
+                logged.map_err(|why| fail(&[&why]))?;
                 let again = matches!(code, Code::AuthErr | Code::PermDenied | Code::MaxTries | Code::AuthinfoUnavail);
                 if !again {
                     fail(&[b"PAM authentication error: ", code.text().as_bytes()]);
@@ -2111,7 +2112,7 @@ impl Call<'_> {
                 };
                 let logged = self.log(Some(&why.replace(' ', "-")));
                 unblock.restore().map_err(error)?;
-                logged.map_err(|why| fail(&[why.as_bytes()]))?;
+                logged.map_err(|why| fail(&[&why]))?;
                 if [su::EXPIRED, su::LAPSED].contains(&&*why) {
                     fail(&[LOCKED]);
                     return Err(fail(&[REQUIRED]));

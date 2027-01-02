@@ -11,12 +11,13 @@
 # The programs go to a new folder in DIR first, and when all are there, each takes its place in one
 # step. If this is cut off, run it again, which does the rest.
 # On Linux the programs are static. Elsewhere they are for the system that this runs on.
-# rustup target add TARGET brings what a static program needs. On a Linux without cc, the build
-# needs the musl target of this machine's own processor too.
+# rustup target add TARGET brings what a static program needs. On Linux the build needs the musl
+# target of this machine's own processor too, for a program that runs during it.
 # A command's second name, such as mkfs.ext4 for mkfs-ext4, is a link to its program.
 # The names that systems install set-user-ID or set-group-ID are left out, unless --privileged
 # asks for them. For macOS, so are the object tools, unless --object-tools does, and the names that
 # macOS needs for itself, such as sysctl and ifconfig, unless --system-names does.
+# The folder languages has what some of them say in other languages (docs/translations.md).
 # --original-names adds nginx and certbot, as links to teapot and waxseal.
 # --tests adds the folder examples on Linux, with a program that only strace's tests run.
 # It fails if a program names a folder of this machine (build-paths.sh).
@@ -92,9 +93,11 @@ state() (
 in_the_way() {
     there=$(state "$dir" "$1") || fail "$dir has files that cannot be read"
     other=$(echo "$there" | grep -vxF -e "$2" | cut -d ' ' -f 3-) || :
-    if [ -L "$dir/examples" ] || { [ -e "$dir/examples" ] && [ ! -d "$dir/examples" ]; }; then
-        [ -z "$examples" ] || other="$other examples"
-    fi
+    for folder in $folders; do
+        if [ -L "$dir/$folder" ] || { [ -e "$dir/$folder" ] && [ ! -d "$dir/$folder" ]; }; then
+            other="$other $folder"
+        fi
+    done
     [ -z "$other" ] || fail "these files in $dir are not from this script, or have changed since, and are in the way. Move them first:" $other
 }
 
@@ -114,21 +117,27 @@ left=
 for name in $left; do names=$(echo "$names" | grep -vxF -e "$name"); done
 links=$(listed link; [ -z "$originals" ] || listed original)
 case $tests$target in yes*linux*) examples=examples/calls ;; *) examples= ;; esac
+folders="languages ${examples:+examples}"
 all="$names $(echo "$links" | cut -f 1) $examples"
 in_the_way "$all" "$had"
 
 # The folder is named, because CARGO_TARGET_DIR or a configuration of Cargo can set another one, and
 # older programs would be copied from this one then.
-set -- --manifest-path userland/Cargo.toml --target-dir userland/target --release --locked
+common="--manifest-path userland/Cargo.toml --target-dir userland/target --release --locked"
+set -- $common
 [ -z "$target" ] || set -- "$@" --target "$target"
+# The program that makes the files of the languages runs here, so it is built for this machine.
+here=
+if [ "$(uname)" = Linux ]; then
+    own=$(uname -m)-unknown-linux-musl
+    [ -d "$(rustc --print target-libdir --target "$own")" ] || fail "the build needs this first: rustup target add $own"
+    here="--target $own --config .cargo/static.toml"
+fi
 case $target in *-linux-musl)
     if [ "$(uname)" != Linux ] || command -v cc >/dev/null; then
         set -- "$@" --config "target.$target.linker='rust-lld'"
     else
         # Without cc, the small programs that run during the build are static too.
-        own=$(uname -m)-unknown-linux-musl
-        [ -d "$(rustc --print target-libdir --target "$own")" ] ||
-            fail "without cc, the build needs this first: rustup target add $own"
         set -- "$@" --config .cargo/static.toml
     fi ;;
 esac
@@ -189,14 +198,17 @@ if [ -z "${CARGO_BUILD_JOBS:-}" ] && [ -r /proc/meminfo ]; then
         echo "Building $jobs at once, for the memory that is free. CARGO_BUILD_JOBS sets another number."
     fi
 fi
+rm -rf userland/target/languages
+cargo run $common $here -p bu-languages -- userland/languages userland/target/languages
+all="$all $(cd userland/target && echo languages/*)"
+in_the_way "$all" "$had"
 cargo build "$@" $(printf ' -p %s' $names)
-
 if [ -n "$examples" ]; then cargo build "$@" -p bu-sys --example calls; fi
 
 new=$(mktemp -d "$dir/.wonderland-new.XXXXXX")
 clear_up() {
     (cd "$new" && rm -f .list $all)
-    [ ! -d "$new/examples" ] || rmdir "$new/examples"
+    for folder in $folders; do [ ! -d "$new/$folder" ] || rmdir "$new/$folder"; done
     rmdir "$new"
 }
 trap clear_up EXIT
@@ -206,6 +218,7 @@ trap 'exit 141' PIPE
 trap 'exit 143' TERM
 built=userland/target/${target:+$target/}release
 (cd "$built" && cp $names "$new/")
+cp -R userland/target/languages "$new/"
 if [ -n "$examples" ]; then
     mkdir "$new/examples"
     cp "$built/$examples" "$new/$examples"
@@ -222,10 +235,10 @@ write "$head
 $open
 $made
 $old"
-if [ -n "$examples" ]; then
-    [ -d "$dir/examples" ] || mkdir "$dir/examples"
-    mv -f "$new/$examples" "$dir/$examples"
-fi
+for folder in $folders; do
+    [ -d "$dir/$folder" ] || mkdir "$dir/$folder"
+    mv -f "$new/$folder"/* "$dir/$folder/"
+done
 (cd "$new" && mv -f $(echo $all | tr ' ' '\n' | grep -v /) "$dir/")
 gone=$(echo "$old" | cut -d ' ' -f 3 | grep -vxF -e "$(echo "$made" | cut -d ' ' -f 3)" | sort -u) || :
 state "$dir" "$gone" | while read -r line; do

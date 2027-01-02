@@ -51,6 +51,11 @@ Install a file with mode 755 unless another mode is given. In directory mode eve
 - **`--debug`**\
   Report each operation as `-v` does, and add how the contents were copied. With `--debug` install copies with plain reads and writes, so that line always says no.
 
+## Environment
+
+- **`LC_ALL`**, **`LC_MESSAGES`**, **`LANG`**, **`LANGUAGE`**\
+  The first of `LC_ALL`, `LC_MESSAGES`, and LANG that is not empty names the language of messages and of `--help`. LANGUAGE can then name several, as in de:fr, and they are tried in turn. Messages are in English in C, POSIX, C.UTF-8, and English, and where no translation is installed. `--version` and this page are always in English.
+
 ## Limits
 
 On FreeBSD and macOS a new directory always takes the group of its parent, and so does everything made in it. A set-group-ID bit of the parent has no meaning there, and a directory that install makes does not get it.

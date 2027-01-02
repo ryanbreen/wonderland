@@ -386,6 +386,10 @@ Some of these commands are big programs in their own right:
   FreeBSD, that takes [one more file](#build). **`iconv`** converts Japanese, Chinese, and
   Korean character sets, such as Shift_JIS, GB18030, Big5, and EUC-KR, and the sets of older
   systems, such as EBCDIC, the code pages of DOS, and those of the Macintosh.
+- **`ls`**, **`cp`**, **`mv`**, **`install`**, **`grep`**, **`make`**, **`wget`**, and **`useradd`** speak the
+  language of your locale: German, Spanish, French, Italian, Brazilian Portuguese, Dutch, Polish, Russian,
+  Ukrainian, Turkish, Japanese, Korean, and simplified or traditional Chinese. The other commands are being brought
+  over, and [docs/translations.md](docs/translations.md) says how, and how to correct a word.
 - **`sort`** sorts large inputs in several threads. Their number does not change the output.
 - **`man`** and **`groff`** format pages, mdoc pages included, with tables, equations, and
   pictures, by a roff formatter written here. They write for a terminal, PostScript, PDF, and
@@ -624,6 +628,9 @@ sudo install -m 644 userland/data/collation/orders /usr/local/share/wonderland/o
 To use it without installing it, set `WONDERLAND_ORDERS` to its path. On Breenix it is
 `/usr/share/wonderland/orders`. Linux uses the tables of its own locales. The page
 [`sort(1)`](docs/commands/sort.md) says how the two orders differ.
+
+DIR also gets a folder `languages`, where the commands beside it find
+[their translations](docs/translations.md#install-the-languages).
 
 On macOS, `ar`, `nm`, `objcopy`, `objdump`, `ranlib`, `readelf`, `size`, and `strip` are
 left out too, unless you add `--object-tools`. They handle ELF files. Apple's linker rejects

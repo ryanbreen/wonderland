@@ -1,0 +1,413 @@
+# Traditional Chinese messages of Wonderland: useradd.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: zh_TW\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "missing account cleanup status"
+msgstr "缺少帳號清理的狀態"
+
+msgid "account cleanup failed"
+msgstr "帳號清理失敗"
+
+msgid "%s: options %s and %s conflict"
+msgstr "%s: 選項 %s 和 %s 不能同時使用"
+
+msgid "options -D and a login conflict"
+msgstr "選項 -D 和使用者名稱不能同時使用"
+
+msgid "%s: invalid field '%s'"
+msgstr "%s: 欄位「%s」無效"
+
+msgid "unsafe %s"
+msgstr "%s 不安全"
+
+msgid "%s: -K requires KEY=VALUE"
+msgstr "%s: -K 需要 名稱=值"
+
+msgid "-K %s is not supported"
+msgstr "不支援 -K %s"
+
+msgid "configuration error - unknown item '%s' (notify administrator)"
+msgstr "設定錯誤 - 不明的項目「%s」(請通知管理員)"
+
+msgid "invalid %s '%s'"
+msgstr "%s 無效: 「%s」"
+
+msgid "configuration error - cannot parse %s value: '%s'"
+msgstr "設定錯誤 - 無法解析 %s 的值: 「%s」"
+
+msgid "ID reserved or already in use"
+msgstr "ID 已保留或已使用中"
+
+msgid "%s: Can't get unique UID (no more available UIDs)"
+msgstr "%s: 找不到唯一的 UID (沒有可用的 UID)"
+
+msgid "%s: Can't get unique GID (no more available GIDs)"
+msgstr "%s: 找不到唯一的 GID (沒有可用的 GID)"
+
+msgid "%s: invalid user ID '%s'"
+msgstr "%s: 使用者 ID「%s」無效"
+
+msgid "%s: invalid group ID '%s'"
+msgstr "%s: 群組 ID「%s」無效"
+
+msgid "%s: invalid numeric argument '%s'"
+msgstr "%s: 數字「%s」無效"
+
+msgid "%s: invalid comment '%s'"
+msgstr "%s: 註解「%s」無效"
+
+msgid "%s: invalid date '%s'"
+msgstr "%s: 日期「%s」無效"
+
+msgid "%s: Warning: missing or non-executable shell '%s'"
+msgstr "%s: 警告: shell「%s」不存在或無法執行"
+
+msgid "WARNING: --badname is deprecated and will be removed"
+msgstr "警告: --badname 已過時，將被移除"
+
+msgid "%s: invalid user name '%s': use --badname to ignore"
+msgstr "%s: 使用者名稱「%s」無效: 使用 --badname 可以允許它"
+
+msgid "%s: invalid user name '%s'"
+msgstr "%s: 使用者名稱「%s」無效"
+
+msgid "%s: Can't get unique subordinate UID range"
+msgstr "%s: 找不到唯一的從屬 UID 範圍"
+
+msgid "%s: Can't get unique subordinate GID range"
+msgstr "%s: 找不到唯一的從屬 GID 範圍"
+
+msgid "%s: %s flag is only allowed with the %s flag"
+msgstr "%s: %s 只能與 %s 一起使用"
+
+msgid "cannot create directory %s: %s"
+msgstr "無法建立目錄 %s: %s"
+
+msgid "warning: the home directory %s already exists."
+msgstr "警告: 家目錄 %s 已存在。"
+
+msgid "Not copying any file from skel directory into it."
+msgstr "不從骨架目錄複製任何檔案到其中。"
+
+msgid "the failed logins of the ID were not cleared: %s"
+msgstr "沒有重設該 ID 的登入失敗次數: %s"
+
+msgid "%s: warning: %s"
+msgstr "%s: 警告: %s"
+
+msgid "%s: shadow passwords required for -e"
+msgstr "%s: -e 需要影子密碼"
+
+msgid "%s: shadow passwords required for -f"
+msgstr "%s: -f 需要影子密碼"
+
+msgid "%s: UID %lu is not unique"
+msgstr "%s: UID %lu 不是唯一的"
+
+msgid "%s: can't create user"
+msgstr "%s: 無法建立使用者"
+
+msgid "%s warning: %s's uid %d is greater than SYS_UID_MAX %d"
+msgstr "%1$s 警告: %2$s 的 UID %3$d 大於 SYS_UID_MAX %4$d"
+
+msgid "%s warning: %s's uid %d outside of the UID_MIN %d and UID_MAX %d range."
+msgstr "%1$s 警告: %2$s 的 UID %3$d 不在 UID_MIN %4$d 到 UID_MAX %5$d 的範圍內。"
+
+msgid "%s: group %s exists - if you want to add this user to that group, use -g."
+msgstr "%s: 群組 %s 已存在 - 要把使用者加入該群組，請用 -g。"
+
+msgid "%s: can't create group"
+msgstr "%s: 無法建立群組"
+
+msgid "%s: can't create subordinate user IDs"
+msgstr "%s: 無法建立從屬使用者 ID"
+
+msgid "%s: can't create subordinate group IDs"
+msgstr "%s: 無法建立從屬群組 ID"
+
+msgid "%s: Permission denied."
+msgstr "%s: 權限不足。"
+
+msgid "%s: cannot lock %s; try again later."
+msgstr "%s: 無法鎖定 %s；請稍後再試。"
+
+msgid "invalid number"
+msgstr "數字無效"
+
+msgid "invalid name"
+msgstr "名稱無效"
+
+msgid "%s: invalid group name '%s'"
+msgstr "%s: 群組名稱「%s」無效"
+
+msgid "%s: invalid base directory '%s'"
+msgstr "%s: 基準目錄「%s」無效"
+
+msgid "%s: invalid home directory '%s'"
+msgstr "%s: 家目錄「%s」無效"
+
+msgid "%s: invalid shell '%s'"
+msgstr "%s: shell「%s」無效"
+
+msgid "invalid skeleton directory '%s'"
+msgstr "骨架目錄「%s」無效"
+
+msgid "choose one root"
+msgstr "請只給一個根目錄"
+
+msgid "%s: cannot access chroot directory %s: %s"
+msgstr "%s: 無法存取 chroot 目錄 %s: %s"
+
+msgid "%s: -Z cannot be used with --prefix"
+msgstr "%s: -Z 不能與 --prefix 一起使用"
+
+msgid "%s: -Z requires SELinux enabled kernel"
+msgstr "%s: -Z 需要有 SELinux 的核心"
+
+msgid "Create an account, locked unless -p gives a password."
+msgstr "建立帳號；如果沒有用 -p 給密碼，帳號會被鎖定。"
+
+msgid "Create the home from the skeleton."
+msgstr "由骨架建立家目錄。"
+
+msgid "Set the login shell."
+msgstr "設定登入 shell。"
+
+msgid "Set comma-separated supplementary groups."
+msgstr "設定以逗號分隔的附加群組。"
+
+msgid "Select the user ID."
+msgstr "選擇使用者 ID。"
+
+msgid "Set the home path."
+msgstr "設定家目錄的路徑。"
+
+msgid "Allocate in the system ID range."
+msgstr "從系統範圍內取 ID。"
+
+msgid "Set the account comment."
+msgstr "設定帳號註解。"
+
+msgid "Select a primary group."
+msgstr "選擇主要群組。"
+
+msgid "Set the expiry day or clear with -1."
+msgstr "設定到期日，或用 -1 取消。"
+
+msgid "Leave the filesystem unchanged."
+msgstr "不變更檔案系統。"
+
+msgid "Edit a caller-owned offline database."
+msgstr "編輯呼叫者自己的離線資料庫。"
+
+msgid "Create a same-named private group."
+msgstr "建立同名的私有群組。"
+
+msgid "Resolve account paths under DIR."
+msgstr "在「DIR」下尋找帳號路徑。"
+
+msgid "Use the default group and create none."
+msgstr "使用預設群組，不建立群組。"
+
+msgid "Accept a user ID that is in use, with -u."
+msgstr "與 -u 一起使用時，接受已使用中的使用者 ID。"
+
+msgid "Set the password field."
+msgstr "設定密碼欄位。"
+
+msgid "Set the days from password expiry to a locked account."
+msgstr "設定從密碼到期到帳號鎖定的天數。"
+
+msgid "Put the home in DIR."
+msgstr "把家目錄放在「DIR」中。"
+
+msgid "Take the files of a new home from DIR, with -m."
+msgstr "與 -m 一起使用時，從「DIR」取新家目錄的檔案。"
+
+msgid "Replace a setting of login.defs."
+msgstr "取代 login.defs 中的一項設定。"
+
+msgid "Keep the count of failed logins of the user ID."
+msgstr "保留該使用者 ID 的登入失敗次數。"
+
+msgid "Give a system account subordinate IDs too."
+msgstr "也給系統帳號分配從屬 ID。"
+
+msgid "Print the defaults, or change them with -b, -e, -f, -g, and -s."
+msgstr "顯示預設值，或用 -b、-e、-f、-g 和 -s 變更。"
+
+msgid "Refused: there is no SELinux."
+msgstr "會被拒絕: 沒有 SELinux。"
+
+msgid "Accept a name that new accounts do not get."
+msgstr "接受新帳號不能使用的名稱。"
+
+msgid "Print the program version."
+msgstr "顯示程式版本。"
+
+msgid "Show usage."
+msgstr "顯示用法。"
+
+msgid "%s, so the name or the ID can be another account's too"
+msgstr "%s，因此另一個帳號也可能有此名稱或 ID"
+
+msgid "invalid root"
+msgstr "根目錄無效"
+
+msgid "unsafe root directory"
+msgstr "根目錄不安全"
+
+msgid "%s has more than one entry of '%s', which %s can repair"
+msgstr "%s 中有多個「%s」項目；%s 可以修復"
+
+msgid "invalid field in the %s entry of '%s'"
+msgstr "%s 中「%s」項目的欄位無效"
+
+msgid "%s: group '%s' does not exist"
+msgstr "%s: 群組「%s」不存在"
+
+msgid "%s: user '%s' does not exist"
+msgstr "%s: 使用者「%s」不存在"
+
+msgid "%s: group '%s' already exists"
+msgstr "%s: 群組「%s」已存在"
+
+msgid "%s: user '%s' already exists"
+msgstr "%s: 使用者「%s」已存在"
+
+msgid "%s takes the name out"
+msgstr "%s 會去掉該名稱"
+
+msgid "only gshadow has that group, and grpconv takes it out"
+msgstr "該群組只在 gshadow 中，grpconv 會去掉它"
+
+msgid "group '%s' still names '%s', and the account would get its rights; %s"
+msgstr "群組「%s」中仍有「%s」，帳號會得到它的權限；%s"
+
+msgid "missing original database"
+msgstr "缺少原來的資料庫"
+
+msgid "account database changed"
+msgstr "帳號資料庫已變更"
+
+msgid "invalid home"
+msgstr "家目錄無效"
+
+msgid "unsafe mail directory"
+msgstr "郵件目錄不安全"
+
+msgid "the saved files are not those that the account journal lists"
+msgstr "儲存的檔案與帳號日誌所列的不同"
+
+msgid "cannot acquire %s: %s"
+msgstr "無法取得 %s: %s"
+
+msgid "cannot replace lock %s: %s"
+msgstr "無法取代鎖 %s: %s"
+
+msgid "lock %s is not a file"
+msgstr "鎖 %s 不是檔案"
+
+msgid "existing lock file %s without a PID"
+msgstr "既有的鎖定檔 %s 沒有 PID"
+
+msgid "existing lock file %s with an invalid PID '%s'"
+msgstr "既有的鎖定檔 %s 的 PID「%s」無效"
+
+msgid "lock %s already used by PID %lu"
+msgstr "鎖 %s 已被 PID %lu 使用"
+
+msgid "%s changed in the meantime"
+msgstr "%s 在此期間變更了"
+
+msgid "%s is not as it was written"
+msgstr "%s 與寫入時不同"
+
+msgid "the old %s is not kept as %s: %s"
+msgstr "以前的 %s 沒有儲存為 %s: %s"
+
+msgid "a lock file of a lost edit is missing"
+msgstr "缺少遺失的編輯的鎖定檔"
+
+msgid "%s changed after a lost edit"
+msgstr "%s 在遺失的編輯之後變更了"
+
+msgid "%s is not as it was restored"
+msgstr "%s 與還原時不同"
+
+msgid "the saved copy of %s is missing"
+msgstr "缺少 %s 的儲存副本"
+
+msgid "%s is not the same as its saved copy"
+msgstr "%s 與儲存的副本不同"
+
+msgid "the account journal does not have one state file"
+msgstr "帳號日誌中的狀態檔不是剛好一個"
+
+msgid "the account journal is not a directory"
+msgstr "帳號日誌不是目錄"
+
+msgid "%s; the account journal is in %s"
+msgstr "%s；帳號日誌在 %s"
+
+msgid "unsafe %s ownership, type, link count, or mode"
+msgstr "%s 的擁有者、類型、連結數或模式不安全"
+
+msgid "root required"
+msgstr "需要 root 權限"
+
+msgid "password lock changed during open"
+msgstr "密碼鎖在開啟期間變更了"
+
+msgid "account database changed during open"
+msgstr "帳號資料庫在開啟期間變更了"
+
+msgid "failed to restore %s: %s"
+msgstr "無法還原 %s: %s"
+
+msgid "invalid account file"
+msgstr "帳號檔案無效"
+
+msgid "cannot check processes: %s"
+msgstr "無法檢查行程: %s"
+
+msgid "skeleton nesting exceeds 64 directories"
+msgstr "骨架超過 64 層目錄"
+
+msgid "unsafe skeleton directory"
+msgstr "骨架目錄不安全"
+
+msgid "unsafe skeleton entry"
+msgstr "骨架中有不安全的項目"
+
+msgid "special files in a skeleton are refused"
+msgstr "拒絕骨架中的特殊檔案"
+
+msgid "no record of this in the auth log: %s"
+msgstr "身分驗證日誌中沒有此記錄: %s"
+
+msgid "unsafe home parent"
+msgstr "上層家目錄不安全"
+
+msgid "OPTIONS"
+msgstr "選項"
+
+msgid "LOGIN"
+msgstr "帳號"
+
+msgid "PATH"
+msgstr "路徑"
+
+msgid "DATE"
+msgstr "日期"
+
+msgid "HASH"
+msgstr "雜湊"
+
+msgid "DAYS"
+msgstr "天數"

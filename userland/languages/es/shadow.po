@@ -1,0 +1,413 @@
+# Spanish messages of Wonderland: useradd.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: es\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "missing account cleanup status"
+msgstr "falta el estado de la limpieza de la cuenta"
+
+msgid "account cleanup failed"
+msgstr "falló la limpieza de la cuenta"
+
+msgid "%s: options %s and %s conflict"
+msgstr "%s: las opciones %s y %s se excluyen"
+
+msgid "options -D and a login conflict"
+msgstr "la opción -D y un nombre de usuario se excluyen"
+
+msgid "%s: invalid field '%s'"
+msgstr "%s: campo «%s» no válido"
+
+msgid "unsafe %s"
+msgstr "%s no es seguro"
+
+msgid "%s: -K requires KEY=VALUE"
+msgstr "%s: -K exige NOMBRE=VALOR"
+
+msgid "-K %s is not supported"
+msgstr "-K %s no se admite"
+
+msgid "configuration error - unknown item '%s' (notify administrator)"
+msgstr "error de configuración - elemento «%s» desconocido (avise al administrador)"
+
+msgid "invalid %s '%s'"
+msgstr "%s no válido: «%s»"
+
+msgid "configuration error - cannot parse %s value: '%s'"
+msgstr "error de configuración - no se entiende el valor de %s: «%s»"
+
+msgid "ID reserved or already in use"
+msgstr "ID reservado o ya en uso"
+
+msgid "%s: Can't get unique UID (no more available UIDs)"
+msgstr "%s: No se puede obtener un UID único (no quedan UID libres)"
+
+msgid "%s: Can't get unique GID (no more available GIDs)"
+msgstr "%s: No se puede obtener un GID único (no quedan GID libres)"
+
+msgid "%s: invalid user ID '%s'"
+msgstr "%s: ID de usuario «%s» no válido"
+
+msgid "%s: invalid group ID '%s'"
+msgstr "%s: ID de grupo «%s» no válido"
+
+msgid "%s: invalid numeric argument '%s'"
+msgstr "%s: número «%s» no válido"
+
+msgid "%s: invalid comment '%s'"
+msgstr "%s: comentario «%s» no válido"
+
+msgid "%s: invalid date '%s'"
+msgstr "%s: fecha «%s» no válida"
+
+msgid "%s: Warning: missing or non-executable shell '%s'"
+msgstr "%s: Aviso: el shell «%s» falta o no es ejecutable"
+
+msgid "WARNING: --badname is deprecated and will be removed"
+msgstr "AVISO: --badname está obsoleto y desaparecerá"
+
+msgid "%s: invalid user name '%s': use --badname to ignore"
+msgstr "%s: nombre de usuario «%s» no válido: --badname lo admite"
+
+msgid "%s: invalid user name '%s'"
+msgstr "%s: nombre de usuario «%s» no válido"
+
+msgid "%s: Can't get unique subordinate UID range"
+msgstr "%s: No se puede obtener un rango único de UID subordinados"
+
+msgid "%s: Can't get unique subordinate GID range"
+msgstr "%s: No se puede obtener un rango único de GID subordinados"
+
+msgid "%s: %s flag is only allowed with the %s flag"
+msgstr "%s: %s solo se permite con %s"
+
+msgid "cannot create directory %s: %s"
+msgstr "no se puede crear el directorio %s: %s"
+
+msgid "warning: the home directory %s already exists."
+msgstr "aviso: el directorio personal %s ya existe."
+
+msgid "Not copying any file from skel directory into it."
+msgstr "No se copia en él nada del directorio modelo."
+
+msgid "the failed logins of the ID were not cleared: %s"
+msgstr "no se borraron las entradas fallidas de este ID: %s"
+
+msgid "%s: warning: %s"
+msgstr "%s: aviso: %s"
+
+msgid "%s: shadow passwords required for -e"
+msgstr "%s: -e exige contraseñas shadow"
+
+msgid "%s: shadow passwords required for -f"
+msgstr "%s: -f exige contraseñas shadow"
+
+msgid "%s: UID %lu is not unique"
+msgstr "%s: el UID %lu no es único"
+
+msgid "%s: can't create user"
+msgstr "%s: no se puede crear el usuario"
+
+msgid "%s warning: %s's uid %d is greater than SYS_UID_MAX %d"
+msgstr "%1$s aviso: el UID %3$d de %2$s es mayor que SYS_UID_MAX %4$d"
+
+msgid "%s warning: %s's uid %d outside of the UID_MIN %d and UID_MAX %d range."
+msgstr "%1$s aviso: el UID %3$d de %2$s está fuera del rango de UID_MIN %4$d a UID_MAX %5$d."
+
+msgid "%s: group %s exists - if you want to add this user to that group, use -g."
+msgstr "%s: el grupo %s existe - para añadir este usuario a ese grupo, use -g."
+
+msgid "%s: can't create group"
+msgstr "%s: no se puede crear el grupo"
+
+msgid "%s: can't create subordinate user IDs"
+msgstr "%s: no se pueden crear ID de usuario subordinados"
+
+msgid "%s: can't create subordinate group IDs"
+msgstr "%s: no se pueden crear ID de grupo subordinados"
+
+msgid "%s: Permission denied."
+msgstr "%s: Permiso denegado."
+
+msgid "%s: cannot lock %s; try again later."
+msgstr "%s: no se puede bloquear %s; inténtelo más tarde."
+
+msgid "invalid number"
+msgstr "número no válido"
+
+msgid "invalid name"
+msgstr "nombre no válido"
+
+msgid "%s: invalid group name '%s'"
+msgstr "%s: nombre de grupo «%s» no válido"
+
+msgid "%s: invalid base directory '%s'"
+msgstr "%s: directorio base «%s» no válido"
+
+msgid "%s: invalid home directory '%s'"
+msgstr "%s: directorio personal «%s» no válido"
+
+msgid "%s: invalid shell '%s'"
+msgstr "%s: shell «%s» no válido"
+
+msgid "invalid skeleton directory '%s'"
+msgstr "directorio modelo «%s» no válido"
+
+msgid "choose one root"
+msgstr "indique una sola raíz"
+
+msgid "%s: cannot access chroot directory %s: %s"
+msgstr "%s: no se puede acceder al directorio chroot %s: %s"
+
+msgid "%s: -Z cannot be used with --prefix"
+msgstr "%s: -Z no va con --prefix"
+
+msgid "%s: -Z requires SELinux enabled kernel"
+msgstr "%s: -Z necesita un núcleo con SELinux"
+
+msgid "Create an account, locked unless -p gives a password."
+msgstr "Crear una cuenta, bloqueada si -p no da una contraseña."
+
+msgid "Create the home from the skeleton."
+msgstr "Crear el directorio personal según el modelo."
+
+msgid "Set the login shell."
+msgstr "Fijar el shell de entrada."
+
+msgid "Set comma-separated supplementary groups."
+msgstr "Fijar los grupos adicionales, separados por comas."
+
+msgid "Select the user ID."
+msgstr "Elegir el ID de usuario."
+
+msgid "Set the home path."
+msgstr "Fijar la ruta del directorio personal."
+
+msgid "Allocate in the system ID range."
+msgstr "Tomar un ID del rango del sistema."
+
+msgid "Set the account comment."
+msgstr "Fijar el comentario de la cuenta."
+
+msgid "Select a primary group."
+msgstr "Elegir un grupo principal."
+
+msgid "Set the expiry day or clear with -1."
+msgstr "Fijar el día de caducidad, o quitarlo con -1."
+
+msgid "Leave the filesystem unchanged."
+msgstr "Dejar el sistema de archivos sin cambios."
+
+msgid "Edit a caller-owned offline database."
+msgstr "Editar una base sin conexión que es del que llama."
+
+msgid "Create a same-named private group."
+msgstr "Crear un grupo privado con el mismo nombre."
+
+msgid "Resolve account paths under DIR."
+msgstr "Buscar las rutas de las cuentas bajo DIR."
+
+msgid "Use the default group and create none."
+msgstr "Usar el grupo predeterminado y no crear ninguno."
+
+msgid "Accept a user ID that is in use, with -u."
+msgstr "Aceptar con -u un ID de usuario que ya está en uso."
+
+msgid "Set the password field."
+msgstr "Fijar el campo de la contraseña."
+
+msgid "Set the days from password expiry to a locked account."
+msgstr "Fijar los días desde que caduca la contraseña hasta que se bloquea la cuenta."
+
+msgid "Put the home in DIR."
+msgstr "Poner el directorio personal en DIR."
+
+msgid "Take the files of a new home from DIR, with -m."
+msgstr "Con -m, tomar de DIR los archivos del nuevo directorio personal."
+
+msgid "Replace a setting of login.defs."
+msgstr "Reemplazar un ajuste de login.defs."
+
+msgid "Keep the count of failed logins of the user ID."
+msgstr "Conservar la cuenta de entradas fallidas del ID de usuario."
+
+msgid "Give a system account subordinate IDs too."
+msgstr "Dar ID subordinados también a una cuenta del sistema."
+
+msgid "Print the defaults, or change them with -b, -e, -f, -g, and -s."
+msgstr "Mostrar los valores predeterminados, o cambiarlos con -b, -e, -f, -g y -s."
+
+msgid "Refused: there is no SELinux."
+msgstr "Rechazada: no hay SELinux."
+
+msgid "Accept a name that new accounts do not get."
+msgstr "Aceptar un nombre que las cuentas nuevas no suelen tener."
+
+msgid "Print the program version."
+msgstr "Mostrar la versión del programa."
+
+msgid "Show usage."
+msgstr "Mostrar el uso."
+
+msgid "%s, so the name or the ID can be another account's too"
+msgstr "%s, así que el nombre o el ID puede ser también de otra cuenta"
+
+msgid "invalid root"
+msgstr "raíz no válida"
+
+msgid "unsafe root directory"
+msgstr "directorio raíz no seguro"
+
+msgid "%s has more than one entry of '%s', which %s can repair"
+msgstr "%s tiene más de una entrada de «%s»; %s puede repararlo"
+
+msgid "invalid field in the %s entry of '%s'"
+msgstr "campo no válido en la entrada de %s de «%s»"
+
+msgid "%s: group '%s' does not exist"
+msgstr "%s: el grupo «%s» no existe"
+
+msgid "%s: user '%s' does not exist"
+msgstr "%s: el usuario «%s» no existe"
+
+msgid "%s: group '%s' already exists"
+msgstr "%s: el grupo «%s» ya existe"
+
+msgid "%s: user '%s' already exists"
+msgstr "%s: el usuario «%s» ya existe"
+
+msgid "%s takes the name out"
+msgstr "%s quita el nombre"
+
+msgid "only gshadow has that group, and grpconv takes it out"
+msgstr "solo gshadow tiene ese grupo, y grpconv lo quita"
+
+msgid "group '%s' still names '%s', and the account would get its rights; %s"
+msgstr "el grupo «%s» aún nombra a «%s», y la cuenta tendría sus derechos; %s"
+
+msgid "missing original database"
+msgstr "falta la base de datos original"
+
+msgid "account database changed"
+msgstr "la base de cuentas cambió"
+
+msgid "invalid home"
+msgstr "directorio personal no válido"
+
+msgid "unsafe mail directory"
+msgstr "directorio de correo no seguro"
+
+msgid "the saved files are not those that the account journal lists"
+msgstr "los archivos guardados no son los que lista el diario de cuentas"
+
+msgid "cannot acquire %s: %s"
+msgstr "no se puede obtener %s: %s"
+
+msgid "cannot replace lock %s: %s"
+msgstr "no se puede reemplazar el bloqueo %s: %s"
+
+msgid "lock %s is not a file"
+msgstr "el bloqueo %s no es un archivo"
+
+msgid "existing lock file %s without a PID"
+msgstr "archivo de bloqueo existente %s sin PID"
+
+msgid "existing lock file %s with an invalid PID '%s'"
+msgstr "archivo de bloqueo existente %s con un PID «%s» no válido"
+
+msgid "lock %s already used by PID %lu"
+msgstr "el bloqueo %s ya lo usa el PID %lu"
+
+msgid "%s changed in the meantime"
+msgstr "%s cambió entretanto"
+
+msgid "%s is not as it was written"
+msgstr "%s no está como se escribió"
+
+msgid "the old %s is not kept as %s: %s"
+msgstr "el %s anterior no se guarda como %s: %s"
+
+msgid "a lock file of a lost edit is missing"
+msgstr "falta un archivo de bloqueo de una edición perdida"
+
+msgid "%s changed after a lost edit"
+msgstr "%s cambió después de una edición perdida"
+
+msgid "%s is not as it was restored"
+msgstr "%s no está como se restauró"
+
+msgid "the saved copy of %s is missing"
+msgstr "falta la copia guardada de %s"
+
+msgid "%s is not the same as its saved copy"
+msgstr "%s no es igual a su copia guardada"
+
+msgid "the account journal does not have one state file"
+msgstr "el diario de cuentas no tiene un solo archivo de estado"
+
+msgid "the account journal is not a directory"
+msgstr "el diario de cuentas no es un directorio"
+
+msgid "%s; the account journal is in %s"
+msgstr "%s; el diario de cuentas está en %s"
+
+msgid "unsafe %s ownership, type, link count, or mode"
+msgstr "propietario, tipo, número de enlaces o modo de %s no seguro"
+
+msgid "root required"
+msgstr "hay que ser root"
+
+msgid "password lock changed during open"
+msgstr "el bloqueo de contraseñas cambió durante la apertura"
+
+msgid "account database changed during open"
+msgstr "la base de cuentas cambió durante la apertura"
+
+msgid "failed to restore %s: %s"
+msgstr "no se pudo restaurar %s: %s"
+
+msgid "invalid account file"
+msgstr "archivo de cuentas no válido"
+
+msgid "cannot check processes: %s"
+msgstr "no se pueden comprobar los procesos: %s"
+
+msgid "skeleton nesting exceeds 64 directories"
+msgstr "el modelo tiene más de 64 niveles de directorios"
+
+msgid "unsafe skeleton directory"
+msgstr "directorio modelo no seguro"
+
+msgid "unsafe skeleton entry"
+msgstr "entrada no segura en el modelo"
+
+msgid "special files in a skeleton are refused"
+msgstr "no se admiten archivos especiales en un modelo"
+
+msgid "no record of this in the auth log: %s"
+msgstr "no hay constancia de esto en el registro de autenticación: %s"
+
+msgid "unsafe home parent"
+msgstr "directorio superior del directorio personal no seguro"
+
+msgid "OPTIONS"
+msgstr "OPCIONES"
+
+msgid "LOGIN"
+msgstr "CUENTA"
+
+msgid "PATH"
+msgstr "RUTA"
+
+msgid "DATE"
+msgstr "FECHA"
+
+msgid "HASH"
+msgstr "HASH"
+
+msgid "DAYS"
+msgstr "DÍAS"

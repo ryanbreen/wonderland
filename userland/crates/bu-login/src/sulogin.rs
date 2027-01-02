@@ -172,7 +172,7 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
             _ => "force",
         },
     )
-    .unwrap_or_else(|missed| complain(NAME, &[b"auth log: ", missed.why.as_bytes()]));
+    .unwrap_or_else(|missed| complain(NAME, &[b"auth log: ", &missed.why]));
     drop((ignored, ending));
     // The maintenance shell talks to the console on its three standard streams, so its
     // prompt and errors reach the person at it.

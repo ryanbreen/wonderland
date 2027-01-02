@@ -1,0 +1,209 @@
+# Japanese messages of Wonderland: grep.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: ja\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "%s: warning: recursive directory loop"
+msgstr "%s: 警告: ディレクトリが循環しています"
+
+msgid "%s: exceeded PCRE's backtracking limit"
+msgstr "%s: PCRE のバックトラックの上限を超えました"
+
+msgid "%s: input file is also the output"
+msgstr "%s: 入力ファイルが出力でもあります"
+
+msgid "%s: binary file matches"
+msgstr "%s: バイナリファイルが一致しました"
+
+msgid "(standard input)"
+msgstr "(標準入力)"
+
+msgid "Usage: %s [OPTION]... PATTERNS [FILE]..."
+msgstr "使い方: %s [オプション]... パターン [ファイル]..."
+
+msgid "invalid context length argument"
+msgstr "前後の行数が正しくありません"
+
+msgid "conflicting matchers specified"
+msgstr "矛盾するパターンの種類が指定されています"
+
+msgid "invalid max count"
+msgstr "最大数が正しくありません"
+
+msgid "warning: --unix-byte-offsets (-u) is obsolete"
+msgstr "警告: --unix-byte-offsets (-u) は廃止されました"
+
+msgid "unknown binary-files type"
+msgstr "バイナリファイルの不明な扱いです"
+
+msgid "unknown devices method"
+msgstr "デバイスの不明な扱いです"
+
+msgid "Search records from files or standard input (-). A match exits 0, no match exits 1, and trouble exits 2. With -q a match takes priority over trouble."
+msgstr "ファイルまたは標準入力 (-) から行を探します。終了状態は一致があれば 0、なければ 1、エラーなら 2 です。-q では一致がエラーより優先されます。"
+
+msgid "Basic (default), extended, literal or Perl patterns"
+msgstr "基本 (既定)、拡張、固定文字列、または Perl のパターン"
+
+msgid "Add a pattern or newline-separated alternatives"
+msgstr "パターンを追加。1 行に一つずつ複数も可"
+
+msgid "Add patterns from FILE, one per line"
+msgstr "「ファイル」のパターンを 1 行に一つずつ追加"
+
+msgid "Fold case (--no-ignore-case cancels)"
+msgstr "大文字と小文字を区別しない (--no-ignore-case で取り消し)"
+
+msgid "Select records that fail to match"
+msgstr "一致しない行を選ぶ"
+
+msgid "Require word boundaries or a whole record"
+msgstr "単語の境界、または行全体の一致を求める"
+
+msgid "Print the selected count for each file"
+msgstr "選んだ行数をファイルごとに表示"
+
+msgid "List files with or without selected records"
+msgstr "選んだ行のあるファイル、またはないファイルを一覧"
+
+msgid "Stop after NUM selections in each input"
+msgstr "入力ごとに N 行選んだら止める"
+
+msgid "Print each nonempty match separately"
+msgstr "空でない一致をそれぞれ別に表示"
+
+msgid "Stop silently on success, or suppress file errors"
+msgstr "一致したら黙って終了、またはファイルのエラーを表示しない"
+
+msgid "Force or hide file names (--label=NAME names stdin)"
+msgstr "ファイル名を表示、または隠す (--label=名前 は標準入力の名前)"
+
+msgid "Show record numbers, byte positions, align with a tab"
+msgstr "行番号やバイト位置を表示、タブでそろえる"
+
+msgid "End file names or input and output records with NUL"
+msgstr "ファイル名、または入力と出力の行を NUL で終える"
+
+msgid "Include N following, preceding or surrounding records"
+msgstr "後、前、または前後の N 行も表示"
+
+msgid "Set or omit context divider"
+msgstr "前後の行の区切りを設定、またはなくす"
+
+msgid "Use GREP_COLORS (always, never or auto)"
+msgstr "GREP_COLORS を使う (always, never, auto)"
+
+msgid "Flush each output record"
+msgstr "1 行ごとにすぐ出力"
+
+msgid "Treat binary files as text or skip their matches"
+msgstr "バイナリファイルをテキストとして扱う、または一致を省く"
+
+msgid "binary, text or without-match"
+msgstr "binary, text, without-match のどれか"
+
+msgid "Use native byte input"
+msgstr "システムが渡すとおりにバイトを読む"
+
+msgid "read or skip devices"
+msgstr "デバイスは read か skip"
+
+msgid "read, skip or recurse into directories"
+msgstr "ディレクトリは read, skip, recurse のどれか"
+
+msgid "Descend, following operand links or all links"
+msgstr "引数のリンク、またはすべてのリンクをたどって中も探す"
+
+msgid "Filter names"
+msgstr "名前で選ぶ"
+
+msgid "Read exclusion patterns"
+msgstr "除外のパターンを読む"
+
+msgid "Show usage or release"
+msgstr "使い方またはバージョンを表示"
+
+msgid "warning: GREP_COLOR='%s' is deprecated; use GREP_COLORS='mt=%s'"
+msgstr "警告: GREP_COLOR='%s' は廃止されました。GREP_COLORS='mt=%s' を使ってください"
+
+msgid "* at start of expression"
+msgstr "式の先頭に * があります"
+
+msgid "+ at start of expression"
+msgstr "式の先頭に + があります"
+
+msgid "? at start of expression"
+msgstr "式の先頭に ? があります"
+
+msgid "{...} at start of expression"
+msgstr "式の先頭に {...} があります"
+
+msgid "warning: %s"
+msgstr "警告: %s"
+
+msgid "the -P option only supports a single pattern"
+msgstr "-P オプションで使えるパターンは一つだけです"
+
+msgid "character class syntax is [[:space:]], not [:space:]"
+msgstr "文字クラスの書き方は [:space:] ではなく [[:space:]] です"
+
+msgid "regular expression too big"
+msgstr "正規表現が大きすぎます"
+
+msgid "Unmatched ) or \\)"
+msgstr "対応する括弧のない ) または \\) があります"
+
+msgid "Unmatched ( or \\("
+msgstr "対応する括弧のない ( または \\( があります"
+
+msgid "Invalid regular expression"
+msgstr "正規表現が正しくありません"
+
+msgid "Unmatched [, [^, [:, [., or [="
+msgstr "対応する括弧のない [、[^、[:、[.、または [= があります"
+
+msgid "Trailing backslash"
+msgstr "末尾にバックスラッシュがあります"
+
+msgid "Invalid preceding regular expression"
+msgstr "直前の正規表現が正しくありません"
+
+msgid "Unmatched \\{"
+msgstr "対応する括弧のない \\{ があります"
+
+msgid "Invalid content of \\{\\}"
+msgstr "\\{\\} の中身が正しくありません"
+
+msgid "Invalid character class name"
+msgstr "文字クラスの名前が正しくありません"
+
+msgid "Invalid range end"
+msgstr "範囲の終わりが正しくありません"
+
+msgid "Invalid back reference"
+msgstr "後方参照が正しくありません"
+
+msgid "Invalid collation character"
+msgstr "照合文字が正しくありません"
+
+msgid "Regular expression too big"
+msgstr "正規表現が大きすぎます"
+
+msgid "PATTERNS"
+msgstr "パターン"
+
+msgid "PATTERN"
+msgstr "パターン"
+
+msgid "NUM"
+msgstr "N"
+
+msgid "TYPE"
+msgstr "種類"
+
+msgid "ACTION"
+msgstr "動作"

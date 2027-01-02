@@ -5,6 +5,7 @@
 //! command that gives a name or an ID to somebody then goes on, with one warning at its end,
 //! as Debian's does without one. A command that removes something gets the reason, and refuses.
 use super::{parse::id, path, store::Row};
+use bu_messages::Message;
 use bu_sys::accounts::{find_users, Table, User};
 use std::{io, path::Path, sync::Mutex};
 
@@ -13,38 +14,38 @@ use std::{io, path::Path, sync::Mutex};
 pub struct Others(bool);
 
 /// Accounts, and why there can be more of them.
-pub type Known = (Vec<User>, Option<String>);
+pub type Known = (Vec<User>, Option<Message>);
 
 /// Why a source could not be asked, until the warning.
-static UNASKED: Mutex<Option<String>> = Mutex::new(None);
+static UNASKED: Mutex<Option<Message>> = Mutex::new(None);
 
 /// The warning of a command that went on without a source.
-pub fn warning() -> Option<String> {
+pub fn warning() -> Option<Message> {
     let why = UNASKED.lock().unwrap_or_else(|held| held.into_inner()).take()?;
-    Some(format!("{why}, so the name or the ID can be another account's too"))
+    Some(bu_messages::tr!("%s, so the name or the ID can be another account's too", why))
 }
 
 impl Others {
     pub fn of(root: &Path) -> Self {
         Self(super::is_live(root).unwrap_or(false))
     }
-    fn ask<T>(self, answer: impl FnOnce() -> io::Result<Option<T>>) -> Result<Option<T>, String> {
+    fn ask<T>(self, answer: impl FnOnce() -> io::Result<Option<T>>) -> Result<Option<T>, Message> {
         if !self.0 {
             return Ok(None);
         }
-        answer().map_err(|why| bu_diag::file_error(&why))
+        answer().map_err(super::ioerr)
     }
-    pub fn find_uid(self, name: &[u8]) -> Result<Option<u32>, String> {
+    pub fn find_uid(self, name: &[u8]) -> Result<Option<u32>, Message> {
         self.ask(|| Table::Users.find_id(name))
     }
     /// Whether an ID is taken. `kind` is UID or GID, as in login.defs(5).
-    pub fn find(self, kind: &str, id: u32) -> Result<bool, String> {
+    pub fn find(self, kind: &str, id: u32) -> Result<bool, Message> {
         let table = if kind == "UID" { Table::Users } else { Table::Groups };
         Ok(self.ask(|| table.find_name(id))?.is_some())
     }
 
     /// The answer, or none and a warning if a source could not be asked.
-    fn or_warn<T: Default>(answer: Result<T, String>) -> T {
+    fn or_warn<T: Default>(answer: Result<T, Message>) -> T {
         answer.unwrap_or_else(|why| {
             UNASKED.lock().unwrap_or_else(|held| held.into_inner()).get_or_insert(why);
             T::default()
@@ -66,7 +67,7 @@ impl Others {
             return Known::default();
         }
         let (users, unasked) = find_users();
-        (beside(users, gone), unasked.map(|why| bu_diag::file_error(&why)))
+        (beside(users, gone), unasked.map(super::ioerr))
     }
 }
 /// An account that differs from the row in an ID or in its home is one of another source. It
@@ -81,9 +82,9 @@ fn beside(mut users: Vec<User>, gone: Option<&Row>) -> Vec<User> {
 }
 
 /// The name of an account whose own group has this ID.
-pub fn of_group((users, unasked): Known, gid: u32) -> Result<Option<Vec<u8>>, String> {
+pub fn of_group((users, unasked): Known, gid: u32) -> Result<Option<Vec<u8>>, Message> {
     match (users.into_iter().find(|user| user.gid == gid), unasked) {
-        (None, Some(why)) => Err(format!("it can be the primary group of another user: {why}")),
+        (None, Some(why)) => Err(bu_messages::text!("it can be the primary group of another user: %s", why)),
         (user, _) => Ok(user.map(|user| user.name)),
     }
 }
@@ -112,7 +113,7 @@ mod tests {
     /// What one source said counts, whatever another one could not say.
     #[test]
     fn of_a_group() {
-        let why = || Some("down".to_string());
+        let why = || Some("down".into());
         let known = || vec![user("a", 1, 5)];
         assert_eq!(of_group((known(), why()), 5), Ok(Some(b"a".to_vec())));
         assert_eq!(of_group((known(), why()), 6), Err("it can be the primary group of another user: down".into()));

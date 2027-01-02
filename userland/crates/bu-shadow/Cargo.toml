@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 bu-utmp = { path = "../bu-utmp" }
+bu-bytes = { path = "../bu-bytes" }
 bu-crypt = { path = "../bu-crypt" }
 bu-diag = { path = "../bu-diag" }
 bu-nls = { path = "../bu-nls" }
@@ -20,6 +21,7 @@ bu-sys = { path = "../bu-sys" }
 bu-table = { path = "../bu-table" }
 bu-time = { path = "../bu-time" }
 bu-accounts = { path = "../bu-accounts" }
+bu-messages = { path = "../bu-messages" }
 
 [lints]
 workspace = true

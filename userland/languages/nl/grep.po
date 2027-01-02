@@ -1,0 +1,209 @@
+# Dutch messages of Wonderland: grep.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: nl\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "%s: warning: recursive directory loop"
+msgstr "%s: waarschuwing: mappen vormen een lus"
+
+msgid "%s: exceeded PCRE's backtracking limit"
+msgstr "%s: grens voor terugkeren van PCRE overschreden"
+
+msgid "%s: input file is also the output"
+msgstr "%s: invoerbestand is ook de uitvoer"
+
+msgid "%s: binary file matches"
+msgstr "%s: binair bestand komt overeen"
+
+msgid "(standard input)"
+msgstr "(standaardinvoer)"
+
+msgid "Usage: %s [OPTION]... PATTERNS [FILE]..."
+msgstr "Gebruik: %s [OPTIE]... PATRONEN [BESTAND]..."
+
+msgid "invalid context length argument"
+msgstr "ongeldige contextlengte"
+
+msgid "conflicting matchers specified"
+msgstr "tegenstrijdige soorten patronen opgegeven"
+
+msgid "invalid max count"
+msgstr "ongeldig maximumaantal"
+
+msgid "warning: --unix-byte-offsets (-u) is obsolete"
+msgstr "waarschuwing: --unix-byte-offsets (-u) is verouderd"
+
+msgid "unknown binary-files type"
+msgstr "onbekend type voor binaire bestanden"
+
+msgid "unknown devices method"
+msgstr "onbekende methode voor apparaten"
+
+msgid "Search records from files or standard input (-). A match exits 0, no match exits 1, and trouble exits 2. With -q a match takes priority over trouble."
+msgstr "Regels zoeken in bestanden of de standaardinvoer (-). Een treffer geeft status 0, geen treffer 1 en een fout 2. Met -q gaat een treffer voor een fout."
+
+msgid "Basic (default), extended, literal or Perl patterns"
+msgstr "Gewone (standaard), uitgebreide, letterlijke of Perl-patronen"
+
+msgid "Add a pattern or newline-separated alternatives"
+msgstr "Een patroon toevoegen, of meer op eigen regels"
+
+msgid "Add patterns from FILE, one per line"
+msgstr "Patronen uit BESTAND toevoegen, één per regel"
+
+msgid "Fold case (--no-ignore-case cancels)"
+msgstr "Geen verschil maken tussen hoofd- en kleine letters (--no-ignore-case heft op)"
+
+msgid "Select records that fail to match"
+msgstr "Regels kiezen die niet overeenkomen"
+
+msgid "Require word boundaries or a whole record"
+msgstr "Woordgrenzen of een hele regel vereisen"
+
+msgid "Print the selected count for each file"
+msgstr "Aantal gekozen regels per bestand tonen"
+
+msgid "List files with or without selected records"
+msgstr "Bestanden met of zonder gekozen regels tonen"
+
+msgid "Stop after NUM selections in each input"
+msgstr "Stoppen na N gekozen regels per invoer"
+
+msgid "Print each nonempty match separately"
+msgstr "Elke niet-lege treffer apart tonen"
+
+msgid "Stop silently on success, or suppress file errors"
+msgstr "Stil eindigen bij succes, of bestandsfouten verzwijgen"
+
+msgid "Force or hide file names (--label=NAME names stdin)"
+msgstr "Bestandsnamen altijd of nooit tonen (--label=NAAM benoemt de standaardinvoer)"
+
+msgid "Show record numbers, byte positions, align with a tab"
+msgstr "Regelnummers of byteposities tonen, uitlijnen met een tab"
+
+msgid "End file names or input and output records with NUL"
+msgstr "Bestandsnamen of gelezen en geschreven regels met NUL afsluiten"
+
+msgid "Include N following, preceding or surrounding records"
+msgstr "N regels erna, ervoor of eromheen tonen"
+
+msgid "Set or omit context divider"
+msgstr "Scheiding tussen contexten instellen of weglaten"
+
+msgid "Use GREP_COLORS (always, never or auto)"
+msgstr "GREP_COLORS gebruiken (always, never of auto)"
+
+msgid "Flush each output record"
+msgstr "Elke regel meteen uitvoeren"
+
+msgid "Treat binary files as text or skip their matches"
+msgstr "Binaire bestanden als tekst behandelen, of hun treffers overslaan"
+
+msgid "binary, text or without-match"
+msgstr "binary, text of without-match"
+
+msgid "Use native byte input"
+msgstr "Bytes lezen zoals het systeem ze geeft"
+
+msgid "read or skip devices"
+msgstr "read of skip voor apparaten"
+
+msgid "read, skip or recurse into directories"
+msgstr "read, skip of recurse voor mappen"
+
+msgid "Descend, following operand links or all links"
+msgstr "Afdalen, en koppelingen in de operanden of alle koppelingen volgen"
+
+msgid "Filter names"
+msgstr "Namen filteren"
+
+msgid "Read exclusion patterns"
+msgstr "Uitsluitingspatronen lezen"
+
+msgid "Show usage or release"
+msgstr "Gebruik of versie tonen"
+
+msgid "warning: GREP_COLOR='%s' is deprecated; use GREP_COLORS='mt=%s'"
+msgstr "waarschuwing: GREP_COLOR='%s' is verouderd; gebruik GREP_COLORS='mt=%s'"
+
+msgid "* at start of expression"
+msgstr "* aan het begin van de uitdrukking"
+
+msgid "+ at start of expression"
+msgstr "+ aan het begin van de uitdrukking"
+
+msgid "? at start of expression"
+msgstr "? aan het begin van de uitdrukking"
+
+msgid "{...} at start of expression"
+msgstr "{...} aan het begin van de uitdrukking"
+
+msgid "warning: %s"
+msgstr "waarschuwing: %s"
+
+msgid "the -P option only supports a single pattern"
+msgstr "de optie -P ondersteunt maar één patroon"
+
+msgid "character class syntax is [[:space:]], not [:space:]"
+msgstr "een tekenklasse schrijf je als [[:space:]], niet als [:space:]"
+
+msgid "regular expression too big"
+msgstr "reguliere uitdrukking te groot"
+
+msgid "Unmatched ) or \\)"
+msgstr ") of \\) zonder tegenhanger"
+
+msgid "Unmatched ( or \\("
+msgstr "( of \\( zonder tegenhanger"
+
+msgid "Invalid regular expression"
+msgstr "Ongeldige reguliere uitdrukking"
+
+msgid "Unmatched [, [^, [:, [., or [="
+msgstr "[, [^, [:, [. of [= zonder tegenhanger"
+
+msgid "Trailing backslash"
+msgstr "Backslash aan het eind"
+
+msgid "Invalid preceding regular expression"
+msgstr "Ongeldige voorafgaande reguliere uitdrukking"
+
+msgid "Unmatched \\{"
+msgstr "\\{ zonder tegenhanger"
+
+msgid "Invalid content of \\{\\}"
+msgstr "Ongeldige inhoud van \\{\\}"
+
+msgid "Invalid character class name"
+msgstr "Ongeldige naam van tekenklasse"
+
+msgid "Invalid range end"
+msgstr "Ongeldig eind van bereik"
+
+msgid "Invalid back reference"
+msgstr "Ongeldige terugverwijzing"
+
+msgid "Invalid collation character"
+msgstr "Ongeldig sorteerteken"
+
+msgid "Regular expression too big"
+msgstr "Reguliere uitdrukking te groot"
+
+msgid "PATTERNS"
+msgstr "PATRONEN"
+
+msgid "PATTERN"
+msgstr "PATROON"
+
+msgid "NUM"
+msgstr "N"
+
+msgid "TYPE"
+msgstr "SOORT"
+
+msgid "ACTION"
+msgstr "ACTIE"

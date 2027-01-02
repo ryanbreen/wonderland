@@ -1,0 +1,770 @@
+# Traditional Chinese messages of Wonderland: make.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: zh_TW\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "touch: Archive '%s' does not exist"
+msgstr "touch: 封存檔「%s」不存在"
+
+msgid "touch: '%s' is not a valid archive"
+msgstr "touch: 「%s」不是有效的封存檔"
+
+msgid "touch: Member '%s' does not exist in '%s'"
+msgstr "touch: 成員「%s」不在「%s」中"
+
+msgid "references are nested too deeply"
+msgstr "參照的巢狀層數過深"
+
+msgid "unterminated variable reference"
+msgstr "變數參照未結束"
+
+msgid "Recursive variable '%s' references itself (eventually)"
+msgstr "遞迴變數「%s」(最終) 參照自身"
+
+msgid "warning: undefined variable '%s'"
+msgstr "警告: 變數「%s」未定義"
+
+msgid "unterminated call to function '%s': missing '%c'"
+msgstr "對函式「%s」的呼叫未結束: 缺少「%c」"
+
+msgid "insufficient number of arguments (%u) to function '%s'"
+msgstr "引數數量 (%u) 不夠函式「%s」使用"
+
+msgid "non-numeric first argument to 'intcmp' function"
+msgstr "函式「intcmp」的第一個引數不是數字"
+
+msgid "non-numeric second argument to 'intcmp' function"
+msgstr "函式「intcmp」的第二個引數不是數字"
+
+msgid "invalid first argument to 'word' function"
+msgstr "函式「word」的第一個引數無效"
+
+msgid "first argument to 'word' function must be greater than 0"
+msgstr "函式「word」的第一個引數必須大於 0"
+
+msgid "invalid first argument to 'wordlist' function"
+msgstr "函式「wordlist」的第一個引數無效"
+
+msgid "invalid second argument to 'wordlist' function"
+msgstr "函式「wordlist」的第二個引數無效"
+
+msgid "%s: '%s' out of range"
+msgstr "%s: 「%s」超出範圍"
+
+msgid "file: invalid file operation: %s"
+msgstr "file: 檔案操作無效: %s"
+
+msgid "file: missing filename"
+msgstr "file: 缺少檔名"
+
+msgid "file: too many arguments"
+msgstr "file: 引數過多"
+
+msgid "open: %s: %s"
+msgstr "開啟: %s: %s"
+
+msgid "read: %s: %s"
+msgstr "讀取: %s: %s"
+
+msgid "write: %s: %s"
+msgstr "寫入: %s: %s"
+
+msgid ".  Stop."
+msgstr "。停止。"
+
+msgid "%s: empty value"
+msgstr "%s: 空值"
+
+msgid "target is .PHONY"
+msgstr "目標是 .PHONY"
+
+msgid "target does not exist"
+msgstr "目標不存在"
+
+msgid "unknown reasons"
+msgstr "原因不明"
+
+msgid "%s: update target '%s' due to: %s"
+msgstr "%s: 更新目標「%s」，原因: %s"
+
+msgid "Putting child %p (%s) PID %s%s on the chain."
+msgstr "把子行程 %p (%s) PID %s%s 加入鏈。"
+
+msgid "Live child %p (%s) PID %s %s"
+msgstr "執行中的子行程 %p (%s) PID %s %s"
+
+msgid "read jobs pipe"
+msgstr "讀取工作管線"
+
+msgid " (ignored)"
+msgstr " (已忽略)"
+
+msgid " (core dumped)"
+msgstr " (記憶體已傾印)"
+
+msgid "%s[%s: %s] Error %d%s%s"
+msgstr "%s[%s: %s] 錯誤 %d%s%s"
+
+msgid "*** Deleting file '%s'"
+msgstr "*** 刪除檔案「%s」"
+
+msgid "*** [%s] Deleting file '%s'"
+msgstr "*** [%s] 刪除檔案「%s」"
+
+msgid "Removing child %p PID %s%s from chain."
+msgstr "把子行程 %p PID %s%s 移出鏈。"
+
+msgid "*** Waiting for unfinished jobs...."
+msgstr "*** 等待未完成的工作...."
+
+msgid "Reaping winning child %p PID %s %s"
+msgstr "回收成功的子行程 %p PID %s %s"
+
+msgid "Reaping losing child %p PID %s %s"
+msgstr "回收失敗的子行程 %p PID %s %s"
+
+msgid "cannot keep the makefile from standard input: %s"
+msgstr "無法保存標準輸入中的 makefile: %s"
+
+msgid "%s: Entering directory '%s'"
+msgstr "%s: 進入目錄「%s」"
+
+msgid "%s: Leaving directory '%s'"
+msgstr "%s: 離開目錄「%s」"
+
+msgid "%s[%u]: Entering directory '%s'"
+msgstr "%s[%u]: 進入目錄「%s」"
+
+msgid "%s[%u]: Leaving directory '%s'"
+msgstr "%s[%u]: 離開目錄「%s」"
+
+msgid "cannot catch signals"
+msgstr "無法捕捉信號"
+
+msgid "warning:  Clock skew detected.  Your build may be incomplete."
+msgstr "警告:  時鐘不一致。建置可能不完整。"
+
+msgid "write error: stdout"
+msgstr "寫入錯誤: 標準輸出"
+
+msgid "Makefile from standard input specified twice"
+msgstr "標準輸入中的 makefile 給了兩次"
+
+msgid "Reading makefile '%s'"
+msgstr "讀取 makefile「%s」"
+
+msgid ".NOTINTERMEDIATE and .SECONDARY are mutually exclusive"
+msgstr ".NOTINTERMEDIATE 和 .SECONDARY 不能同時使用"
+
+msgid "%s cannot be both .NOTINTERMEDIATE and %s"
+msgstr "%s 不能同時是 .NOTINTERMEDIATE 和 %s"
+
+msgid "warning: -j%d forced in submake: resetting jobserver mode."
+msgstr "警告: 下層 make 中強制使用 -j%d: 重設工作伺服器。"
+
+msgid "warning: jobserver unavailable: using -j1.  Add '+' to parent make rule."
+msgstr "警告: 工作伺服器無法使用: 使用 -j1。請在上層 make 的規則中加上「+」。"
+
+msgid "creating jobs pipe"
+msgstr "建立工作管線"
+
+msgid "Using jobserver controller %s"
+msgstr "使用工作伺服器 %s"
+
+msgid "cannot open output sync mutex %s: %s"
+msgstr "無法開啟輸出互斥鎖 %s: %s"
+
+msgid "invalid --sync-mutex string '%s'"
+msgstr "字串「%s」對 --sync-mutex 無效"
+
+msgid "Re-executing[%u]:"
+msgstr "重新執行[%u]:"
+
+msgid ".DEFAULT_GOAL contains more than one target"
+msgstr ".DEFAULT_GOAL 含有多個目標"
+
+msgid "No targets"
+msgstr "沒有目標"
+
+msgid "No targets specified and no makefile found"
+msgstr "沒有給目標，也沒有找到 makefile"
+
+msgid "the '-%c' option requires a positive integer argument"
+msgstr "選項「-%c」需要正整數"
+
+msgid "unknown output-sync type '%s'"
+msgstr "output-sync 的類型「%s」不明"
+
+msgid "unknown jobserver auth style '%s'"
+msgstr "工作伺服器的樣式「%s」不明"
+
+msgid "invalid shuffle mode: %s: '%s'"
+msgstr "打亂方式無效: %s: 「%s」"
+
+msgid "Invalid value"
+msgstr "值無效"
+
+msgid "unknown debug level specification '%s'"
+msgstr "除錯等級「%s」不明"
+
+msgid "empty variable name"
+msgstr "變數名稱是空的"
+
+msgid "%s: unrecognized option '%s%s'"
+msgstr "%s: 不明的選項「%s%s」"
+
+msgid "%s: option '%s%s' is ambiguous; possibilities:"
+msgstr "%s: 選項「%s%s」有歧義；可能是:"
+
+msgid "%s: option '%s%s' doesn't allow an argument"
+msgstr "%s: 選項「%s%s」不接受引數"
+
+msgid "%s: option '%s%s' requires an argument"
+msgstr "%s: 選項「%s%s」需要引數"
+
+msgid "%s: invalid option -- '%c'"
+msgstr "%s: 不明的選項「%c」"
+
+msgid "%s: option requires an argument -- '%c'"
+msgstr "%s: 選項「%c」需要引數"
+
+msgid "Bring the TARGETs up to date by the rules of a makefile: GNUmakefile, makefile, or Makefile. Without a TARGET, that is the first one of the makefile."
+msgstr "依 makefile 的規則更新「目標」: GNUmakefile、makefile 或 Makefile。沒有「目標」時為 makefile 中的第一個目標。"
+
+msgid "What to do:"
+msgstr "做什麼:"
+
+msgid "make every target, whether it is old or not"
+msgstr "不論是否過時，都產生每個目標"
+
+msgid "print the recipes, and do not run them"
+msgstr "顯示配方而不執行"
+
+msgid "run nothing: the exit status is 1 if a target is old"
+msgstr "什麼都不執行: 有目標過時則狀態為 1"
+
+msgid "set the time of the targets instead of making them"
+msgstr "變更目標的時間而不產生它們"
+
+msgid "after an error, go on with what does not need it"
+msgstr "發生錯誤後繼續處理不依賴它的部分"
+
+msgid "stop at the first error (undoes -k)"
+msgstr "在第一個錯誤處停止 (取消 -k)"
+
+msgid "pass over every error of a recipe"
+msgstr "忽略配方的所有錯誤"
+
+msgid "take FILE as very old, and do not make it"
+msgstr "把「檔案」當作很舊，並且不產生它"
+
+msgid "take FILE as changed just now"
+msgstr "把「檔案」當作剛剛變更過"
+
+msgid "a symbolic link counts with its own time too"
+msgstr "也看符號連結自身的時間"
+
+msgid "What to read:"
+msgstr "讀什麼:"
+
+msgid "read FILE as the makefile (- is standard input)"
+msgstr "把「檔案」當作 makefile 讀取 (- 是標準輸入)"
+
+msgid "go to DIRECTORY first"
+msgstr "先進入「目錄」"
+
+msgid "look there for included makefiles"
+msgstr "在那裡尋找所引入的 makefile"
+
+msgid "read TEXT as part of the makefile"
+msgstr "把「文字」當作 makefile 的一部分讀取"
+
+msgid "the environment wins over the makefile"
+msgstr "環境變數優先於 makefile"
+
+msgid "do without the built-in rules"
+msgstr "不用內建規則"
+
+msgid "do without the built-in variables, and rules"
+msgstr "不用內建變數和規則"
+
+msgid "Several jobs:"
+msgstr "多個工作:"
+
+msgid "run N jobs at once, or as many as there are"
+msgstr "同時執行 N 個工作，或有多少就執行多少"
+
+msgid "start no further job while the load is N or more"
+msgstr "負載達到 N 時不開始新工作"
+
+msgid "keep the output of each job together: TYPE is none, line, target (as without one), or recurse"
+msgstr "把每個工作的輸出放在一起: 「類型」是 none、line、target (省略時) 或 recurse"
+
+msgid "share the jobs through a fifo or a pipe"
+msgstr "透過具名管線或管線共用工作"
+
+msgid "go through goals and prerequisites in another order: random, reverse, none, or the number of a random one"
+msgstr "以其他順序處理目標和必要條件: random、reverse、none 或一個亂數編號"
+
+msgid "What to say:"
+msgstr "回報什麼:"
+
+msgid "do not print the recipes"
+msgstr "不顯示配方"
+
+msgid "print them (undoes -s)"
+msgstr "顯示配方 (取消 -s)"
+
+msgid "print the directory at the start and at the end"
+msgstr "在開始和結束時顯示目錄"
+
+msgid "do not, also where that is the custom"
+msgstr "即使通常會顯示也不顯示"
+
+msgid "print all rules and variables"
+msgstr "顯示所有規則和變數"
+
+msgid "print why each file is made or not: --debug=a"
+msgstr "顯示每個檔案為什麼產生或不產生: --debug=a"
+
+msgid "print a part of that: a(ll), b(asic), v(erbose), i(mplicit rules), j(obs), m(akefiles), p(rint), w(hy), or n(one)"
+msgstr "顯示其中一部分: a(ll)、b(asic)、v(erbose)、i(mplicit rules)、j(obs)、m(akefiles)、p(rint)、w(hy) 或 n(one)"
+
+msgid "print why each recipe runs, and every recipe"
+msgstr "顯示每個配方為什麼執行，以及配方本身"
+
+msgid "say when a variable has no value"
+msgstr "回報沒有值的變數"
+
+msgid "print this help"
+msgstr "顯示本說明"
+
+msgid "print the version"
+msgstr "顯示版本"
+
+msgid "these have no effect"
+msgstr "以下選項沒有作用"
+
+msgid "not a directory"
+msgstr "不是目錄"
+
+msgid "%s value %s: %s"
+msgstr "值 %s，%s: %s"
+
+msgid "using default temporary directory '%s'"
+msgstr "使用預設的暫存目錄「%s」"
+
+msgid "default"
+msgstr "預設"
+
+msgid "environment"
+msgstr "環境"
+
+msgid "makefile"
+msgstr "makefile"
+
+msgid "environment under -e"
+msgstr "-e 時的環境"
+
+msgid "command line"
+msgstr "命令列"
+
+msgid "'override' directive"
+msgstr "「override」指示"
+
+msgid "automatic"
+msgstr "自動"
+
+msgid " (from '%s', line %lu)"
+msgstr " (來自「%s」，第 %lu 行)"
+
+msgid " (from '%s', line %lu):"
+msgstr " (來自「%s」，第 %lu 行):"
+
+msgid " (built-in):"
+msgstr " (內建):"
+
+msgid "#  recipe to execute"
+msgstr "#  要執行的配方"
+
+msgid "\n# Make data base, printed on %s"
+msgstr "\n# Make 資料庫，顯示於 %s"
+
+msgid "\n# Finished Make data base on %s"
+msgstr "\n# Make 資料庫結束於 %s"
+
+msgid "\n# Variables\n"
+msgstr "\n# 變數\n"
+
+msgid "\n# Pattern-specific Variable Values"
+msgstr "\n# 樣式專用的變數值"
+
+msgid "\n# No pattern-specific variable values."
+msgstr "\n# 沒有樣式專用的變數值。"
+
+msgid "\n# %u pattern-specific variable values"
+msgstr "\n# %u 個樣式專用的變數值"
+
+msgid "\n# Directories\n"
+msgstr "\n# 目錄\n"
+
+msgid "# No files, no impossibilities in %lu directories."
+msgstr "# 沒有檔案，沒有不可能的項目，%lu 個目錄。"
+
+msgid "# %u files, no impossibilities in %lu directories."
+msgstr "# %u 個檔案，沒有不可能的項目，%lu 個目錄。"
+
+msgid "\n# Implicit Rules"
+msgstr "\n# 隱含規則"
+
+msgid "\n# No implicit rules."
+msgstr "\n# 沒有隱含規則。"
+
+msgid "\n# %u implicit rules, %u (%.1f%%) terminal."
+msgstr "\n# %u 個隱含規則，其中 %u 個 (%.1f%%) 是終端規則。"
+
+msgid "\n# Files"
+msgstr "\n# 檔案"
+
+msgid "#  Builtin rule"
+msgstr "#  內建規則"
+
+msgid "#  Implicit rule search has not been done."
+msgstr "#  沒有尋找隱含規則。"
+
+msgid "#  Modification time never checked."
+msgstr "#  沒有檢查變更時間。"
+
+msgid "#  File has not been updated."
+msgstr "#  檔案沒有更新。"
+
+msgid "# Not a target:"
+msgstr "# 不是目標:"
+
+msgid "#  Phony target (prerequisite of .PHONY)."
+msgstr "#  假目標 (.PHONY 的必要條件)。"
+
+msgid "#  Precious file (prerequisite of .PRECIOUS)."
+msgstr "#  珍貴檔案 (.PRECIOUS 的必要條件)。"
+
+msgid "#  Command line target."
+msgstr "#  命令列目標。"
+
+msgid "#  Implicit rule search has been done."
+msgstr "#  已尋找隱含規則。"
+
+msgid "#  Implicit/static pattern stem: '%s'"
+msgstr "#  隱含或靜態樣式的詞幹: 「%s」"
+
+msgid "#  File is an intermediate prerequisite."
+msgstr "#  檔案是中間必要條件。"
+
+msgid "#  File is secondary (prerequisite of .SECONDARY)."
+msgstr "#  檔案是次要的 (.SECONDARY 的必要條件)。"
+
+msgid "#  Also makes:"
+msgstr "#  同時產生:"
+
+msgid "#  File is very old."
+msgstr "#  檔案很舊。"
+
+msgid "#  Last modified %s"
+msgstr "#  最後變更 %s"
+
+msgid "#  File does not exist."
+msgstr "#  檔案不存在。"
+
+msgid "#  File has been updated."
+msgstr "#  檔案已更新。"
+
+msgid "#  Successfully updated."
+msgstr "#  更新成功。"
+
+msgid "#  Needs to be updated (-q is set)."
+msgstr "#  需要更新 (已給 -q)。"
+
+msgid "#  Failed to be updated."
+msgstr "#  更新失敗。"
+
+msgid "\n# VPATH Search Paths\n"
+msgstr "\n# VPATH 搜尋路徑\n"
+
+msgid "# No 'vpath' search paths."
+msgstr "# 沒有「vpath」搜尋路徑。"
+
+msgid "\n# %u 'vpath' search paths."
+msgstr "\n# %u 個「vpath」搜尋路徑。"
+
+msgid "\n# No general ('VPATH' variable) search path."
+msgstr "\n# 沒有通用搜尋路徑 (變數「VPATH」)。"
+
+msgid "\n# General ('VPATH' variable) search path:\n# "
+msgstr "\n# 通用搜尋路徑 (變數「VPATH」):\n# "
+
+msgid "recipe commences before first target"
+msgstr "配方出現在第一個目標之前"
+
+msgid "missing 'endif'"
+msgstr "缺少「endif」"
+
+msgid "extraneous text after '%s' directive"
+msgstr "指示「%s」之後有多餘的文字"
+
+msgid "extraneous '%s'"
+msgstr "多餘的「%s」"
+
+msgid "only one 'else' per conditional"
+msgstr "每個條件只能有一個「else」"
+
+msgid "invalid syntax in conditional"
+msgstr "條件中的語法無效"
+
+msgid "The 'load' operation is not supported on this platform"
+msgstr "此系統不支援「load」"
+
+msgid "missing 'endef', unterminated 'define'"
+msgstr "缺少「endef」，「define」未結束"
+
+msgid " (search path)"
+msgstr " (搜尋路徑)"
+
+msgid " (don't care)"
+msgstr " (無關緊要)"
+
+msgid " (no ~ expansion)"
+msgstr " (不展開 ~)"
+
+msgid "makefiles include one another too deeply"
+msgstr "makefile 互相引入的層數過多"
+
+msgid "missing rule before recipe"
+msgstr "配方之前缺少規則"
+
+msgid "missing separator (did you mean TAB instead of 8 spaces?)"
+msgstr "缺少分隔符號 (您是不是想用定位字元而不是 8 個空格?)"
+
+msgid "missing separator"
+msgstr "缺少分隔符號"
+
+msgid "missing target pattern"
+msgstr "缺少目標樣式"
+
+msgid "multiple target patterns"
+msgstr "有多個目標樣式"
+
+msgid "target pattern contains no '%%'"
+msgstr "目標樣式中沒有「%%」"
+
+msgid "grouped targets must provide a recipe"
+msgstr "成組的目標需要配方"
+
+msgid "mixed implicit and static pattern rules"
+msgstr "隱含規則和靜態樣式規則混在一起"
+
+msgid "mixed implicit and normal rules"
+msgstr "隱含規則和一般規則混在一起"
+
+msgid "*** mixed implicit and normal rules: deprecated syntax"
+msgstr "*** 隱含規則和一般規則混在一起: 過時的語法"
+
+msgid "prerequisites cannot be defined in recipes"
+msgstr "不能在配方中定義必要條件"
+
+msgid "target '%s' doesn't match the target pattern"
+msgstr "目標「%s」與目標樣式不符"
+
+msgid "target file '%s' has both : and :: entries"
+msgstr "目標檔案「%s」同時有 : 和 :: 兩種項目"
+
+msgid "warning: overriding group membership for target '%s'"
+msgstr "警告: 取代目標「%s」的群組"
+
+msgid "target '%s' given more than once in the same rule"
+msgstr "目標「%s」在同一規則中給了多次"
+
+msgid "warning: overriding recipe for target '%s'"
+msgstr "警告: 取代目標「%s」的配方"
+
+msgid "warning: ignoring old recipe for target '%s'"
+msgstr "警告: 忽略目標「%s」的舊配方"
+
+msgid ".WAIT should not have prerequisites"
+msgstr ".WAIT 不應有必要條件"
+
+msgid ".WAIT should not have commands"
+msgstr ".WAIT 不應有命令"
+
+msgid "warning: ignoring prerequisites on suffix rule definition"
+msgstr "警告: 忽略字尾規則的必要條件"
+
+msgid "Looking for an implicit rule for '%s'."
+msgstr "為「%s」尋找隱含規則。"
+
+msgid "No implicit rule found for '%s'."
+msgstr "沒有找到「%s」的隱含規則。"
+
+msgid "Found implicit rule '%s' for '%s'."
+msgstr "找到隱含規則「%s」，用於「%s」。"
+
+msgid "Searching for a compatibility rule for '%s'."
+msgstr "為「%s」尋找相容規則。"
+
+msgid "Avoiding implicit rule recursion for rule '%s'."
+msgstr "避免隱含規則「%s」的遞迴。"
+
+msgid "Trying harder."
+msgstr "更仔細地再試。"
+
+msgid "Trying pattern rule '%s' with stem '%s'."
+msgstr "嘗試樣式規則「%s」，詞幹為「%s」。"
+
+msgid "Rejecting rule '%s' due to impossible implicit prerequisite '%s'."
+msgstr "捨棄規則「%s」，因為隱含必要條件「%s」不可能產生。"
+
+msgid "Trying implicit prerequisite '%s'."
+msgstr "嘗試隱含必要條件「%s」。"
+
+msgid "Trying rule prerequisite '%s'."
+msgstr "嘗試規則的必要條件「%s」。"
+
+msgid "'%s' ought to exist."
+msgstr "「%s」應當存在。"
+
+msgid "Found '%s'."
+msgstr "找到「%s」。"
+
+msgid "Using compatibility rule '%s' due to '%s'."
+msgstr "使用相容規則「%s」，原因是「%s」。"
+
+msgid "Prerequisite '%s' of rule '%s' does not qualify as ought to exist."
+msgstr "必要條件「%s」(規則「%s」) 不屬於應當存在的。"
+
+msgid "Not found '%s'."
+msgstr "沒有找到「%s」。"
+
+msgid "Looking for a rule with explicit file '%s'."
+msgstr "尋找含有明確檔案「%s」的規則。"
+
+msgid "Looking for a rule with intermediate file '%s'."
+msgstr "尋找含有中間檔案「%s」的規則。"
+
+msgid "Rejecting rule '%s' due to impossible prerequisite '%s'."
+msgstr "捨棄規則「%s」，因為必要條件「%s」不可能產生。"
+
+msgid "cannot open jobserver %s: %s"
+msgstr "無法開啟工作伺服器 %s: %s"
+
+msgid "invalid --jobserver-auth string '%s'"
+msgstr "字串「%s」對 --jobserver-auth 無效"
+
+msgid "Updating goal targets...."
+msgstr "更新最終目標...."
+
+msgid "*** Target '%s' is not finished, and nothing is left to wait for.  Stop."
+msgstr "*** 目標「%s」未完成，也沒有可等待的了。停止。"
+
+msgid "Nothing to be done for '%s'."
+msgstr "對「%s」沒有事要做。"
+
+msgid "'%s' is up to date."
+msgstr "「%s」已是最新。"
+
+msgid "Target '%s' not remade because of errors."
+msgstr "由於發生錯誤，目標「%s」沒有重新產生。"
+
+msgid "Updating makefiles...."
+msgstr "更新 makefile...."
+
+msgid "Failed to remake makefile '%s'."
+msgstr "無法重新產生 makefile「%s」。"
+
+msgid "Considering target file '%s'."
+msgstr "考慮目標檔案「%s」。"
+
+msgid "File '%s' does not exist."
+msgstr "檔案「%s」不存在。"
+
+msgid "Pruning file '%s'."
+msgstr "剪除檔案「%s」。"
+
+msgid "Using default recipe for '%s'."
+msgstr "對「%s」使用預設配方。"
+
+msgid "Circular %s <- %s dependency dropped."
+msgstr "已丟棄循環相依 %s <- %s。"
+
+msgid "The prerequisites of '%s' are being made."
+msgstr "正在產生「%s」的必要條件。"
+
+msgid "*** Warning: .LOW_RESOLUTION_TIME file '%s' has a high resolution time stamp"
+msgstr "*** 警告: .LOW_RESOLUTION_TIME 檔案「%s」的時間是高精度的"
+
+msgid "Finished prerequisites of target file '%s'."
+msgstr "目標檔案「%s」的必要條件已完成。"
+
+msgid "No recipe for '%s' and no prerequisites actually changed."
+msgstr "「%s」沒有配方，也沒有必要條件真正變更。"
+
+msgid "No need to remake target '%s'"
+msgstr "不必重新產生目標「%s」"
+
+msgid "Prerequisite '%s' is order-only for target '%s'."
+msgstr "必要條件「%s」只決定順序，目標為「%s」。"
+
+msgid "Prerequisite '%s' is newer than target '%s'."
+msgstr "必要條件「%s」比目標「%s」新。"
+
+msgid "Prerequisite '%s' of target '%s' does not exist."
+msgstr "必要條件「%s」(目標「%s」) 不存在。"
+
+msgid "Prerequisite '%s' is older than target '%s'."
+msgstr "必要條件「%s」比目標「%s」舊。"
+
+msgid "Giving up on target file '%s'."
+msgstr "放棄目標檔案「%s」。"
+
+msgid "Target '%s' is double-colon and has no prerequisites."
+msgstr "目標「%s」是雙冒號規則，沒有必要條件。"
+
+msgid "Must remake target '%s'."
+msgstr "必須重新產生目標「%s」。"
+
+msgid "%sNo rule to make target '%s', needed by '%s'%s"
+msgstr "%s沒有規則可產生目標「%s」，「%s」需要它%s"
+
+msgid "%sNo rule to make target '%s'%s"
+msgstr "%s沒有規則可產生目標「%s」%s"
+
+msgid "Successfully remade target file '%s'."
+msgstr "已成功重新產生目標檔案「%s」。"
+
+msgid "Failed to remake target file '%s'."
+msgstr "重新產生目標檔案「%s」失敗。"
+
+msgid "warning: pattern recipe did not update peer target '%s'."
+msgstr "警告: 樣式配方沒有更新同組目標「%s」。"
+
+msgid "Warning: File '%s' has modification time %s s in the future"
+msgstr "警告: 檔案「%s」的變更時間在未來 %s 秒"
+
+msgid "Removing intermediate files..."
+msgstr "刪除中間檔案..."
+
+msgid "TARGET"
+msgstr "目標"
+
+msgid "VALUE"
+msgstr "值"
+
+msgid "DIRECTORY"
+msgstr "目錄"
+
+msgid "HOW"
+msgstr "方式"
+
+msgid "WHAT"
+msgstr "內容"

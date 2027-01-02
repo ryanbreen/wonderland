@@ -20,7 +20,7 @@ impl Root {
         self.0.join("var/log/auth.log")
     }
     fn log(&self, target: &str) -> Result<(), String> {
-        log(&self.0, &record(target)).map_err(|missed| missed.why)
+        log(&self.0, &record(target)).map_err(|missed| missed.to_string())
     }
     fn mode(&self) -> u32 {
         fs::metadata(self.file()).unwrap().permissions().mode() & 0o7777
@@ -95,7 +95,7 @@ fn a_record_that_the_log_does_not_take_goes_elsewhere() {
     fs::set_permissions(root.file(), fs::Permissions::from_mode(0o666)).unwrap();
     let miss = |target| log(&root.0, &record(target)).unwrap_err();
     let missed = miss("root");
-    assert!(!missed.elsewhere && missed.why.contains("/auth.log: "));
+    assert!(!missed.elsewhere && missed.why.text().unwrap().contains("/auth.log: "));
     let place = root.0.join(bu_syslog::SOCKET.trim_start_matches('/'));
     fs::create_dir_all(place.parent().unwrap()).unwrap();
     let syslogd = UnixDatagram::bind(&place).unwrap();

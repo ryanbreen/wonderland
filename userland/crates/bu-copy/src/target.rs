@@ -42,7 +42,7 @@ enum On<'a> {
 }
 
 fn replaced() -> io::Error {
-    io::Error::other("Another file has taken its name during the copy")
+    io::Error::other(tr!("Another file has taken its name during the copy"))
 }
 
 /// Look up a name once. Only Linux has handles on what the user cannot read,

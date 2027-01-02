@@ -84,6 +84,11 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
 - **`--debug`**\
   Report each operation as `-v` does, say which files were skipped, and add how the contents were copied. With `--debug` this cp copies with plain reads and writes, so that line always says no.
 
+## Environment
+
+- **`LC_ALL`**, **`LC_MESSAGES`**, **`LANG`**, **`LANGUAGE`**\
+  The first of `LC_ALL`, `LC_MESSAGES`, and LANG that is not empty names the language of messages and of `--help`. LANGUAGE can then name several, as in de:fr, and they are tried in turn. Messages are in English in C, POSIX, C.UTF-8, and English, and where no translation is installed. `--version` and this page are always in English.
+
 ## Limits
 
 A directory cannot be copied into itself: everything but the new copy is copied, and then cp reports the problem and ends with status 1. If the destination was there before, it is part of the source, so its earlier contents are copied into it too.

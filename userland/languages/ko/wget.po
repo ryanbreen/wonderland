@@ -1,0 +1,1381 @@
+# Korean messages of Wonderland: wget.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: ko\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Password for user %s: "
+msgstr "사용자 %s의 암호: "
+
+msgid "Password: "
+msgstr "암호: "
+
+msgid "Username for '%s%s': "
+msgstr "‘%s%s’의 사용자 이름: "
+
+msgid "Password for '%s%s@%s': "
+msgstr "‘%s%s@%s’의 암호: "
+
+msgid "Error spawning %s: %d"
+msgstr "%s 시작 오류: %d"
+
+msgid "Error reading response from command \"%s %s\": %s"
+msgstr "명령 \"%s %s\"의 응답 읽기 오류: %s"
+
+msgid "Converting links in %s... "
+msgstr "%s의 링크를 바꾸는 중... "
+
+msgid "nothing to do.\n"
+msgstr "할 일 없음.\n"
+
+msgid "Error in server response. Closing.\n"
+msgstr "서버 응답에 오류가 있음. 닫음.\n"
+
+msgid "Server does not like implicit FTPS connections.\n"
+msgstr "서버가 암시적 FTPS 연결을 받지 않음.\n"
+
+msgid "Logging in as %s ... "
+msgstr "%s 계정으로 로그인하는 중 ... "
+
+msgid "The server refuses login.\n"
+msgstr "서버가 로그인을 거부함.\n"
+
+msgid "Login incorrect.\n"
+msgstr "로그인 정보가 틀림.\n"
+
+msgid "Logged in!\n"
+msgstr "로그인함!\n"
+
+msgid "done.    "
+msgstr "완료.    "
+
+msgid "done.\n"
+msgstr "완료.\n"
+
+msgid "Unknown type `%c', closing control connection.\n"
+msgstr "알 수 없는 종류 ‘%c’, 제어 연결을 닫음.\n"
+
+msgid "done.  "
+msgstr "완료.  "
+
+msgid "Resuming SSL session in data connection.\n"
+msgstr "데이터 연결에서 SSL 세션을 다시 이음.\n"
+
+msgid "Server does not support AUTH TLS. Falling back to FTP.\n"
+msgstr "서버가 AUTH TLS를 지원하지 않음. FTP로 돌아감.\n"
+
+msgid "Server does not support AUTH TLS.\n"
+msgstr "서버가 AUTH TLS를 지원하지 않음.\n"
+
+msgid " done.\n"
+msgstr " 완료.\n"
+
+msgid "Server did not accept the 'PBSZ 0' command.\n"
+msgstr "서버가 ‘PBSZ 0’ 명령을 받지 않음.\n"
+
+msgid "Server did not accept the 'PROT %c' command.\n"
+msgstr "서버가 ‘PROT %c’ 명령을 받지 않음.\n"
+
+msgid "Error in server response, closing control connection.\n"
+msgstr "서버 응답에 오류가 있음, 제어 연결을 닫음.\n"
+
+msgid "Control connection closed.\n"
+msgstr "제어 연결이 닫힘.\n"
+
+msgid "%s: invalid FTP operand\n"
+msgstr "%s: FTP 인수가 잘못됨\n"
+
+msgid "Write failed, closing control connection.\n"
+msgstr "쓰지 못함, 제어 연결을 닫음.\n"
+
+msgid "==> CWD not required.\n"
+msgstr "==> CWD 필요 없음.\n"
+
+msgid "==> CWD not needed.\n"
+msgstr "==> CWD 불필요함.\n"
+
+msgid "No such directory %s.\n\n"
+msgstr "디렉터리 %s 없음.\n\n"
+
+msgid "Invalid PORT.\n"
+msgstr "PORT가 잘못됨.\n"
+
+msgid "Cannot initiate %s transfer.\n"
+msgstr "%s 전송을 시작할 수 없음.\n"
+
+msgid "Cannot parse %s response.\n"
+msgstr "%s에 대한 응답을 해석할 수 없음.\n"
+
+msgid "couldn't connect to %s port %d: %s\n"
+msgstr "%s, 포트 %d에 연결할 수 없음: %s\n"
+
+msgid "(try:%2d)"
+msgstr "(시도:%2d)"
+
+msgid "The TLS connection was non-properly terminated."
+msgstr "TLS 연결이 제대로 끝나지 않음."
+
+msgid "%s (%s) - Data connection: %s; "
+msgstr "%s (%s) - 데이터 연결: %s; "
+
+msgid "Data transfer aborted.\n"
+msgstr "데이터 전송이 중단됨.\n"
+
+msgid "Removed %s.\n"
+msgstr "%s 지움.\n"
+
+msgid "%s: the listing is too long\n"
+msgstr "%s: 목록이 너무 김\n"
+
+msgid "Unsupported listing type, trying Unix listing parser.\n"
+msgstr "알 수 없는 종류의 목록, Unix 방식으로 읽어 봄.\n"
+
+msgid "No such file or directory %s.\n\n"
+msgstr "파일이나 디렉터리 %s 없음.\n\n"
+
+msgid "%s (%s) - written to stdout [%s]\n\n"
+msgstr "%s (%s) - 표준 출력에 씀 [%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s]\n\n"
+msgstr "%s (%s) - %s 저장함 [%s]\n\n"
+
+msgid "Wrote HTML-ized index to %s [%s].\n"
+msgstr "HTML 색인을 %s에 씀 [%s].\n"
+
+msgid "%s: the server lists files in an unknown form\n"
+msgstr "%s: 서버가 파일을 알 수 없는 형식으로 나열함\n"
+
+msgid "No matches on pattern %s.\n"
+msgstr "패턴 %s에 맞는 것이 없음.\n"
+
+msgid "Skipping directory %s.\n"
+msgstr "디렉터리 %s 건너뜀.\n"
+
+msgid "%s: unknown/unsupported file type.\n"
+msgstr "%s: 알 수 없거나 지원하지 않는 파일 종류.\n"
+
+msgid "Not descending to %s as it is excluded/not-included.\n"
+msgstr "%s 안으로 들어가지 않음. 제외되었거나 포함되지 않음.\n"
+
+msgid "Rejecting %s (Invalid Entry).\n"
+msgstr "%s 버림(잘못된 항목).\n"
+
+msgid "Rejecting %s.\n"
+msgstr "%s 버림.\n"
+
+msgid "%s is excluded/not-included through regex.\n"
+msgstr "%s 정규식으로 제외되었거나 포함되지 않음.\n"
+
+msgid "File %s already there; not retrieving.\n"
+msgstr "파일 %s 이미 있음, 받지 않음.\n"
+
+msgid "Remote file no newer than local file %s -- not retrieving.\n"
+msgstr "서버의 파일이 로컬 파일 %s보다 새것이 아님 -- 받지 않음.\n"
+
+msgid "Remote file is newer than local file %s -- retrieving.\n\n"
+msgstr "서버의 파일이 로컬 파일 %s보다 새것임 -- 받음.\n\n"
+
+msgid "The sizes do not match (local %s) -- retrieving.\n\n"
+msgstr "크기가 다름(로컬 %s) -- 받음.\n\n"
+
+msgid "Failed to set permissions for %s.\n"
+msgstr "%s의 접근 권한을 설정하지 못함.\n"
+
+msgid "Removing %s.\n"
+msgstr "%s 지우는 중.\n"
+
+msgid "No such file %s.\n\n"
+msgstr "파일 %s 없음.\n\n"
+
+msgid "done.\n\n"
+msgstr "완료.\n\n"
+
+msgid "No such file %s.\n"
+msgstr "파일 %s 없음.\n"
+
+msgid "File %s exists.\n"
+msgstr "파일 %s 있음.\n"
+
+msgid "File has already been retrieved.\n"
+msgstr "파일을 이미 받음.\n"
+
+msgid "done.    \n"
+msgstr "완료.    \n"
+
+msgid "\nREST failed, starting from scratch.\n\n"
+msgstr "\nREST가 실패하여 처음부터 시작함.\n\n"
+
+msgid ", %s remaining"
+msgstr ", 남은 것 %s"
+
+msgid " (unauthoritative)\n"
+msgstr " (정확하지 않음)\n"
+
+msgid "Length: "
+msgstr "길이: "
+
+msgid "Will not apply HSTS. The HSTS database must be a regular and non-world-writable file.\nERROR: could not open HSTS store at '%s'. HSTS will be disabled.\n"
+msgstr "HSTS를 적용하지 않음. HSTS 데이터베이스는 아무나 쓸 수 없는 일반 파일이어야 함.\n오류: HSTS 저장소 ‘%s’ 열지 못함. HSTS를 끔.\n"
+
+msgid "Cannot write to %s (%s).\n"
+msgstr "%s에 쓸 수 없음 (%s).\n"
+
+msgid "Giving up.\n\n"
+msgstr "포기함.\n\n"
+
+msgid "Retrying.\n\n"
+msgstr "다시 시도함.\n\n"
+
+msgid "nofollow attribute found in %s. Will not follow any links on this page\n"
+msgstr "%s에 nofollow 속성이 있음. 이 페이지의 링크는 따라가지 않음\n"
+
+msgid "Loading robots.txt; please ignore errors.\n"
+msgstr "robots.txt를 읽음. 오류는 무시하십시오.\n"
+
+msgid "Removing %s since it should be rejected.\n"
+msgstr "%s 버려야 하므로 지움.\n"
+
+msgid "%s: Cannot resolve incomplete link %s.\n"
+msgstr "%s: 불완전한 링크 %s 풀 수 없음.\n"
+
+msgid "%s: Invalid URL %s: %s\n"
+msgstr "%s: URL %s 잘못됨: %s\n"
+
+msgid "No URLs found in %s.\n"
+msgstr "%s에 URL이 없음.\n"
+
+msgid "-k or -r can be used together with -O only if outputting to a regular file."
+msgstr "-k나 -r은 출력이 일반 파일일 때만 -O와 함께 쓸 수 있음."
+
+msgid "Cannot open cookies file %s: %s\n"
+msgstr "쿠키 파일 %s 열 수 없음: %s\n"
+
+msgid "Error closing %s: %s\n"
+msgstr "%s 닫기 오류: %s\n"
+
+msgid "Converted links in %d files in %s seconds.\n"
+msgstr "파일 %d개의 링크를 %s초 동안 바꿈.\n"
+
+msgid "Found no broken links.\n\n"
+msgstr "끊어진 링크 없음.\n\n"
+
+msgid "Found %d broken link.\n\n"
+msgid_plural "Found %d broken links.\n\n"
+msgstr[0] "끊어진 링크 %d개 찾음.\n\n"
+
+msgid "FINISHED --%s--\nTotal wall clock time: %s\nDownloaded: %d files, %s in %s (%s)\n"
+msgstr "끝남 --%s--\n걸린 시간: %s\n받음: 파일 %d개, %s, %s (%s)\n"
+
+msgid "Download quota of %s EXCEEDED!\n"
+msgstr "받기 할당량 %s 넘음!\n"
+
+msgid "Continuing in background, pid %d.\n"
+msgstr "백그라운드에서 계속함, PID %d.\n"
+
+msgid "Output will be written to %s.\n"
+msgstr "출력은 %s에 씀.\n"
+
+msgid "Skipping key with wrong size (%d/32): %s\n"
+msgstr "크기가 틀린 키를 건너뜀 (%d/32): %s\n"
+
+msgid "ERROR: Cannot open directory %s.\n"
+msgstr "오류: 디렉터리 %s 열 수 없음.\n"
+
+msgid "Loaded CA certificate '%s'\n"
+msgstr "CA 인증서 ‘%s’ 읽음\n"
+
+msgid "ERROR: Failed to open cert %s: (%d).\n"
+msgstr "오류: 인증서 %s 열지 못함: (%d).\n"
+
+msgid "cannot use the certificate in %s"
+msgstr "%s의 인증서는 쓸 수 없음"
+
+msgid "cannot use the private key in %s"
+msgstr "%s의 개인 키는 쓸 수 없음"
+
+msgid "the private key in %s has a password"
+msgstr "%s의 개인 키에 암호가 있음"
+
+msgid "the private key belongs to another certificate"
+msgstr "개인 키가 다른 인증서의 것임"
+
+msgid "ERROR: Failed to load CRL file '%s': (%d)\nDisabling SSL due to encountered errors.\n"
+msgstr "오류: CRL 파일 ‘%s’ 읽지 못함: (%d)\n오류 때문에 SSL을 끔.\n"
+
+msgid "Loaded CRL file '%s'\n"
+msgstr "CRL 파일 ‘%s’ 읽음\n"
+
+msgid "Unable to establish SSL connection.\n"
+msgstr "SSL 연결을 맺을 수 없음.\n"
+
+msgid "No or insufficient priorities were set."
+msgstr "우선순위가 지정되지 않았거나 모자람."
+
+msgid "GnuTLS: %s"
+msgstr "GnuTLS: %s"
+
+msgid "--ciphers wants a check that is not supported"
+msgstr "--ciphers가 지원하지 않는 검사를 요구함"
+
+msgid "The request is invalid."
+msgstr "요청이 잘못됨."
+
+msgid "An algorithm that is not enabled was negotiated."
+msgstr "켜지 않은 알고리즘이 선택됨."
+
+msgid "One of the involved algorithms has insufficient security level."
+msgstr "알고리즘 하나의 보안이 모자람."
+
+msgid "GnuTLS: A TLS fatal alert has been received.\n"
+msgstr "GnuTLS: 치명적인 TLS 경고를 받음.\n"
+
+msgid "received alert [%d]: %s"
+msgstr "경고 [%d] 받음: %s"
+
+msgid "A packet with illegal or unsupported version was received."
+msgstr "허용되지 않거나 지원하지 않는 버전의 패킷을 받음."
+
+msgid "An unexpected TLS packet was received."
+msgstr "예상하지 못한 TLS 패킷을 받음."
+
+msgid "The public key does not match pinned public key!\n"
+msgstr "공개 키가 고정한 키와 다름!\n"
+
+msgid "WARNING"
+msgstr "경고"
+
+msgid "ERROR"
+msgstr "오류"
+
+msgid "%s: The certificate of %s is not trusted.\n"
+msgstr "%s: %s의 인증서를 신뢰할 수 없음.\n"
+
+msgid "%s: The certificate of %s has been revoked.\n"
+msgstr "%s: %s의 인증서가 폐기됨.\n"
+
+msgid "%s: The certificate of %s doesn't have a known issuer.\n"
+msgstr "%s: %s의 인증서 발급자를 알 수 없음.\n"
+
+msgid "%s: The certificate of %s is not yet activated.\n"
+msgstr "%s: %s의 인증서가 아직 유효하지 않음.\n"
+
+msgid "The certificate has not yet been activated\n"
+msgstr "인증서가 아직 유효하지 않음\n"
+
+msgid "%s: The certificate of %s has expired.\n"
+msgstr "%s: %s의 인증서가 만료됨.\n"
+
+msgid "The certificate has expired\n"
+msgstr "인증서가 만료됨\n"
+
+msgid "The certificate's owner does not match hostname %s\n"
+msgstr "인증서 소유자가 호스트 이름 %s의 소유자가 아님\n"
+
+msgid "Close notify"
+msgstr "닫기 알림"
+
+msgid "Unexpected message"
+msgstr "예상하지 못한 메시지"
+
+msgid "Bad record MAC"
+msgstr "레코드의 MAC이 틀림"
+
+msgid "Decryption failed"
+msgstr "복호화하지 못함"
+
+msgid "Record overflow"
+msgstr "레코드가 너무 김"
+
+msgid "Decompression failed"
+msgstr "압축을 풀지 못함"
+
+msgid "Handshake failed"
+msgstr "핸드셰이크 실패"
+
+msgid "No certificate (SSL 3.0)"
+msgstr "인증서 없음 (SSL 3.0)"
+
+msgid "Certificate is bad"
+msgstr "인증서에 문제가 있음"
+
+msgid "Certificate is not supported"
+msgstr "지원하지 않는 인증서"
+
+msgid "Certificate was revoked"
+msgstr "인증서가 폐기됨"
+
+msgid "Certificate is expired"
+msgstr "인증서가 만료됨"
+
+msgid "Unknown certificate"
+msgstr "알 수 없는 인증서"
+
+msgid "Illegal parameter"
+msgstr "허용되지 않는 매개변수"
+
+msgid "CA is unknown"
+msgstr "알 수 없는 CA"
+
+msgid "Access was denied"
+msgstr "접근이 거부됨"
+
+msgid "Decode error"
+msgstr "디코드 오류"
+
+msgid "Decrypt error"
+msgstr "복호화 오류"
+
+msgid "Export restriction"
+msgstr "수출 제한"
+
+msgid "Error in protocol version"
+msgstr "프로토콜 버전 오류"
+
+msgid "Insufficient security"
+msgstr "보안이 모자람"
+
+msgid "Internal error"
+msgstr "내부 오류"
+
+msgid "Inappropriate fallback"
+msgstr "부적절한 버전 낮춤"
+
+msgid "User canceled"
+msgstr "사용자가 취소함"
+
+msgid "No renegotiation is allowed"
+msgstr "재협상이 허용되지 않음"
+
+msgid "An extension was expected but was not seen"
+msgstr "필요한 확장이 오지 않음"
+
+msgid "An unsupported extension was sent"
+msgstr "지원하지 않는 확장이 전송됨"
+
+msgid "Could not retrieve the specified certificate"
+msgstr "지정한 인증서를 가져오지 못함"
+
+msgid "The server name sent was not recognized"
+msgstr "보낸 서버 이름을 알 수 없음"
+
+msgid "The SRP/PSK username is missing or not known"
+msgstr "SRP/PSK 사용자 이름이 없거나 알 수 없음"
+
+msgid "Certificate is required"
+msgstr "인증서가 필요함"
+
+msgid "No supported application protocol could be negotiated"
+msgstr "공통 응용 프로토콜이 없음"
+
+msgid "(unknown)"
+msgstr "(알 수 없음)"
+
+msgid "Resolving %s... "
+msgstr "%s 주소를 찾는 중... "
+
+msgid "failed: %s.\n"
+msgstr "실패: %s.\n"
+
+msgid "%s: unable to resolve host address %s\n"
+msgstr "%s: 호스트 %s의 주소를 찾을 수 없음\n"
+
+msgid "No IPv4/IPv6 addresses for host"
+msgstr "호스트에 IPv4/IPv6 주소가 없음"
+
+msgid "%s: unable to resolve bind address %s\n"
+msgstr "%s: 로컬 주소 %s 찾을 수 없음\n"
+
+msgid "Connecting to %s:%d... "
+msgstr "%s:%d 연결하는 중... "
+
+msgid "Connecting to %s|%s|:%d... "
+msgstr "%s|%s|:%d 연결하는 중... "
+
+msgid "connected.\n"
+msgstr "연결됨.\n"
+
+msgid "no answer yet.\n"
+msgstr "아직 응답 없음.\n"
+
+msgid "Error parsing proxy URL %s: %s.\n"
+msgstr "프록시 URL %s 해석할 수 없음: %s.\n"
+
+msgid "Error in proxy URL %s: Must be HTTP.\n"
+msgstr "프록시 URL %s 오류: HTTP여야 함.\n"
+
+msgid "Reusing existing connection to %s:%d.\n"
+msgstr "%s:%d 연결을 다시 씀.\n"
+
+msgid "Proxy tunneling failed: %s"
+msgstr "프록시 터널 실패: %s"
+
+msgid "Failed writing HTTP request: %s.\n"
+msgstr "HTTP 요청을 쓰지 못함: %s.\n"
+
+msgid "%s request sent, awaiting response... "
+msgstr "%s 요청을 보냄, 응답을 기다리는 중... "
+
+msgid "No data received.\n"
+msgstr "받은 데이터 없음.\n"
+
+msgid "Read error (%s) in headers.\n"
+msgstr "헤더 읽기 오류 (%s).\n"
+
+msgid "Malformed header.\n"
+msgstr "헤더의 형태가 잘못됨.\n"
+
+msgid "%s ERROR %d: %s.\n"
+msgstr "%s 오류 %d: %s.\n"
+
+msgid "Malformed status line"
+msgstr "상태 줄의 형태가 잘못됨"
+
+msgid "%s received.\n"
+msgstr "%s 받음.\n"
+
+msgid "%s, so the log stays here.\n"
+msgstr "%s, 그래서 로그는 여기에 남음.\n"
+
+msgid "Redirecting output to %s.\n"
+msgstr "이제 출력은 %s에 씀.\n"
+
+msgid "Warning: wildcards not supported in HTTP.\n"
+msgstr "경고: HTTP에서는 와일드카드를 지원하지 않음.\n"
+
+msgid "The destination name is too long (%d), reducing to %d\n"
+msgstr "대상 이름이 너무 김(%d), %d(으)로 줄임\n"
+
+msgid "%s: %s:%d: unknown token \"%s\"\n"
+msgstr "%s: %s:%d: 알 수 없는 단어 \"%s\"\n"
+
+msgid "Usage: %s [OPTION]... [URL]...\n"
+msgstr "사용법: %s [옵션]... [URL]...\n"
+
+msgid "Try `%s --help' for more options.\n"
+msgstr "다른 옵션은 ‘%s --help’를 보십시오.\n"
+
+msgid "%s: %s: Invalid boolean %s; use `on' or `off'.\n"
+msgstr "%s: %s: 값 %s 잘못됨. ‘on’이나 ‘off’를 쓰십시오.\n"
+
+msgid "%s: %s: Negative time period %s\n"
+msgstr "%s: %s: 음수 시간 %s\n"
+
+msgid "%s: %s: Invalid time period %s\n"
+msgstr "%s: %s: 시간 %s 잘못됨\n"
+
+msgid "%s: %s: Invalid byte value %s\n"
+msgstr "%s: %s: 바이트 수 %s 잘못됨\n"
+
+msgid "%s: %s: Invalid number %s.\n"
+msgstr "%s: %s: 숫자 %s 잘못됨.\n"
+
+msgid "%s: %s: Invalid value %s.\n"
+msgstr "%s: %s: 값 %s 잘못됨.\n"
+
+msgid "%s: %s: Invalid encoding %s.\n"
+msgstr "%s: %s: 인코딩 %s 잘못됨.\n"
+
+msgid "%s: %s: Invalid %s; use `on', `off' or `quiet'.\n"
+msgstr "%s: %s: %s 잘못됨. ‘on’, ‘off’, ‘quiet’ 중 하나를 쓰십시오.\n"
+
+msgid "%s: %s: Invalid header %s.\n"
+msgstr "%s: %s: 헤더 %s 잘못됨.\n"
+
+msgid "Invalid dot style specification %s; leaving unchanged."
+msgstr "점 스타일 %s 잘못됨. 바꾸지 않음."
+
+msgid "%s: %s: Invalid progress type %s.\n"
+msgstr "%s: %s: 진행 표시 종류 %s 잘못됨.\n"
+
+msgid "%s: %s: Invalid restriction %s,\n    use [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii].\n"
+msgstr "%s: %s: 제한 %s 잘못됨,\n    [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii]를 쓰십시오.\n"
+
+msgid "%s: %s: Invalid WARC header %s.\n"
+msgstr "%s: %s: WARC 헤더 %s 잘못됨.\n"
+
+msgid "%s: Syntax error in %s at line %d.\n"
+msgstr "%s: %s의 %d번째 줄에 구문 오류.\n"
+
+msgid "%s: Unknown command %s in %s at line %d.\n"
+msgstr "%s: 알 수 없는 명령 %s, 파일 %s, %d번째 줄.\n"
+
+msgid "%s: Error in %s at line %d.\n"
+msgstr "%s: %s의 %d번째 줄에 오류.\n"
+
+msgid "Exiting due to error in %s\n"
+msgstr "%s의 오류 때문에 끝냄\n"
+
+msgid "%s: WGETRC points to %s, which couldn't be accessed because of error: %s.\n"
+msgstr "%s: WGETRC가 %s 파일을 가리키지만 다음 오류로 접근하지 못함: %s.\n"
+
+msgid "Can't be verbose and quiet at the same time.\n"
+msgstr "자세한 표시와 표시 없음을 함께 쓸 수 없음.\n"
+
+msgid "Cannot specify both -k or --convert-file-only and -O if multiple URLs are given, or in combination\nwith -p or -r. See the manual for details.\n\n"
+msgstr "-k나 --convert-file-only는 URL이 여러 개일 때의 -O나\n-p, -r과 함께 쓸 수 없음. 자세한 내용은 설명서에 있음.\n\n"
+
+msgid "You cannot specify both --post-data and --post-file.\n"
+msgstr "--post-data와 --post-file은 함께 쓸 수 없음.\n"
+
+msgid "You cannot use --post-data or --post-file along with --method. --method expects data through --body-data and --body-file options\n"
+msgstr "--post-data와 --post-file은 --method와 함께 쓸 수 없음. --method의 데이터는 --body-data나 --body-file로 줌\n"
+
+msgid "You must specify a method through --method=HTTPMethod to use with --body-data or --body-file.\n"
+msgstr "--body-data나 --body-file에는 --method=HTTP메서드 가 필요함.\n"
+
+msgid "You cannot specify both --body-data and --body-file.\n"
+msgstr "--body-data와 --body-file은 함께 쓸 수 없음.\n"
+
+msgid "BODY data file %s missing: %s\n"
+msgstr "BODY 파일 %s 없음: %s\n"
+
+msgid "%s: illegal option -- `-n%c'\n"
+msgstr "%s: 허용되지 않는 옵션 -- ‘-n%c’\n"
+
+msgid "use-askpass requires a string or either environment variable WGET_ASKPASS or SSH_ASKPASS to be set.\n"
+msgstr "use-askpass에는 값이나 환경 변수 WGET_ASKPASS 또는 SSH_ASKPASS가 필요함.\n"
+
+msgid "%s: missing URL\n"
+msgstr "%s: URL이 없음\n"
+
+msgid "Both --no-clobber and --convert-links were specified, only --convert-links will be used."
+msgstr "--no-clobber와 --convert-links가 모두 지정됨. --convert-links만 씀."
+
+msgid "Both --no-clobber and --convert-file-only were specified, only --convert-file-only will be used."
+msgstr "--no-clobber와 --convert-file-only가 모두 지정됨. --convert-file-only만 씀."
+
+msgid "Can't timestamp and not clobber old files at the same time.\n"
+msgstr "시간 비교와 이전 파일 남기기를 함께 쓸 수 없음.\n"
+
+msgid "Cannot specify both --inet4-only and --inet6-only.\n"
+msgstr "--inet4-only와 --inet6-only는 함께 쓸 수 없음.\n"
+
+msgid "WARC output does not work with --no-clobber, --no-clobber will be disabled."
+msgstr "WARC 출력은 --no-clobber와 쓸 수 없음. --no-clobber를 끔."
+
+msgid "WARC output does not work with timestamping, timestamping will be disabled."
+msgstr "WARC 출력은 시간 비교와 쓸 수 없음. 시간 비교를 끔."
+
+msgid "WARC output does not work with --spider.\n"
+msgstr "WARC 출력은 --spider와 쓸 수 없음.\n"
+
+msgid "WARC output does not work with --continue or --start-pos, they will be disabled."
+msgstr "WARC 출력은 --continue나 --start-pos와 쓸 수 없음. 그것들을 끔."
+
+msgid "Cannot specify both --ask-password and --password.\n"
+msgstr "--ask-password와 --password는 함께 쓸 수 없음.\n"
+
+msgid "WARNING: No username set with --ask-password. This is usually not what you want."
+msgstr "경고: 사용자 이름 없이 --ask-password를 씀. 보통은 이렇게 쓰지 않음."
+
+msgid "%s: Invalid --execute command %s\n"
+msgstr "%s: --execute 명령 %s 잘못됨\n"
+
+msgid "WARNING: combining -O with -r or -p will mean that all downloaded content\nwill be placed in the single file you specified.\n\n"
+msgstr "경고: -O를 -r이나 -p와 함께 쓰면 받은 것이 모두\n지정한 파일 하나에 들어감.\n\n"
+
+msgid "WARNING: timestamping does nothing in combination with -O. See the manual\nfor details.\n\n"
+msgstr "경고: 시간 비교는 -O와 함께 쓰면 아무 일도 하지 않음. 자세한 내용은\n설명서에 있음.\n\n"
+
+msgid "Invalid regular expression %s, %s\n"
+msgstr "정규식 %s 잘못됨, %s\n"
+
+msgid "Specifying both --start-pos and --continue is not recommended; --continue will be disabled.\n"
+msgstr "--start-pos를 --continue와 함께 쓰는 것은 권하지 않음. --continue를 끔.\n"
+
+msgid "Retrieve files over HTTP, HTTPS, FTP, or FTPS."
+msgstr "HTTP, HTTPS, FTP, FTPS로 파일을 받습니다."
+
+msgid "Starting and messages:"
+msgstr "시작과 메시지:"
+
+msgid "go on without the terminal"
+msgstr "터미널 없이 계속함"
+
+msgid "take LINE as one of a settings file"
+msgstr "‘줄’을 설정 파일의 한 줄로 받음"
+
+msgid "read FILE in place of ~/.wgetrc"
+msgstr "~/.wgetrc 대신 ‘파일’을 읽음"
+
+msgid "read no settings file"
+msgstr "설정 파일을 읽지 않음"
+
+msgid "write messages to FILE"
+msgstr "메시지를 ‘파일’에 씀"
+
+msgid "add them to the end of FILE"
+msgstr "메시지를 ‘파일’ 끝에 덧붙임"
+
+msgid "also write requests, replies, and decisions"
+msgstr "요청, 응답, 판단도 씀"
+
+msgid "silence progress and diagnostics"
+msgstr "진행과 메시지를 표시하지 않음"
+
+msgid "write all messages, as without -q and -nv"
+msgstr "-q나 -nv가 없을 때처럼 모든 메시지를 씀"
+
+msgid "print one line for each file"
+msgstr "파일마다 한 줄씩 표시"
+
+msgid "show dots or a bar (dot:mega, bar:force)"
+msgstr "점이나 막대를 표시 (dot:mega, bar:force)"
+
+msgid "show the progress even with -q or -nv"
+msgstr "-q나 -nv에서도 진행을 표시"
+
+msgid "give speeds in bits"
+msgstr "속도를 비트로 나타냄"
+
+msgid "read one URL per line (- for stdin)"
+msgstr "한 줄에 하나씩 URL을 읽음 (-는 표준 입력)"
+
+msgid "read the input file as HTML"
+msgstr "입력 파일을 HTML로 읽음"
+
+msgid "start the links of the input file from URL"
+msgstr "입력 파일의 링크를 URL에서 시작함"
+
+msgid "print the version, or this text"
+msgstr "버전이나 이 글을 표시"
+
+msgid "Files:"
+msgstr "파일:"
+
+msgid "combine downloads in FILE (- for stdout)"
+msgstr "받은 것을 ‘파일’에 모음 (-는 표준 출력)"
+
+msgid "save files below DIR"
+msgstr "파일을 ‘DIR’ 아래에 저장"
+
+msgid "resume a partial file"
+msgstr "일부만 받은 파일을 이어서 받음"
+
+msgid "leave out the first SIZE bytes"
+msgstr "처음 ‘크기’바이트를 뺌"
+
+msgid "skip files that exist"
+msgstr "있는 파일을 건너뜀"
+
+msgid "rotate N copies of a file that exists"
+msgstr "있는 파일의 복사본 N개를 남김"
+
+msgid "remove a file before writing it again"
+msgstr "다시 쓰기 전에 파일을 지움"
+
+msgid "skip unchanged files"
+msgstr "바뀌지 않은 파일을 건너뜀"
+
+msgid "compare times by a request of their own"
+msgstr "별도의 요청으로 시간을 비교"
+
+msgid "leave new files with the current time"
+msgstr "새 파일에 현재 시간을 남김"
+
+msgid "make no directories"
+msgstr "디렉터리를 만들지 않음"
+
+msgid "make them without -r too"
+msgstr "-r이 없어도 만듦"
+
+msgid "make none for the host"
+msgstr "호스트 디렉터리를 만들지 않음"
+
+msgid "leave out the first N of the others"
+msgstr "나머지 가운데 처음 N개를 뺌"
+
+msgid "start them with the name of the protocol"
+msgstr "프로토콜 이름으로 시작함"
+
+msgid "call the page of a directory NAME"
+msgstr "디렉터리 페이지의 이름을 ‘이름’으로 함"
+
+msgid "end names of pages in .html or .css"
+msgstr "페이지 이름을 .html이나 .css로 끝냄"
+
+msgid "limit names to unix, vms, windows, ascii, lowercase, uppercase, or nocontrol"
+msgstr "이름을 unix, vms, windows, ascii, lowercase, uppercase, nocontrol로 제한"
+
+msgid "take the file name that the server gives"
+msgstr "서버가 주는 파일 이름을 씀"
+
+msgid "take the file name that a redirect ends at"
+msgstr "넘겨진 곳의 파일 이름을 씀"
+
+msgid "read arguments and name files in this encoding"
+msgstr "인수를 읽고 파일 이름을 지을 때 이 인코딩을 씀"
+
+msgid "read links of servers in this encoding"
+msgstr "서버의 링크를 이 인코딩으로 읽음"
+
+msgid "leave names and links outside ASCII alone"
+msgstr "ASCII가 아닌 이름과 링크를 그대로 둠"
+
+msgid "note the URL in the attributes of the file"
+msgstr "URL을 파일의 속성에 씀"
+
+msgid "Connections:"
+msgstr "연결:"
+
+msgid "try each file N times (0 or inf for no limit)"
+msgstr "파일마다 N번 시도 (0이나 inf: 제한 없음)"
+
+msgid "wait up to TIME before another try"
+msgstr "다시 시도하기 전에 최대 ‘시간’만큼 기다림"
+
+msgid "try again after those errors too"
+msgstr "다음 오류 뒤에도 다시 시도"
+
+msgid "try again after these HTTP statuses"
+msgstr "다음 HTTP 상태 뒤에 다시 시도"
+
+msgid "limit each connection and each read to TIME"
+msgstr "연결과 읽기를 각각 ‘시간’으로 제한"
+
+msgid "limit one of them"
+msgstr "그 가운데 하나를 제한"
+
+msgid "pause between files (--random-wait varies it)"
+msgstr "파일 사이에 기다림 (--random-wait는 이를 바꿈)"
+
+msgid "receive at most SIZE bytes a second"
+msgstr "1초에 최대 ‘크기’바이트를 받음"
+
+msgid "stop -r and -i once SIZE bytes have arrived"
+msgstr "‘크기’바이트를 받으면 -r과 -i를 멈춤"
+
+msgid "connect only to IPv4 addresses"
+msgstr "IPv4 주소에만 연결"
+
+msgid "connect only to IPv6 addresses"
+msgstr "IPv6 주소에만 연결"
+
+msgid "try addresses of KIND first (IPv4, IPv6, or none)"
+msgstr "먼저 시도할 주소의 ‘종류’ (IPv4, IPv6, none)"
+
+msgid "connect from this address of the machine"
+msgstr "이 컴퓨터의 이 주소에서 연결"
+
+msgid "look a name up again for each connection"
+msgstr "연결마다 이름을 다시 찾음"
+
+msgid "ignore the proxies of the environment"
+msgstr "환경 변수의 프록시를 쓰지 않음"
+
+msgid "log in to the proxy"
+msgstr "프록시에 로그인"
+
+msgid "log in to HTTP and FTP servers as NAME"
+msgstr "HTTP와 FTP 서버에 ‘이름’으로 로그인"
+
+msgid "log in with WORD"
+msgstr "‘단어’를 암호로 로그인"
+
+msgid "ask for the password"
+msgstr "암호를 물음"
+
+msgid "let PROGRAM ask for the name and the password"
+msgstr "‘프로그램’이 이름과 암호를 묻게 함"
+
+msgid "leave ~/.netrc alone"
+msgstr "~/.netrc를 쓰지 않음"
+
+msgid "HTTP:"
+msgstr "HTTP:"
+
+msgid "use NAME instead of --user for HTTP"
+msgstr "HTTP에서는 --user 대신 ‘이름’을 씀"
+
+msgid "use WORD instead of --password for HTTP"
+msgstr "HTTP에서는 --password 대신 ‘단어’를 씀"
+
+msgid "send the login before the server asks"
+msgstr "서버가 묻기 전에 로그인 정보를 보냄"
+
+msgid "send TEXT as a field of each HTTP request"
+msgstr "HTTP 요청마다 ‘문자열’을 헤더로 보냄"
+
+msgid "identify as NAME (--referer=URL names a page)"
+msgstr "자신을 ‘이름’이라고 밝힘 (--referer=URL은 페이지를 밝힘)"
+
+msgid "ask caches for a new copy"
+msgstr "캐시에 새 복사본을 요청"
+
+msgid "accept gzip (auto, gzip, or none)"
+msgstr "gzip을 받아들임 (auto, gzip, none)"
+
+msgid "follow at most N redirects"
+msgstr "넘겨주기를 최대 N번 따라감"
+
+msgid "open a connection for each request"
+msgstr "요청마다 연결을 엶"
+
+msgid "read each file to the end of its connection"
+msgstr "파일마다 연결이 끝날 때까지 읽음"
+
+msgid "show server replies"
+msgstr "서버의 응답을 표시"
+
+msgid "save the header of the reply before the file"
+msgstr "응답의 헤더를 파일 앞에 저장"
+
+msgid "save what comes with an error status"
+msgstr "오류 상태와 함께 온 것도 저장"
+
+msgid "neither send nor take cookies"
+msgstr "쿠키를 보내지도 받지도 않음"
+
+msgid "start with the cookies in FILE"
+msgstr "‘파일’의 쿠키로 시작함"
+
+msgid "write the cookies to FILE at the end"
+msgstr "끝에 쿠키를 ‘파일’에 씀"
+
+msgid "write those of the session too"
+msgstr "세션 쿠키도 씀"
+
+msgid "send DATA with POST to each HTTP URL"
+msgstr "HTTP URL마다 ‘데이터’를 POST로 보냄"
+
+msgid "send the contents of FILE with POST instead"
+msgstr "대신 ‘파일’의 내용을 POST로 보냄"
+
+msgid "send VERB, with --body-data or --body-file"
+msgstr "‘메서드’를 --body-data나 --body-file과 보냄"
+
+msgid "check availability without saving files"
+msgstr "파일을 저장하지 않고 있는지 확인"
+
+msgid "HTTPS:"
+msgstr "HTTPS:"
+
+msgid "take only this version of TLS (TLSv1_3, or auto)"
+msgstr "이 TLS 버전만 씀 (TLSv1_3 또는 auto)"
+
+msgid "follow only links with HTTPS"
+msgstr "HTTPS 링크만 따라감"
+
+msgid "disable TLS identity checks (unsafe)"
+msgstr "TLS 인증을 끔 (안전하지 않음)"
+
+msgid "trust the authorities in FILE"
+msgstr "‘파일’의 인증 기관을 신뢰"
+
+msgid "trust the authorities in the files of DIR"
+msgstr "‘DIR’ 안 파일의 인증 기관을 신뢰"
+
+msgid "refuse the certificates that a list in FILE has"
+msgstr "‘파일’의 목록에 있는 인증서를 거부"
+
+msgid "show the server the certificate in FILE"
+msgstr "‘파일’의 인증서를 서버에 보임"
+
+msgid "prove it with the key in FILE"
+msgstr "‘파일’의 키로 그것을 증명"
+
+msgid "PEM or DER"
+msgstr "PEM 또는 DER"
+
+msgid "accept only a server with this key, a file or sha256//HASH"
+msgstr "이 키를 가진 서버만 받아들임, 파일 또는 sha256//해시"
+
+msgid "take only the ciphers of this GnuTLS string"
+msgstr "이 GnuTLS 문자열의 암호 방식만 씀"
+
+msgid "forget which hosts ask for HTTPS"
+msgstr "어떤 호스트가 HTTPS를 요구하는지 잊음"
+
+msgid "keep them in FILE, not ~/.wget-hsts"
+msgstr "그것을 ~/.wget-hsts 대신 ‘파일’에 둠"
+
+msgid "FTP:"
+msgstr "FTP:"
+
+msgid "use NAME instead of --user for FTP"
+msgstr "FTP에서는 --user 대신 ‘이름’을 씀"
+
+msgid "use WORD instead of --password for FTP"
+msgstr "FTP에서는 --password 대신 ‘단어’를 씀"
+
+msgid "let the server open the data connection"
+msgstr "서버가 데이터 연결을 열게 함"
+
+msgid "take * and ? in a file name as they are"
+msgstr "파일 이름의 *와 ?를 글자 그대로 다룸"
+
+msgid "keep the listings of directories"
+msgstr "디렉터리 목록을 남겨 둠"
+
+msgid "give files the permissions that they have there"
+msgstr "파일에 그곳의 접근 권한을 줌"
+
+msgid "get the files that links lead to"
+msgstr "링크가 가리키는 파일을 받음"
+
+msgid "begin with TLS for an ftps URL (port 990)"
+msgstr "ftps URL은 TLS로 시작 (포트 990)"
+
+msgid "start a new TLS session for each data connection"
+msgstr "데이터 연결마다 새 TLS 세션을 시작"
+
+msgid "have TLS for the commands only"
+msgstr "명령에만 TLS를 씀"
+
+msgid "go on without TLS if the server has none (unsafe)"
+msgstr "서버에 TLS가 없으면 없이 계속함 (안전하지 않음)"
+
+msgid "Archives:"
+msgstr "아카이브:"
+
+msgid "also write what came and went to NAME.warc.gz"
+msgstr "보내고 받은 모든 것을 이름.warc.gz 에도 씀"
+
+msgid "add TEXT to the record that describes it"
+msgstr "설명 레코드에 ‘문자열’을 더함"
+
+msgid "begin another file after SIZE bytes"
+msgstr "‘크기’바이트 뒤에 새 파일을 시작"
+
+msgid "write an index to NAME.cdx"
+msgstr "색인을 이름.cdx 에 씀"
+
+msgid "store nothing again that the index FILE has"
+msgstr "‘파일’ 색인에 있는 것은 다시 저장하지 않음"
+
+msgid "write NAME.warc without gzip"
+msgstr "이름.warc 를 gzip 없이 씀"
+
+msgid "leave out the digests, or the messages"
+msgstr "해시나 메시지를 뺌"
+
+msgid "keep what arrives in DIR until it is complete"
+msgstr "온 것을 다 올 때까지 ‘DIR’에 둠"
+
+msgid "Recursive downloads:"
+msgstr "재귀적으로 받기:"
+
+msgid "follow links to depth five"
+msgstr "링크를 다섯 단계까지 따라감"
+
+msgid "follow links to DEPTH (0 or inf for no limit)"
+msgstr "링크를 ‘깊이’까지 따라감 (0이나 inf: 제한 없음)"
+
+msgid "fetch the images and style sheets of a page"
+msgstr "페이지의 그림과 스타일시트를 받음"
+
+msgid "recurse without a depth limit and timestamp files"
+msgstr "깊이 제한 없이 따라가고 시간을 비교"
+
+msgid "remove each file once it is read"
+msgstr "읽은 파일을 지움"
+
+msgid "make saved pages link to saved files"
+msgstr "저장한 페이지의 링크를 저장한 파일로 돌림"
+
+msgid "change only the name in a link"
+msgstr "링크에서 이름만 바꿈"
+
+msgid "keep converted files as FILE.orig"
+msgstr "바꾼 파일을 파일.orig 로 남김"
+
+msgid "save only files with these suffixes or patterns"
+msgstr "이 접미어나 패턴의 파일만 저장"
+
+msgid "save none with these"
+msgstr "다음에 맞는 파일은 저장하지 않음"
+
+msgid "take only, or never, URLs that match"
+msgstr "맞는 URL만 받거나 받지 않음"
+
+msgid "posix or pcre"
+msgstr "posix 또는 pcre"
+
+msgid "follow links only into these directories"
+msgstr "이 디렉터리로 가는 링크만 따라감"
+
+msgid "follow none into these"
+msgstr "다음으로 가는 링크는 따라가지 않음"
+
+msgid "follow links only to these domains"
+msgstr "이 도메인으로 가는 링크만 따라감"
+
+msgid "follow none to these"
+msgstr "다음으로 가는 링크는 따라가지 않음"
+
+msgid "follow links to other hosts"
+msgstr "다른 호스트로 가는 링크를 따라감"
+
+msgid "follow relative links only"
+msgstr "상대 링크만 따라감"
+
+msgid "stay under the starting directory"
+msgstr "시작 디렉터리 아래에 머묾"
+
+msgid "follow links to FTP servers"
+msgstr "FTP 서버로 가는 링크를 따라감"
+
+msgid "take only, or never, links of these elements"
+msgstr "다음 요소의 링크만 받거나 받지 않음"
+
+msgid "compare names without their case"
+msgstr "이름의 대소문자를 구별하지 않음"
+
+msgid "end a comment of HTML as SGML does"
+msgstr "HTML 주석을 SGML처럼 끝냄"
+
+msgid "write why links were left out to FILE"
+msgstr "링크를 건너뛴 이유를 ‘파일’에 씀"
+
+msgid "[ skipping %sK ]"
+msgstr "[ %sK 건너뜀 ]"
+
+msgid "    in "
+msgstr "    시간 "
+
+msgid "    eta %s"
+msgstr "    남음 %s"
+
+msgid "not enough memory to follow more links"
+msgstr "다른 링크를 따라갈 메모리가 모자람"
+
+msgid "A symbolic link has this name, and only --unlink replaces it"
+msgstr "이 이름은 심볼릭 링크이며 --unlink만 그것을 바꿈"
+
+msgid "the file changed between two tries"
+msgstr "두 시도 사이에 파일이 바뀜"
+
+msgid "Not a regular file"
+msgstr "일반 파일이 아님"
+
+msgid "The file has other names too, and only --unlink replaces it"
+msgstr "파일에 다른 이름도 있으며 --unlink만 그것을 바꿈"
+
+msgid "local file changed"
+msgstr "로컬 파일이 바뀜"
+
+msgid "This run writes a file of its own there"
+msgstr "이 실행이 자기 파일을 그곳에 쓰고 있음"
+
+msgid "Skipping symlink %s.\n"
+msgstr "심볼릭 링크 %s 건너뜀.\n"
+
+msgid "%s: no link takes the place of a file that this run writes\n\n"
+msgstr "%s: 이 실행이 쓰고 있는 파일을 링크로 바꾸지 않음\n\n"
+
+msgid "Already have correct symlink %s -> %s\n\n"
+msgstr "올바른 심볼릭 링크 %s -> %s 이미 있음\n\n"
+
+msgid "Creating symlink %s -> %s\n"
+msgstr "심볼릭 링크 %s -> %s 만듦\n"
+
+msgid "This run writes to a file with the name of a backup"
+msgstr "이 실행이 백업 이름의 파일에 쓰고 있음"
+
+msgid "partial file changed during transfer"
+msgstr "전송하는 동안 일부만 받은 파일이 바뀜"
+
+msgid "Could not read CDX file %s for deduplication.\n"
+msgstr "중복을 찾기 위한 CDX 파일 %s 읽지 못함.\n"
+
+msgid "CDX file does not list original urls. (Missing column 'a'.)\n"
+msgstr "CDX 파일에 원래 URL이 없음. (열 ‘a’가 없음.)\n"
+
+msgid "CDX file does not list checksums. (Missing column 'k'.)\n"
+msgstr "CDX 파일에 체크섬이 없음. (열 ‘k’가 없음.)\n"
+
+msgid "CDX file does not list record ids. (Missing column 'u'.)\n"
+msgstr "CDX 파일에 레코드 ID가 없음. (열 ‘u’가 없음.)\n"
+
+msgid "Loaded %d record from CDX.\n\n"
+msgid_plural "Loaded %d records from CDX.\n\n"
+msgstr[0] "CDX에서 레코드 %d개 읽음.\n\n"
+
+msgid "Digests are disabled; WARC deduplication will not find duplicate records.\n"
+msgstr "해시가 꺼져 있어 중복된 WARC 레코드를 찾지 못함.\n"
+
+msgid "Could not open temporary WARC file: %s.\n"
+msgstr "임시 WARC 파일을 열지 못함: %s.\n"
+
+msgid "Could not open WARC file.\n"
+msgstr "WARC 파일을 열지 못함.\n"
+
+msgid "Could not open CDX file for output.\n"
+msgstr "CDX 파일을 쓰기용으로 열지 못함.\n"
+
+msgid "Opening WARC file %s.\n\n"
+msgstr "WARC 파일 %s 여는 중.\n\n"
+
+msgid "Error opening WARC file %s.\n"
+msgstr "WARC 파일 %s 열기 오류.\n"
+
+msgid "Found exact match in CDX file. Saving revisit record to WARC.\n"
+msgstr "CDX 파일에 똑같은 것이 있음. WARC에 참조를 저장함.\n"
+
+msgid "Prepended http:// to '%s'"
+msgstr "‘%s’ 앞에 http://를 붙임"
+
+msgid "Unsupported scheme"
+msgstr "지원하지 않는 스킴"
+
+msgid "Scheme missing"
+msgstr "스킴이 없음"
+
+msgid "Unterminated IPv6 numeric address"
+msgstr "끝나지 않은 IPv6 숫자 주소"
+
+msgid "Invalid IPv6 numeric address"
+msgstr "IPv6 숫자 주소가 잘못됨"
+
+msgid "Invalid host name"
+msgstr "호스트 이름이 잘못됨"
+
+msgid "Bad port number"
+msgstr "포트 번호가 잘못됨"
+
+msgid "Cookie coming from %s attempted to set domain to %s\n"
+msgstr "%s의 쿠키가 도메인을 %s(으)로 정하려 함\n"
+
+msgid "Authentication selected: %s\n"
+msgstr "고른 인증: %s\n"
+
+msgid "the server refused the login"
+msgstr "서버가 로그인을 거부함"
+
+msgid "Unknown authentication scheme.\n"
+msgstr "알 수 없는 인증 방식.\n"
+
+msgid "Username/Password Authentication Failed.\n"
+msgstr "사용자 이름과 암호 인증 실패.\n"
+
+msgid "File %s already there; not retrieving.\n\n"
+msgstr "파일 %s 이미 있음, 받지 않음.\n\n"
+
+msgid "URL transformed to HTTPS due to an HSTS policy\n"
+msgstr "HSTS 규칙에 따라 URL을 HTTPS로 바꿈\n"
+
+msgid "Spider mode enabled. Check if remote file exists.\n"
+msgstr "스파이더 모드. 서버에 파일이 있는지 확인함.\n"
+
+msgid "File %s not modified on server. Omitting download.\n\n"
+msgstr "파일 %s 서버에서 바뀌지 않음. 받지 않음.\n\n"
+
+msgid "Location: %s%s\n"
+msgstr "위치: %s%s\n"
+
+msgid "unspecified"
+msgstr "지정되지 않음"
+
+msgid " [following]"
+msgstr " [따라감]"
+
+msgid "ERROR: Redirection (%d) without location.\n"
+msgstr "오류: 위치가 없는 넘겨주기 (%d).\n"
+
+msgid "%d redirections exceeded.\n"
+msgstr "넘겨주기가 %d번을 넘음.\n"
+
+msgid "Remote file does not exist -- broken link!!!\n"
+msgstr "서버에 파일이 없음 -- 끊어진 링크!!!\n"
+
+msgid "(no description)"
+msgstr "(설명 없음)"
+
+msgid "Remote file exists and could contain links to other resources -- retrieving.\n\n"
+msgstr "서버에 파일이 있고 다른 것으로 가는 링크가 있을 수 있음 -- 받음.\n\n"
+
+msgid "Remote file exists but does not contain any link -- not retrieving.\n\n"
+msgstr "서버에 파일이 있지만 링크가 없음 -- 받지 않음.\n\n"
+
+msgid "Remote file exists and could contain further links,\nbut recursion is disabled -- not retrieving.\n\n"
+msgstr "서버에 파일이 있고 다른 링크가 있을 수 있지만\n재귀가 꺼져 있음 -- 받지 않음.\n\n"
+
+msgid "Remote file exists.\n\n"
+msgstr "서버에 파일이 있음.\n\n"
+
+msgid "Last-modified header missing -- time-stamps turned off.\n"
+msgstr "Last-Modified 헤더가 없음 -- 시간 기록을 끔.\n"
+
+msgid "Remote file is newer, retrieving.\n\n"
+msgstr "서버의 파일이 더 새것임, 받음.\n\n"
+
+msgid "Server file no newer than local file %s -- not retrieving.\n\n"
+msgstr "서버의 파일이 로컬 파일 %s보다 새것이 아님 -- 받지 않음.\n\n"
+
+msgid "\n    The file is already fully retrieved; nothing to do.\n\n"
+msgstr "\n    파일을 이미 다 받음. 할 일 없음.\n\n"
+
+msgid "ignored"
+msgstr "무시됨"
+
+msgid "invalid partial content length"
+msgstr "부분 내용의 길이가 잘못됨"
+
+msgid "Server ignored If-Modified-Since header for file %s.\nYou might want to add --no-if-modified-since option.\n\n"
+msgstr "서버가 파일 %s의 If-Modified-Since 헤더를 무시함.\n--no-if-modified-since 옵션이 도움이 될 수 있음.\n\n"
+
+msgid "Last-modified header invalid -- time-stamp ignored.\n"
+msgstr "Last-Modified 헤더가 잘못됨 -- 시간 기록을 무시함.\n"
+
+msgid "Saving to: %s\n"
+msgstr "저장할 곳: %s\n"
+
+msgid "%s (%s) - Connection closed at byte %s. "
+msgstr "%s (%s) - %s바이트에서 연결이 닫힘. "
+
+msgid "%s (%s) - Read error at byte %s/%s (%s). "
+msgstr "%s (%s) - %s/%s바이트에서 읽기 오류 (%s). "
+
+msgid "%s (%s) - Read error at byte %s (%s)."
+msgstr "%s (%s) - %s바이트에서 읽기 오류 (%s)."
+
+msgid "%s (%s) - The server sent only a part, up to byte %d/%s. "
+msgstr "%s (%s) - 서버가 %d/%s바이트까지 일부만 보냄. "
+
+msgid "%s (%s) - written to stdout %s[%s/%s]\n\n"
+msgstr "%s (%s) - 표준 출력에 씀 %s[%s/%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s/%s]\n\n"
+msgstr "%s (%s) - %s 저장함 [%s/%s]\n\n"
+
+msgid "cannot read links back from a combined output file"
+msgstr "합친 출력 파일에서 링크를 다시 읽을 수 없음"
+
+msgid "the part is longer than the server said"
+msgstr "부분이 서버가 말한 것보다 김"
+
+msgid "LINE"
+msgstr "줄"
+
+msgid "SIZE"
+msgstr "크기"
+
+msgid "TIME"
+msgstr "시간"
+
+msgid "KIND"
+msgstr "종류"
+
+msgid "ADDRESS"
+msgstr "주소"
+
+msgid "WORD"
+msgstr "단어"
+
+msgid "DATA"
+msgstr "데이터"
+
+msgid "VERB"
+msgstr "메서드"
+
+msgid "KEY"
+msgstr "키"
+
+msgid "STRING"
+msgstr "문자열"
+
+msgid "DEPTH"
+msgstr "깊이"

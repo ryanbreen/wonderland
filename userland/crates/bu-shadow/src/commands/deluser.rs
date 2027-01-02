@@ -190,7 +190,7 @@ const DELETE: &[Spec] = &[
 ];
 
 type Done<T = ()> = Result<T>;
-fn refuse<T>(status: u8, why: impl Into<String>) -> Done<T> {
+fn refuse<T>(status: u8, why: impl Into<Words>) -> Done<T> {
     Err(Kind::Status(status).with(why))
 }
 fn not_root(action: &str) -> Failure {
@@ -199,16 +199,14 @@ fn not_root(action: &str) -> Failure {
     Failure::whole(NOT_ROOT, text)
 }
 /// Refuse with the reference's text, as in "fatal: The user `ann' does not exist."
-fn fatal<T>(status: u8, text: impl Into<String>) -> Done<T> {
+fn fatal<T>(status: u8, text: impl Into<Words>) -> Done<T> {
     Err(Failure::whole(status, text))
 }
 /// A name as adduser(8) quotes it: `name'.
 fn quoted(name: &[u8]) -> String {
     format!("`{}'", shown(name))
 }
-fn shown(name: &[u8]) -> impl std::fmt::Display + '_ {
-    bu_diag::option_value(OsStr::from_bytes(name))
-}
+
 
 pub(crate) fn main(tool: &str, version: &str, argv: &[OsString]) -> ExitCode {
     let diag = Diagnostics(tool);
@@ -301,7 +299,7 @@ impl Work<'_> {
         let mut db = old.clone();
         let next = self.change(&mut db, names);
         if let Some(why) = others::warning() {
-            policy.warn(&format!("{why}."));
+            policy.warn(&format!("{}.", why.lossy()));
         }
         let next = next?;
         if old != db {
@@ -377,7 +375,7 @@ impl Work<'_> {
         let user = match db.users.iter().find(|u| u[3] == db.groups[i][2]) {
             Some(row) => Some(row[0].clone()),
             None => others::of_group(db.others.users(None), number(&db.groups[i][2])?)
-                .map_err(|why| format!("cannot remove group '{}': {why}", shown(group)))?,
+                .map_err(|why| text!("cannot remove group '%s': %s", shown(group), why))?,
         };
         if let Some(user) = user {
             return fatal(
@@ -451,11 +449,11 @@ impl Work<'_> {
                 return refuse(FAILED, format!("shared user ID {uid}: user '{}' has the same files", shown(other)));
             }
             if let Some(why) = &known.1 {
-                return refuse(FAILED, format!("another user can have the user ID {uid} too: {why}"));
+                return refuse(FAILED, text!("another user can have the user ID %d too: %s", uid, why));
             }
         }
         if let Some(why) = removal.shares_home(db, root, !everything, &known)? {
-            return refuse(FAILED, format!("shared home: {why}"));
+            return refuse(FAILED, text!("shared home: %s", why));
         }
         let (places, names): (Vec<_>, Vec<_>) = removal.places().into_iter().unzip();
         let names: Vec<_> = names.iter().map(PathBuf::as_path).collect();

@@ -11,6 +11,8 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Files](#files) · [Environment](#environment) · [Where it works](#where-it-works)
+
 ## Examples
 
 Make an account with a home directory, a shell, and a second group.
@@ -135,6 +137,11 @@ While a group still has LOGIN in its list, or gshadow has it as a member or an a
 
 - **`/var/log/auth.log`**\
   One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the file cannot be written, as on a full disk, [syslogd(8)](syslogd.md) gets the record, and useradd warns. Its exit status is still that of the change.
+
+## Environment
+
+- **`LC_ALL`**, **`LC_MESSAGES`**, **`LANG`**, **`LANGUAGE`**\
+  The first of `LC_ALL`, `LC_MESSAGES`, and LANG that is not empty names the language of messages and of `--help`. LANGUAGE can then name several, as in de:fr, and they are tried in turn. Messages are in English in C, POSIX, C.UTF-8, and English, and where no translation is installed. `--version` and this page are always in English.
 
 ## Where it works
 

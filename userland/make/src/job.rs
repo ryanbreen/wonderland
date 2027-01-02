@@ -1,5 +1,7 @@
 //! Runs recipes: their lines one after the other, with a shell where they need one, and several
 //! recipes at once if there are free jobs.
+use bu_messages::{raw, text, tr, Message};
+use crate::text::seen;
 use crate::{
     files::{FileId, Recipe, Stamp, State, Status},
     functions::reason_of,
@@ -8,7 +10,7 @@ use crate::{
     text::{is_blank, is_space, words, Str},
     tree::{path, remove, Maker},
     vars::{Export, Frame, Origin, Scope},
-    Make, Res, Stop,
+    Make, Place, Res, Stop,
 };
 use bu_sys::{
     handlers::caught,
@@ -173,6 +175,20 @@ fn flag_words(text: &[u8]) -> Option<Vec<Vec<u8>>> {
 fn is_shell_name(name: &[u8]) -> bool {
     let start = name.first().is_some_and(|&byte| byte.is_ascii_alphabetic() || byte == b'_');
     start && name.iter().all(|&byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+/// `FILE:LINE`, or the file alone.
+fn place_text(place: &Place) -> Vec<u8> {
+    match place.line {
+        0 => place.file.to_vec(),
+        line => [&place.file[..], format!(":{line}").as_bytes()].concat(),
+    }
+}
+
+/// Each target has a number of its own, which stands where the original has an address.
+fn child_text(file: FileId) -> Message {
+    // Digits.
+    raw(format!("0x{file:012x}"))
 }
 
 /// Whether the shell is one of those whose prefixes in `.ONESHELL` recipes make takes away.
@@ -343,9 +359,9 @@ impl Make {
         let file = &self.files[id];
         let mut why = Vec::new();
         if file.flags.phony {
-            why.extend_from_slice(b"target is .PHONY");
+            why.extend_from_slice(tr!("target is .PHONY").as_bytes());
         } else if file.stamp == Stamp::Missing {
-            why.extend_from_slice(b"target does not exist");
+            why.extend_from_slice(tr!("target does not exist").as_bytes());
         } else {
             let mut first = true;
             let mut seen = crate::text::Set::default();
@@ -353,16 +369,12 @@ impl Make {
                 crate::text::push_word(&mut why, &mut first, self.files[dep.file].path());
             }
             if first {
-                why.extend_from_slice(b"unknown reasons");
+                why.extend_from_slice(tr!("unknown reasons").as_bytes());
             }
         }
         let place = recipe.place(recipe.first_line());
-        let mut line = place.file.to_vec();
-        if place.line > 0 {
-            line.extend_from_slice(format!(":{}", place.line).as_bytes());
-        }
-        line.extend_from_slice(&[b": update target '", &file.name[..], b"' due to: ", &why, b"\n"].concat());
-        self.out.write(&line);
+        let line = tr!("%s: update target '%s' due to: %s", seen(place_text(&place)), seen(&file.name), seen(&why));
+        self.out.write(&(line + "\n"));
     }
 
     /// Expand all lines of a recipe, before any of them runs.
@@ -447,15 +459,16 @@ impl Make {
         let done = if let Some((library, member)) = crate::archive::parts(&name) {
             crate::archive::touch(library, member)
         } else {
-            let about = |call: &[u8], error: io::Error| [call, &name[..], b": ", reason_of(&error).as_bytes()].concat();
+            let about = |error: io::Error| text!("touch: %s: %s", seen(&name), reason_of(&error));
+            let unopened = |error: io::Error| text!("touch: %s", tr!("open: %s: %s", seen(&name), reason_of(&error)));
             let opened = fs::OpenOptions::new().write(true).create(true).truncate(false).open(path(&name));
-            opened.map_err(|error| about(b"open: ", error)).and_then(|file| {
+            opened.map_err(unopened).and_then(|file| {
                 let now = std::time::SystemTime::now();
-                file.set_times(fs::FileTimes::new().set_accessed(now).set_modified(now)).map_err(|error| about(b"", error))
+                file.set_times(fs::FileTimes::new().set_accessed(now).set_modified(now)).map_err(about)
             })
         };
         if let Err(text) = done {
-            self.say(&[b"touch: ", &text[..]].concat());
+            self.say(&text);
             job.refused = true;
         }
         self.tree.forget();
@@ -553,7 +566,7 @@ impl Make {
                     return Ok(());
                 }
                 Err(error) => {
-                    let text = [&args[0][..], b": ", reason_of(&error).as_bytes()].concat();
+                    let text = [&args[0][..], b": ", &reason_of(&error)[..]].concat();
                     self.with_held(&job, |make| make.say(&text));
                     if !self.after_line(&mut job, ExitStatus::from_raw(127 << 8)) {
                         self.finish(job, Status::Failed);
@@ -577,12 +590,12 @@ impl Make {
         if !self.options.debug.jobs {
             return;
         }
-        // Each target has a number of its own, which stands where the original has an address.
-        let shown = format!("0x{:012x} ({}) PID {} ", job.file, String::from_utf8_lossy(&self.files[job.file].name), job.pid);
+        let (child, process) = (child_text(job.file), job.pid);
+        let name = &self.files[job.file].name;
         if first {
-            self.debug(0, 'j', || format!("Putting child {shown}on the chain.").into_bytes());
+            self.debug(0, 'j', || tr!("Putting child %p (%s) PID %s%s on the chain.", child, seen(name), process, ""));
         }
-        self.debug(0, 'j', || format!("Live child {shown}").into_bytes());
+        self.debug(0, 'j', || tr!("Live child %p (%s) PID %s %s", child, seen(name), process, ""));
     }
 
     /// Do something whose messages belong to the output of a job.
@@ -661,8 +674,7 @@ impl Make {
                     }
                     Ok(None) => {}
                     Err(error) => {
-                        let text = format!("read jobs pipe: {}", reason_of(&error));
-                        return Err(self.fail(&text));
+                        return Err(self.fail(text!("%s: %s", tr!("read jobs pipe"), reason_of(&error))));
                     }
                 }
                 self.wait_a_while(None, true)?;
@@ -723,27 +735,23 @@ impl Make {
         let command = &job.commands[job.next - 1];
         let (line, ignore) = (command.line, command.ignore);
         let place = job.recipe.place(line);
-        let mut text = if ignore { b"[".to_vec() } else { b"*** [".to_vec() };
-        text.extend_from_slice(&place.file);
-        if place.line > 0 {
-            text.extend_from_slice(format!(":{}", place.line).as_bytes());
-        }
-        text.extend_from_slice(&[b": ", &self.files[job.file].name[..], b"] "].concat());
-        match status.signal() {
+        let start = if ignore { "" } else { "*** " };
+        let (at, name) = (seen(place_text(&place)), seen(&self.files[job.file].name));
+        let ignored = if ignore { tr!(" (ignored)") } else { Message::default() };
+        let shuffle = self.options.shuffle.map(|shuffle| [b" shuffle=", &crate::options::shuffle_text(shuffle)[..]].concat());
+        let shuffle = seen(shuffle.unwrap_or_default());
+        let text = match status.signal() {
             Some(signal) => {
-                text.extend_from_slice(bu_sys::signal::describe(signal).as_bytes());
-                if status.core_dumped() {
-                    text.extend_from_slice(b" (core dumped)");
-                }
+                let signal = bu_sys::signal::describe(signal);
+                let core = if status.core_dumped() { tr!(" (core dumped)") } else { Message::default() };
+                let why = bu_messages::system(&signal) + core + ignored;
+                text!("%s[%s: %s] %s%s", start, at, name, why, shuffle)
             }
-            None => text.extend_from_slice(format!("Error {}", status.code().unwrap_or(1)).as_bytes()),
-        }
-        if ignore {
-            text.extend_from_slice(b" (ignored)");
-        }
-        if let Some(shuffle) = self.options.shuffle {
-            text.extend_from_slice(&[b" shuffle=", &crate::options::shuffle_text(shuffle)[..]].concat());
-        }
+            None => {
+                let code = status.code().unwrap_or(1);
+                tr!("%s[%s: %s] Error %d%s%s", start, at, name, code, ignored, shuffle)
+            }
+        };
         if ignore {
             self.tell_trouble();
             if !self.options.silent {
@@ -772,15 +780,17 @@ impl Make {
             }
             let name = file.kept_name();
             let say = || {
-                let whose = if other == id { Vec::new() } else { [b"[", &target[..], b"] "].concat() };
-                self.say(&[b"*** ", &whose[..], b"Deleting file '", name, b"'"].concat());
+                self.say(&match other == id {
+                    true => tr!("*** Deleting file '%s'", seen(name)),
+                    false => tr!("*** [%s] Deleting file '%s'", seen(target), seen(name)),
+                });
             };
             let before = match file.stamp {
                 Stamp::At(time) => Some(time),
                 _ => None,
             };
             if let Err(error) = remove(name, Maker::Recipe(before, &say)) {
-                self.say(&[b"unlink: ", &name[..], b": ", reason_of(&error).as_bytes()].concat());
+                self.say(&[b"unlink: ", &name[..], b": ", &reason_of(&error)[..]].concat());
             }
         }
     }
@@ -799,7 +809,7 @@ impl Make {
     fn finish(&mut self, mut job: Job, status: Status) {
         self.leave(&mut job);
         if job.pid != 0 {
-            self.debug(0, 'j', || format!("Removing child 0x{:012x} PID {} from chain.", job.file, job.pid).into_bytes());
+            self.debug(0, 'j', || tr!("Removing child %p PID %s%s from chain.", child_text(job.file), job.pid, ""));
         }
         self.files[job.file].flags.pretended = job.pretends;
         if status == Status::Good {
@@ -814,7 +824,7 @@ impl Make {
     /// Say that the jobs that still run are not left behind.
     pub fn say_waiting(&mut self) {
         if !self.ending && !self.work.jobs.is_empty() && !std::mem::replace(&mut self.work.said_waiting, true) {
-            self.say(b"*** Waiting for unfinished jobs....");
+            self.say(&tr!("*** Waiting for unfinished jobs...."));
         }
     }
 
@@ -832,8 +842,13 @@ impl Make {
     fn reaped(&mut self, pid: i32, status: ExitStatus) -> Res<()> {
         let Some(at) = self.work.jobs.iter().position(|job| job.pid == pid) else { return Ok(()) };
         let mut job = self.work.jobs.remove(at);
-        let word = if status.success() { "winning" } else { "losing" };
-        self.debug(0, 'j', || format!("Reaping {word} child 0x{:012x} PID {pid} ", job.file).into_bytes());
+        self.debug(0, 'j', || {
+            let child = child_text(job.file);
+            match status.success() {
+                true => tr!("Reaping winning child %p PID %s %s", child, pid, ""),
+                false => tr!("Reaping losing child %p PID %s %s", child, pid, ""),
+            }
+        });
         // A make below says with this status that something is to be done.
         if self.only_asks() && status.code() == Some(1) && !job.commands[job.next - 1].ignore {
             self.tree.forget();
@@ -1090,7 +1105,7 @@ impl Make {
         let status = match self.run_for_output(&args, &environment, &mut output) {
             Ok(status) => status,
             Err(error) => {
-                self.say(&[&args[0][..], b": ", reason_of(&error).as_bytes()].concat());
+                self.say(&[&args[0][..], b": ", &reason_of(&error)[..]].concat());
                 ExitStatus::from_raw(127 << 8)
             }
         };
@@ -1130,7 +1145,7 @@ impl Make {
         // The new run reads this file for `-`.
         let input = match self.input_file.take().map(|name| crate::out::pass_input(&name)).transpose() {
             Ok(input) => input,
-            Err(error) => return Err(self.fail(&format!("cannot keep the makefile from standard input: {}", reason_of(&error)))),
+            Err(error) => return Err(self.fail(tr!("cannot keep the makefile from standard input: %s", reason_of(&error)))),
         };
         // The new run gets the environment that this one had. The makefiles are read once more.
         let mut strings = Vec::with_capacity(self.first_environment.len() + 2);
@@ -1154,8 +1169,8 @@ impl Make {
         }
         if self.first_directory != self.directory {
             if let Err(error) = std::env::set_current_dir(crate::tree::path(&self.first_directory)) {
-                let text = [&self.first_directory[..], b": ", reason_of(&error).as_bytes()].concat();
-                return Err(self.fail_bytes(text));
+                let text = [&self.first_directory[..], b": ", &reason_of(&error)[..]].concat();
+                return Err(self.fail(text));
             }
         }
         let error = match find_program(&args[0], &environment.path) {
@@ -1165,7 +1180,7 @@ impl Make {
             }
             Err(error) => error,
         };
-        let text = [&args[0][..], b": ", reason_of(&error).as_bytes()].concat();
+        let text = [&args[0][..], b": ", &reason_of(&error)[..]].concat();
         self.say(&text);
         Err(Stop(2))
     }

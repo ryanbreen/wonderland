@@ -1,6 +1,7 @@
 //! The account files under `/etc`, or under the tree that -R names: their
 //! locks, their owners and modes, and replacing them whole.
-use crate::{home_path, master, parse};
+use crate::{home_path, master, parse, shown_path};
+use bu_messages::{raw, reason, text, tr, Message};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -12,10 +13,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub type Result<T> = std::result::Result<T, String>;
+pub type Result<T> = std::result::Result<T, Message>;
 static WRITER: Mutex<()> = Mutex::new(());
 pub(crate) fn io<T>(r: std::io::Result<T>) -> Result<T> {
-    r.map_err(|e| bu_sys::errno::reason(&e))
+    r.map_err(|e| reason(&e))
 }
 pub(crate) fn owner() -> u32 {
     // Scratch-root host tests use their own identity; installed Breenix files
@@ -48,7 +49,7 @@ fn group_owner() -> u32 {
 
 pub fn require_root() -> Result<()> {
     if bu_sys::user_ids().1 != 0 {
-        return Err("root required".into());
+        return Err(tr!("root required"));
     }
     Ok(())
 }
@@ -73,10 +74,7 @@ fn checked_as(path: &Path, directory: bool, mode: u32, ids: (u32, u32)) -> Resul
             !m.is_file() || m.nlink() != 1
         })
     {
-        return Err(format!(
-            "{}: unsafe kind, owner, link count or mode",
-            path.display()
-        ));
+        return Err(tr!("unsafe %s ownership, type, link count, or mode", shown_path(&path)));
     }
     Ok(m)
 }
@@ -169,7 +167,7 @@ impl Lock {
         let before = checked_as(&path, false, 0o600, ids)?;
         let opened = io(file.metadata())?;
         if (before.dev(), before.ino()) != (opened.dev(), opened.ino()) {
-            return Err("password lock changed during open".into());
+            return Err(tr!("password lock changed during open"));
         }
         io(bu_sys::accounts::lock_whole_file(file.as_fd(), true))?;
         let lock = Self {
@@ -266,7 +264,11 @@ fn paired(passwd: &str, shadow: Option<&str>) -> (String, String) {
 }
 
 impl Database {
-    pub fn read_for_login(root: &Path) -> Result<Self> {
+    /// For the programs that let users in. They speak English, and so does the error.
+    pub fn read_for_login(root: &Path) -> std::result::Result<Self, String> {
+        Self::both(root).map_err(|why| why.lossy())
+    }
+    fn both(root: &Path) -> Result<Self> {
         if master::used(root) {
             let bytes = read_bytes(root, master::NAME, master::MODE)?;
             let warning = |class: &[u8]| {
@@ -295,8 +297,8 @@ impl Database {
     }
     /// What everybody can read, for a program that is not root's: no password of shadow(5), and no
     /// dates. The files belong to somebody else there, so that nothing is asked of their owner.
-    pub fn read_public(root: &Path) -> Result<Self> {
-        let read = |name: &str| io(fs::read(root.join("etc").join(name)));
+    pub fn read_public(root: &Path) -> std::result::Result<Self, String> {
+        let read = |name: &str| io(fs::read(root.join("etc").join(name))).map_err(|why| why.lossy());
         let passwd = login_passwd(&read("passwd")?);
         let group = String::from_utf8_lossy(&read("group")?).into_owned();
         let (passwd, shadow) = paired(&passwd, None);
@@ -306,11 +308,12 @@ impl Database {
             shadow,
         })
     }
-    pub fn read(root: &Path) -> Result<Self> {
+    pub fn read(root: &Path) -> std::result::Result<Self, String> {
+        let read = |name, mode| read_file(root, name, mode).map_err(|why| why.lossy());
         Ok(Self {
-            passwd: read_file(root, "passwd", 0o644)?,
-            group: read_file(root, "group", 0o644)?,
-            shadow: read_file(root, "shadow", 0o600)?,
+            passwd: read("passwd", 0o644)?,
+            group: read("group", 0o644)?,
+            shadow: read("shadow", 0o600)?,
         })
     }
     pub fn account(&self, name: &str) -> Option<Account> {
@@ -385,7 +388,8 @@ pub fn lookup(passwd: &str, group: &str, name: &str) -> Option<Account> {
     })
 }
 fn read_file(root: &Path, name: &str, mode: u32) -> Result<String> {
-    String::from_utf8(read_bytes(root, name, mode)?).map_err(|e| e.to_string())
+    // Display: Rust says in English where the text is no UTF-8.
+    String::from_utf8(read_bytes(root, name, mode)?).map_err(|e| raw(e.to_string()))
 }
 
 /// Whether a password file may be read as it stands. Distributions give
@@ -413,7 +417,7 @@ fn read_bytes(root: &Path, name: &str, mode: u32) -> Result<Vec<u8>> {
     let mut file = io(File::open(&path))?;
     let opened = io(file.metadata())?;
     if (m.dev(), m.ino()) != (opened.dev(), opened.ino()) {
-        return Err("account database changed during open".into());
+        return Err(tr!("account database changed during open"));
     }
     let mut out = Vec::new();
     io(file.read_to_end(&mut out))?;
@@ -469,7 +473,7 @@ impl Drop for Scratch {
 /// and restore the original bytes on a reported rename or sync failure.
 pub fn replace_set(
     root: &Path,
-    writes: &[(&str, u32, Vec<u8>, Vec<u8>)],
+    writes: &[(&'static str, u32, Vec<u8>, Vec<u8>)],
     checkpoint: &mut dyn FnMut() -> Result<()>,
 ) -> Result<()> {
     let mut staged = Vec::new();
@@ -491,15 +495,15 @@ pub fn replace_set(
             checkpoint()
         };
         if let Err(error) = publish() {
-            let mut failures = vec![error];
+            let mut failures = error;
             for j in (0..count).rev() {
                 let (name, mode, ..) = writes[j];
                 match replace(root, name, staged[j].1, mode, &mut || Ok(())) {
                     Ok(()) => crate::journal::finished(root, name, false),
-                    Err(e) => failures.push(format!("failed to restore {name}: {e}")),
+                    Err(e) => failures = failures + ", " + tr!("failed to restore %s: %s", name, e),
                 }
             }
-            return Err(failures.join(", "));
+            return Err(failures);
         }
     }
     Ok(())
@@ -517,7 +521,7 @@ fn stage(
         ("passwd" | "group", 0o644) | ("shadow" | "gshadow" | master::NAME, 0o600) | ("sudoers", 0o440)
             | ("subuid" | "subgid" | "default/useradd" | "default/useradd-", 0o644)
     ) {
-        return Err("invalid account file".into());
+        return Err(tr!("invalid account file"));
     }
     let etc = root.join("etc");
     let scratch = staged(root, name, std::process::id());
@@ -577,7 +581,7 @@ pub fn user_process(root: &Path, uid: u32) -> Result<Option<u32>> {
     {
         use bu_sys::procinfo::{pids, task};
         let _ = root;
-        let failed = |e: std::io::Error| format!("cannot check processes: {}", bu_sys::errno::reason(&e));
+        let failed = |e: std::io::Error| tr!("cannot check processes: %s", reason(&e));
         let mut own = pids().map_err(failed)?.into_iter().filter_map(|pid| task(pid).ok());
         Ok(own.find(|task| task.state != b'Z' && task.uid.contains(&uid)).map(|task| task.pid))
     }
@@ -602,7 +606,7 @@ fn user_of_proc(root: &Path, uid: u32) -> Result<Option<u32>> {
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(format!("cannot check processes: {}", bu_sys::errno::reason(&e))),
+            Err(e) => return Err(tr!("cannot check processes: %s", reason(&e))),
         };
         let field = |name: &[u8]| {
             let mut lines = status.split(|&b| b == b'\n');
@@ -678,11 +682,11 @@ fn copy_skel(
     names: &Names,
 ) -> Result<()> {
     if depth > 64 {
-        return Err("skeleton nesting exceeds 64 directories".into());
+        return Err(tr!("skeleton nesting exceeds 64 directories"));
     }
     let m = io(fs::symlink_metadata(from))?;
     if !m.is_dir() || m.uid() != owner() || m.mode() & 0o022 != 0 {
-        return Err("unsafe skeleton directory".into());
+        return Err(tr!("unsafe skeleton directory"));
     }
     for e in io(fs::read_dir(from))? {
         let e = io(e)?;
@@ -695,7 +699,7 @@ fn copy_skel(
         let m = io(fs::symlink_metadata(&src))?;
         let link = m.file_type().is_symlink();
         if m.uid() != owner() || !link && m.mode() & 0o022 != 0 {
-            return Err("unsafe skeleton entry".into());
+            return Err(tr!("unsafe skeleton entry"));
         }
         let known = fs::symlink_metadata(&dest).ok();
         if known.is_some() && !m.is_dir() {
@@ -733,7 +737,7 @@ fn copy_skel(
             }
             io(f.sync_all())?;
         } else {
-            return Err("special files in a skeleton are refused".into());
+            return Err(tr!("special files in a skeleton are refused"));
         }
         io(std::os::unix::fs::chown(&dest, Some(uid), Some(gid)))?;
         io(fs::set_permissions(
@@ -776,10 +780,9 @@ pub fn audit(root: &Path, program: &str, target: &str, success: bool) {
         cmd: "",
     };
     if let Err(why) = log(root, &record) {
-        let _ = writeln!(
-            std::io::stderr(),
-            "{program}: warning: no record of this in the auth log: {why}"
-        );
+        let why = tr!("no record of this in the auth log: %s", why.why);
+        // The name of the command itself.
+        text!("%s\n", tr!("%s: warning: %s", raw(program), why)).tell();
     }
 }
 
@@ -806,13 +809,13 @@ fn create_log(path: &Path) -> std::io::Result<()> {
 #[derive(Debug)]
 pub struct Missed {
     /// The path of the log, and what is wrong.
-    pub why: String,
+    pub why: Message,
     /// Whether syslogd or `/dev/kmsg` has the record.
     pub elsewhere: bool,
 }
 impl std::fmt::Display for Missed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.why)
+        f.write_str(&self.why.lossy())
     }
 }
 
@@ -852,7 +855,7 @@ pub fn log(
     written.and(sent).map_err(|why| {
         let told = tell_syslogd(root, record.program, line.trim_end());
         Missed {
-            why: format!("{}: {why}", path.display()),
+            why: text!("%s: %s", shown_path(&path), why),
             elsewhere: told.is_ok() || kept,
         }
     })
@@ -958,7 +961,7 @@ pub fn reconcile_system(root: &Path, checkpoint: &mut dyn FnMut() -> Result<()>)
             Ok(_) if name == "passwd" => Some(read_bytes(root, name, mode)?),
             Ok(_) => Some(read_file(root, name, mode)?.into_bytes()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(bu_sys::errno::reason(&e)),
+            Err(e) => return Err(reason(&e)),
         };
         let mut merged = present.clone().unwrap_or_default();
         for line in incoming.lines() {
@@ -970,7 +973,7 @@ pub fn reconcile_system(root: &Path, checkpoint: &mut dyn FnMut() -> Result<()>)
                 _ => parse::Shadow::parse(line.as_bytes()).is_some(),
             };
             if !valid {
-                return Err(format!("invalid factory {name} entry"));
+                return Err(text!("invalid factory %s entry", name));
             }
             // Existing display names may contain arbitrary non-UTF-8 bytes.
             let key = line_name(line).as_bytes();

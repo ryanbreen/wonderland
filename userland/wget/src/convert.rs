@@ -309,7 +309,7 @@ impl Saved {
     /// Convert a page.
     fn rewrite(&self, page: &Page, css: bool, opt: &Options) -> Result<()> {
         let name = opt.shown(&page.place.dirs, &page.place.name);
-        opt.say(format_args!("Converting links in {name}... "));
+        opt.say(tr!("Converting links in %s... ", name));
         let parent = page.place.parent(opt)?;
         let own = entry(&parent, &page.place.name);
         let mut text = Vec::new();
@@ -320,7 +320,7 @@ impl Saved {
         links.finish();
         let (new, [all, near, far]) = self.text(page, &text, &links, opt);
         if all == 0 {
-            opt.say(format_args!("nothing to do.\n"));
+            opt.say(tr!("nothing to do.\n"));
             return Ok(());
         }
         opt.say(format_args!("{all}.\n{near}-{far}\n"));

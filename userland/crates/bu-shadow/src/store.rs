@@ -45,7 +45,7 @@ pub fn trusted(root: &Path) -> Result<()> {
             .components()
             .any(|c| c == std::path::Component::ParentDir)
     {
-        return Err("invalid root".into());
+        return Err(tr!("invalid root").into());
     }
     let path = absolute(root)?;
     for (above, part) in path.ancestors().enumerate() {
@@ -53,7 +53,7 @@ pub fn trusted(root: &Path) -> Result<()> {
         // In a directory such as /tmp, nobody else renames what root owns.
         let shared = m.mode() & 0o022 != 0 && (above == 0 || m.mode() & 0o1000 == 0);
         if !m.is_dir() || (uid == 0 && (m.uid() != 0 || shared)) {
-            return Err(UNSAFE_ROOT.into());
+            return Err(unsafe_root());
         }
     }
     Ok(())
@@ -66,7 +66,9 @@ pub(super) fn absolute(root: &Path) -> Result<PathBuf> {
     };
     Ok(from.join(root).components().collect())
 }
-const UNSAFE_ROOT: &str = "unsafe root directory";
+fn unsafe_root() -> Failure {
+    tr!("unsafe root directory").into()
+}
 /// Where the links in the name of another root lead. Every link and every directory
 /// on the way belongs to root, so nobody else has a say in it. The place itself is
 /// still for `trusted`.
@@ -91,7 +93,7 @@ pub fn behind_links(root: &Path) -> Result<PathBuf> {
         };
         let shared = m.is_dir() && m.mode() & 0o022 != 0 && m.mode() & 0o1000 == 0;
         if bu_sys::user_ids().1 == 0 && (m.uid() != 0 || shared) || links > 40 {
-            return Err(UNSAFE_ROOT.into());
+            return Err(unsafe_root());
         }
         if m.is_symlink() {
             links += 1;
@@ -147,7 +149,7 @@ fn repeated(rows: &Table) -> BTreeSet<&[u8]> {
 }
 /// Whether the change of a database makes good records, and says which record it is
 /// for. What the change leaves alone can be in any state.
-fn check(name: &str, old: &Table, new: &Table) -> Result<()> {
+fn check(name: &'static str, old: &Table, new: &Table) -> Result<()> {
     if old == new {
         return Ok(());
     }
@@ -162,16 +164,15 @@ fn check(name: &str, old: &Table, new: &Table) -> Result<()> {
         if own(old) != own(new) {
             let tool = if name.starts_with('g') { "grpck" } else { "pwck" };
             let user = shown(twice);
-            return Err(kind().with(format!(
-                "/etc/{name} has more than one entry of '{user}', which {tool} can repair"
-            )));
+            let file = Message::from("/etc/") + name;
+            return Err(kind().with(tr!("%s has more than one entry of '%s', which %s can repair", file, user, tool)));
         }
     }
     let known: HashSet<_> = old.iter().collect();
     for row in new.iter().filter(|row| !known.contains(row)) {
         let bad = |f: &Vec<u8>| f.iter().any(|b| *b == b':' || b.is_ascii_control());
         if row.iter().any(bad) || !shaped(row, name) {
-            return Err(format!("invalid field in the {name} entry of '{}'", shown(&row[0])).into());
+            return Err(tr!("invalid field in the %s entry of '%s'", name, shown(&row[0])).into());
         }
     }
     Ok(())
@@ -200,14 +201,33 @@ pub fn group_row(rows: &Table, name: &[u8]) -> Result<usize> {
 }
 /// `user 'NAME' does not exist`, with malformed bytes escaped, not replaced.
 pub fn absent(kind: &str, name: &[u8]) -> Failure {
-    Kind::Missing.with(format!("{kind} '{}' does not exist", shown(name)))
+    Kind::Missing.with(match kind {
+        "group" => named!("%s: group '%s' does not exist", shown(name)),
+        _ => named!("%s: user '%s' does not exist", shown(name)),
+    })
 }
 /// `KIND 'NAME' already exists`.
 pub fn present(kind: &str, name: &[u8]) -> Failure {
-    Kind::Exists.with(format!("{kind} '{}' already exists", shown(name)))
+    Kind::Exists.with(match kind {
+        "group" => named!("%s: group '%s' already exists", shown(name)),
+        _ => named!("%s: user '%s' already exists", shown(name)),
+    })
 }
-pub fn shown(name: &[u8]) -> impl std::fmt::Display + '_ {
-    bu_diag::option_value(OsStr::from_bytes(name))
+pub fn shown(name: &[u8]) -> Shown<'_> {
+    Shown(bu_diag::option_value(OsStr::from_bytes(name)))
+}
+/// A name or a value as the originals show it, with each byte that is no character in octal.
+pub struct Shown<'a>(bu_bytes::DisplayBytes<'a>);
+impl std::fmt::Display for Shown<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+impl Part for Shown<'_> {
+    fn put(&self, out: &mut Message, form: Form) {
+        // The originals write the rest as it is, and only root runs them.
+        raw(self.0.to_string()).put(out, form);
+    }
 }
 pub fn members(value: &[u8]) -> impl Iterator<Item = &[u8]> {
     value.split(|b| *b == b',').filter(|v| !v.is_empty())
@@ -245,7 +265,7 @@ impl Db {
         Cow::Owned(users)
     }
     /// Refuse what only shadow(5) can hold.
-    pub(super) fn need_shadow(&self, kind: Kind, text: &str) -> Result<()> {
+    pub(super) fn need_shadow(&self, kind: Kind, text: impl Into<Words>) -> Result<()> {
         match self.plain {
             true => Err(kind.with(text)),
             false => Ok(()),
@@ -340,11 +360,14 @@ impl Db {
             let known = index(&self.groups, &group[0]).is_some();
             let (group, name) = (shown(&group[0]), shown(name));
             let remedy = match known {
-                true => format!("groupmems -g '{group}' -d '{name}' takes the name out"),
-                false => "only gshadow has that group, and grpconv takes it out".into(),
+                true => tr!("%s takes the name out", text!("groupmems -g '%s' -d '%s'", group, name)),
+                false => tr!("only gshadow has that group, and grpconv takes it out"),
             };
-            return Err(Kind::Exists.with(format!(
-                "group '{group}' still names '{name}', and the account would get its rights; {remedy}"
+            return Err(Kind::Exists.with(tr!(
+                "group '%s' still names '%s', and the account would get its rights; %s",
+                group,
+                name,
+                remedy
             )));
         }
         Ok(())
@@ -411,7 +434,7 @@ impl Db {
         let mut writes = Vec::new();
         let mut queue = |name, mode, before: &Table, after: &Table| -> Result<()> {
             if before != after || old.kept.get(name) != self.kept.get(name) {
-                let original = read(root, name, mode)?.ok_or("missing original database")?;
+                let original = read(root, name, mode)?.ok_or_else(|| tr!("missing original database"))?;
                 writes.push((name, mode, self.bytes(before, after, name), original))
             }
             Ok(())
@@ -427,7 +450,7 @@ impl Db {
         for (name, (before, new)) in &self.subids {
             // The caller may have read it without the lock.
             if read(root, name, 0o644)?.as_ref() != Some(before) {
-                return Err("account database changed".into());
+                return Err(tr!("account database changed").into());
             }
             if before != new {
                 writes.push((name, 0o644, new.clone(), before.clone()))
