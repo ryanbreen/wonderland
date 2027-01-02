@@ -1068,32 +1068,42 @@ impl Shell {
     /// The status of an error that ends the shell. Where bash is lenient it
     /// ends the line, but after `set -e` the shell, also in a condition.
     pub fn abort(&mut self) -> Unwind {
-        let ends = self.lenient() && self.watched();
+        let watched = self.bash && self.watched();
         match self.discard() {
-            Unwind::Discard if ends => Unwind::Exit,
-            unwind => unwind,
+            Unwind::Discard if watched => Unwind::Exit,
+            unwind => {
+                if watched {
+                    self.status = 1;
+                }
+                unwind
+            }
         }
     }
 
     /// The same for an error that `set -e` does not watch, such as one of
     /// arithmetic.
     pub fn discard(&mut self) -> Unwind {
-        // The reference reports 127 for `-c`, which here means only that a
-        // command was not found.
-        self.status = if self.dash { TROUBLE.into() } else { 1 };
         if self.lenient() {
-            Unwind::Discard
-        } else {
-            Unwind::Abort
+            self.status = 1;
+            return Unwind::Discard;
         }
+        // In POSIX mode it ends the shell, and `bash -c` with a status of its own.
+        self.status = match self.dash {
+            true => TROUBLE.into(),
+            false if self.bash && self.from_string && !self.nested => 127,
+            false => 1,
+        };
+        Unwind::Abort
     }
 
-    /// The error of a subscript or of the value of an integer.
+    /// The error of a subscript or of the value of an integer, which ends the
+    /// line in POSIX mode too.
     pub fn restart(&mut self) -> Unwind {
-        match self.discard() {
-            Unwind::Discard => Unwind::Restart,
-            unwind => unwind,
+        if self.bash {
+            self.status = 1;
+            return Unwind::Restart;
         }
+        self.discard()
     }
 
     /// End a command after an error whose message is written, in a part of
@@ -1136,7 +1146,10 @@ impl Shell {
     /// An error of an expansion that ends the line in POSIX mode as well.
     pub fn fail_line(&mut self) -> Unwind {
         match self.abort() {
-            Unwind::Abort if self.bash && !self.watched() => Unwind::Discard,
+            Unwind::Abort if self.bash && !self.watched() => {
+                self.status = 1;
+                Unwind::Discard
+            }
             unwind => unwind,
         }
     }

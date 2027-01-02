@@ -155,6 +155,8 @@ pub fn declare(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let local = args[0] == b"local";
     let synopsis = if local {
         "[option] name[=value] ..."
+    } else if args[0] == b"typeset" {
+        "[-aAfFgiIlnrtux] name[=value] ... or typeset -p [-aAfFilnrtux] [name ...]"
     } else {
         "[-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]"
     };
@@ -557,7 +559,10 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
         *export = (*export || wanted.has(b'x')) && !wanted.drops(b'x');
         return match shell.abort() {
             Unwind::Discard => Ok(false),
-            unwind => Err(unwind),
+            unwind => {
+                shell.status = 1;
+                Err(unwind)
+            }
         };
     }
     if old.is_none() && wanted.command == "export" && wanted.drops(b'x') && !changes {
@@ -765,7 +770,7 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     };
     if wanted.has(b'f') && wanted.has(b'v') {
         shell.error(b"unset: cannot simultaneously unset a function and a variable");
-        return failed(shell, 1);
+        return Ok(1);
     }
     let mut valid = true;
     for word in names {

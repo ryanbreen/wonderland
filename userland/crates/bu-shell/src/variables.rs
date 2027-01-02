@@ -806,8 +806,10 @@ impl Shell {
             return Ok(number);
         }
         arith::evaluate(text, self).map_err(|message| {
+            let wrong = self.bash && !message.is_empty() && !message.ends_with(arith::UNBOUND);
             match self.arithmetic_error(&message, command) {
                 Unwind::Discard => self.restart(),
+                Unwind::Abort if wrong => self.restart(),
                 unwind => unwind,
             }
         })

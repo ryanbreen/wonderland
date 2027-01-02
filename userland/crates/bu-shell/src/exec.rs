@@ -282,6 +282,10 @@ impl Shell {
                     if self.bash && self.watched() {
                         return Err(Unwind::Exit);
                     }
+                    // A quote that `eval` leaves open ends only that, in POSIX mode too.
+                    if self.bash && label == "eval" && error.in_quotes {
+                        return Ok(());
+                    }
                     if !self.interactive {
                         return Err(Unwind::Abort);
                     }
@@ -2200,10 +2204,11 @@ impl Shell {
             } else if self.lenient() {
                 self.status = status;
             } else {
-                return Err(if special {
-                    Unwind::Abort
-                } else {
-                    Unwind::Discard
+                self.status = 1;
+                return Err(match special {
+                    true => Unwind::Abort,
+                    false if self.watched() => Unwind::Exit,
+                    false => Unwind::Discard,
                 });
             }
         }

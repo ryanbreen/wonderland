@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 332 of its [341 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 339 of its [349 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -637,7 +637,7 @@ Different from bash:
 
 ## Exit status
 
-As in [psh(1)](psh.md). An unset parameter after `set -u` ends the shell with 1, or with 127 for `-c`.
+As in [psh(1)](psh.md). An unset parameter after `set -u` ends the shell with 1, or with 127 for `-c`. In POSIX mode, an expression with an error and a readonly variable do the same.
 
 ## Related
 

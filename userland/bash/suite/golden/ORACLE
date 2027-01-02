@@ -337,3 +337,11 @@ element-value-first	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08
 classes-without-case	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
 operand-then-noise	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
 read-after-bytes	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
+posix-expression-that-fails	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
+posix-quote-left-open	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
+posix-misuse-in-condition	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
+posix-subscript-that-fails	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
+posix-read-into-readonly	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
+errexit-break-out-of-range	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
+exit-with-two-numbers	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
+times-with-option	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10

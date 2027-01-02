@@ -343,6 +343,14 @@
     {"id": "element-value-first", "argv": [], "source": "gnu"},
     {"id": "classes-without-case", "argv": [], "source": "gnu"},
     {"id": "operand-then-noise", "argv": [], "source": "gnu"},
-    {"id": "read-after-bytes", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}}
+    {"id": "read-after-bytes", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "posix-expression-that-fails", "argv": ["-c", "\"$BASH\" --posix -c 'echo $((1+)); echo in'; echo $?"], "source": "gnu"},
+    {"id": "posix-quote-left-open", "argv": ["--posix", "-c", "eval \"a 'b\"; echo $?"], "source": "gnu"},
+    {"id": "posix-misuse-in-condition", "argv": ["--posix", "-c", "return 3 || echo or; unset -f -v x; echo $?; return 3; echo in"], "source": "gnu"},
+    {"id": "posix-subscript-that-fails", "argv": ["--posix"], "source": "gnu"},
+    {"id": "posix-read-into-readonly", "argv": ["--posix", "-c", "readonly a=1; read a < /dev/null; echo $?"], "source": "gnu"},
+    {"id": "errexit-break-out-of-range", "argv": ["-c", "set -e; while :; do break 0; done; echo in"], "source": "gnu"},
+    {"id": "exit-with-two-numbers", "argv": ["-c", "exit 1 2\necho next"], "source": "gnu"},
+    {"id": "times-with-option", "argv": ["-c", "times -q"], "source": "gnu"}
 ]
 }
