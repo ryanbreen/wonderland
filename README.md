@@ -641,10 +641,22 @@ To bring them all up to date, add `--update`, and the options that you gave the 
 git pull && sh scripts/install.sh --update DIR
 ```
 
-It builds into a new folder beside DIR. Only when everything is there do the two change
-places, and then the old one goes. If something fails before that, DIR stays as it is. It refuses a
-DIR with files that are no commands of Wonderland. If you changed the owner or the mode of a program,
-do that again.
+DIR has a list of what the script put there, `.wonderland`, with a checksum of each file. Only files
+in that list that have not changed since are replaced, or removed if you leave out an option that
+brought them. All others in DIR stay as they are. If one has the name of a program, the script names
+it and ends before it builds anything. When everything is built, each program takes its place in one
+step. If that is cut off, run the same line again, which does the rest. If you changed the owner or the
+mode of a program, do that again.
+
+A DIR without the list, from before there was one, is refused. Give it another name, and run the
+script without `--update`:
+
+```sh
+mv DIR DIR-old
+sh scripts/install.sh DIR
+```
+
+Then move what is yours from DIR-old to DIR.
 
 ### On a Mac
 

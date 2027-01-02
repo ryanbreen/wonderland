@@ -4,9 +4,12 @@
 #   sh scripts/install.sh [--update] [--target TARGET] [--privileged] [--object-tools] [--system-names]
 #                         [--original-names] [--tests] DIR
 #
-# --update takes the folder DIR that this made before. It builds everything into a new folder beside
-# it, and when that is whole, the two change places and the old one goes. If anything fails before
-# then, DIR stays as it is.
+# --update brings such a folder up to date. DIR has a list of what this put there, .wonderland, with
+# the checksum of each file, and only what is in the list and has not changed since is replaced.
+# Give the same options as before: a program that is not asked for any more goes, if it is in the list.
+# Every other file stays as it is. One that is in the way ends this before the build.
+# The programs go to a new folder in DIR first, and when all are there, each takes its place in one
+# step. If this is cut off, run it again, which does the rest.
 # On Linux the programs are static. Elsewhere they are for the system that this runs on.
 # rustup target add TARGET brings what a static program needs. On a Linux without cc, the build
 # needs the musl target of this machine's own processor too.
@@ -42,31 +45,58 @@ case ${target:-$(uname)} in Darwin | *-apple-darwin) ;; *) tools=yes system=yes 
 [ -n "$update" ] || mkdir -p "$dir"
 [ -d "$dir" ] || fail "$dir is no folder that --update could bring up to date"
 dir=$(cd "$dir" && pwd -P)
-list() { ls -A "$dir" || fail "$dir cannot be listed, so nobody knows what is in it: give another folder"; }
-empty() {
-    have=$(list) || exit 1
-    [ -z "$have" ] || fail "$dir is not empty, and nothing in it is replaced: give a new folder, or --update"
-}
-[ -n "$update" ] || empty
 cd "$(dirname "$0")/.."
 
-# The programs go to $new. With --update that is a folder beside the old one, which may hold only what
-# this script put there, because all of it goes.
-new=$dir
-if [ -n "$update" ]; then
-    have=$(list) || exit 1
-    [ -f "$dir/teapot" ] && [ -f "$dir/waxseal" ] || fail "$dir has no programs of this script: --update is for a folder that it made"
-    known=$(grep -v -e '^#' -e / userland/core.tsv; grep -v '^#' userland/names.tsv | cut -f 2; echo examples; echo .DS_Store)
-    other=$(echo "$have" | grep -vxF -e "$known") || :
-    [ -z "$other" ] || fail "$dir has what is no command of Wonderland, and --update would remove it. Move it first:" $other
-    new=$dir-new.$$
-    mkdir "$new"
-    trap 'rm -rf "$new"' EXIT
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 141' PIPE
-    trap 'exit 143' TERM
+# A line of the list has the checksum and the size that cksum gives, or for a link the word link and
+# where it leads, and then the name. While files take their places, it has the old ones and the new
+# ones, and its second line says that this has not finished.
+list=$dir/.wonderland
+head='# What scripts/install.sh of Wonderland put into this folder, by cksum(1)'
+open='# Not finished: run scripts/install.sh again'
+if [ -f "$list" ] && [ ! -L "$list" ] && [ "$(sed -n 1p "$list")" = "$head" ]; then
+    [ "$(sed -n 2p "$list")" != "$open" ] || update=yes
+    had=$(cat "$list")
+    ! echo "$had" | grep -q -e '\.\.' -e ' /' || fail "$list has names outside of $dir"
+elif [ -n "$update" ]; then
+    fail "$dir has no list of what this script put there, so it cannot tell its files from yours, and
+replaces none. Give $dir another name, and run this again without --update, which makes it anew."
+else
+    had=$head
 fi
+if [ -z "$update" ]; then
+    have=$(ls -A "$dir") || fail "$dir cannot be listed, so nobody knows what is in it: give another folder"
+    have=$(echo "$have" | grep -v -e '^\.wonderland-new\.' -e '^\.DS_Store$') || :
+    [ -z "$have" ] || fail "$dir is not empty, and nothing in it is replaced: give a new folder, or --update"
+fi
+for folder in "$dir"/.wonderland-new.*; do
+    [ ! -d "$folder" ] || echo "$folder is from a run that was cut off, and you can remove it."
+done
+
+# A line as in the list for each of the names $2 that is in the folder $1 now.
+state() (
+    cd "$1"
+    set -f
+    files=
+    for name in $2; do
+        if [ -L "$name" ]; then
+            echo "link $(readlink "$name") $name"
+        elif [ -f "$name" ]; then
+            files="$files $name"
+        elif [ -e "$name" ]; then
+            echo "other thing $name"
+        fi
+    done
+    [ -z "$files" ] || cksum $files
+)
+# End if one of the names $1 has something that is not in the list $2.
+in_the_way() {
+    there=$(state "$dir" "$1") || fail "$dir has files that cannot be read"
+    other=$(echo "$there" | grep -vxF -e "$2" | cut -d ' ' -f 3-) || :
+    if [ -L "$dir/examples" ] || { [ -e "$dir/examples" ] && [ ! -d "$dir/examples" ]; }; then
+        [ -z "$examples" ] || other="$other examples"
+    fi
+    [ -z "$other" ] || fail "these files in $dir are not from this script, or have changed since, and are in the way. Move them first:" $other
+}
 
 # Cargo without rustup does not read rust-toolchain.toml, and fails later with words about rust-src.
 case $(rustc --version 2>&1 || :) in
@@ -82,6 +112,10 @@ left=
 [ -n "$tools" ] || left="$left $(listed object-tool)"
 [ -n "$system" ] || left="$left $(listed system-name)"
 for name in $left; do names=$(echo "$names" | grep -vxF -e "$name"); done
+links=$(listed link; [ -z "$originals" ] || listed original)
+case $tests$target in yes*linux*) examples=examples/calls ;; *) examples= ;; esac
+all="$names $(echo "$links" | cut -f 1) $examples"
+in_the_way "$all" "$had"
 
 # The folder is named, because CARGO_TARGET_DIR or a configuration of Cargo can set another one, and
 # older programs would be copied from this one then.
@@ -157,36 +191,54 @@ if [ -z "${CARGO_BUILD_JOBS:-}" ] && [ -r /proc/meminfo ]; then
 fi
 cargo build "$@" $(printf ' -p %s' $names)
 
-[ -n "$update" ] || empty
-(cd "userland/target/${target:+$target/}release" && cp $names "$new/")
-sh scripts/build-paths.sh "$new"
-case $tests$target in yes*linux*)
-    cargo build "$@" -p bu-sys --example calls
+if [ -n "$examples" ]; then cargo build "$@" -p bu-sys --example calls; fi
+
+new=$(mktemp -d "$dir/.wonderland-new.XXXXXX")
+clear_up() {
+    (cd "$new" && rm -f .list $all)
+    [ ! -d "$new/examples" ] || rmdir "$new/examples"
+    rmdir "$new"
+}
+trap clear_up EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 141' PIPE
+trap 'exit 143' TERM
+built=userland/target/${target:+$target/}release
+(cd "$built" && cp $names "$new/")
+if [ -n "$examples" ]; then
     mkdir "$new/examples"
-    cp "userland/target/${target:+$target/}release/examples/calls" "$new/examples/" ;;
-esac
-{ listed link; [ -z "$originals" ] || listed original; } | while read -r link name; do
-    ln -s "$name" "$new/$link"
-done
-# The new mv gives the two folders each other's names in one step. Where the system cannot do that, or
-# cannot run the program, the old folder gets another name for a moment, and has it back if the new one
-# cannot take its place. mv itself can be in the folder that is away.
-if [ -n "$update" ]; then
-    trap '' HUP INT PIPE TERM
-    if ! "$new/mv" --exchange -T "$new" "$dir" 2>/dev/null; then
-        old=$dir-old.$$
-        mv "$dir" "$old"
-        PATH=$PATH:$old
-        if ! mv "$new" "$dir"; then
-            mv "$old" "$dir" || fail "the programs of $dir are in $old now: give that folder its name back"
-            fail "the new folder could not take the place of $dir, which is as it was"
-        fi
-        new=$old
-    fi
-    rm -rf "$new"
-    trap - EXIT HUP INT PIPE TERM
-    echo "$dir is up to date."
+    cp "$built/$examples" "$new/$examples"
 fi
+sh scripts/build-paths.sh "$new"
+echo "$links" | while read -r link name; do ln -s "$name" "$new/$link"; done
+
+write() { echo "$1" > "$new/.list" && mv -f "$new/.list" "$list"; }
+made=$(state "$new" "$all")
+old=$(echo "$had" | grep -v '^#') || :
+in_the_way "$all" "$old
+$made"
+write "$head
+$open
+$made
+$old"
+if [ -n "$examples" ]; then
+    [ -d "$dir/examples" ] || mkdir "$dir/examples"
+    mv -f "$new/$examples" "$dir/$examples"
+fi
+(cd "$new" && mv -f $(echo $all | tr ' ' '\n' | grep -v /) "$dir/")
+gone=$(echo "$old" | cut -d ' ' -f 3 | grep -vxF -e "$(echo "$made" | cut -d ' ' -f 3)" | sort -u) || :
+state "$dir" "$gone" | while read -r line; do
+    name=${line##* }
+    if echo "$old" | grep -qxF -e "$line"; then
+        rm -f "$dir/$name"
+    else
+        echo "$dir/$name stays, because it has changed since this script put it there."
+    fi
+done
+write "$head
+$made"
+[ -z "$update" ] || echo "$dir is up to date."
 [ -z "$left" ] || echo "Left out:" $left
 case ${target:-$(uname)} in *linux*)
     cat <<'END'
