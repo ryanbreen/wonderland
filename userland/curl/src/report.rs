@@ -73,7 +73,7 @@ pub(crate) struct Report {
     pub(crate) waited: bool,
     pub(crate) hops: u64,
     pub(crate) retries: u64,
-    /// The method of a request that changes something and that a server accepted. It must not go out again.
+    /// The method of a request that changes something and that a server accepted (see `accept`). It must not go out again.
     pub(crate) taken: Option<Vec<u8>>,
     pub(crate) method: Vec<u8>,
     pub(crate) referer: Option<Vec<u8>>,
@@ -173,6 +173,14 @@ impl Report {
     /// The milliseconds of the current request, for error messages.
     pub(crate) fn spent(&self) -> u128 {
         self.hop.elapsed().as_millis()
+    }
+    /// Remember a request that changes something if the status says that the server accepted it. One that
+    /// only names another server for the same request (307 and 308) has done nothing with it.
+    pub(crate) fn accept(&mut self) {
+        let safe = matches!(&self.method[..], b"GET" | b"HEAD" | b"OPTIONS" | b"TRACE");
+        if matches!(self.status, 200..=299 | 301..=303) && !safe {
+            self.taken = Some(self.method.clone());
+        }
     }
 }
 

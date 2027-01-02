@@ -523,7 +523,7 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         let why = Some(()).filter(|()| left > 0 && info.failure != Some(STOPPED));
         let again = why.is_some() && transient(opts, &info).is_some();
         if let Some(method) = info.taken.as_ref().filter(|_| again) {
-            // The original sends it again, and an order could be there twice then.
+            // An order must not be there twice.
             let method = String::from_utf8_lossy(method);
             console::warn(&format!(
                 "A server has accepted the {method} request, so there is no other try."
@@ -1902,10 +1902,7 @@ impl Try<'_, '_> {
         // As in the reference, a reply of HTTP/0.9 has neither.
         let old = reply.version == "0.9";
         info.status = if old { 0 } else { reply.status };
-        let safe: [&[u8]; 4] = [b"GET", b"HEAD", b"OPTIONS", b"TRACE"];
-        if (200..400).contains(&info.status) && !safe.contains(&&info.method[..]) {
-            info.taken = Some(info.method.clone());
-        }
+        info.accept();
         info.version = if old { "0" } else { reply.version };
         info.content_type = reply.header(b"content-type").map(<[u8]>::to_vec);
         info.modified = reply.header(b"last-modified").and_then(date::parse);
@@ -1945,6 +1942,7 @@ impl Try<'_, '_> {
         info.status = status.unwrap_or(0);
         if let Some(Ok(own)) = bu_http::arrived(&info.header) {
             (info.version, info.status) = own;
+            info.accept();
         }
         info.answered += headers.len() as u64;
         self.tell(headers, &Fate::default());

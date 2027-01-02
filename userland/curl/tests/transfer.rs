@@ -227,7 +227,7 @@ fn the_meter_keeps_no_error_to_itself() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
-/// A server that has accepted a request gets it only once, whatever fails later. The original sends it again.
+/// A server that has accepted a request gets it only once, whatever fails later.
 #[test]
 fn an_accepted_request_goes_out_once() {
     let post = ["-d", "quantity=1"];
@@ -235,9 +235,11 @@ fn an_accepted_request_goes_out_once() {
     let there = "307 Temporary Redirect\r\nLocation: http://name.invalid/";
     for (args, reply, tries) in [
         (&post[..], moved, 1),
-        (&post, there, 1),
-        // The answer is cut.
+        // This server only names another one, and that one cannot be reached.
+        (&post, there, 2),
+        // The answer is cut, in its text and behind the first line of its header.
         (&["-d", "x", "--retry-all-errors"], "200 OK\r\nX: y", 1),
+        (&["-d", "x", "--retry-all-errors"], "201 Created\r\n", 1),
         (&["-X", "DELETE"], moved, 1),
         // The server did not accept it, and a page can be asked for again.
         (&post, "503 Service Unavailable\r\nX: y", 2),
@@ -255,8 +257,9 @@ fn an_accepted_request_goes_out_once() {
                     break;
                 }
                 count += 1;
-                let head = format!("HTTP/1.1 {reply}\r\nConnection: close\r\nContent-Length: 2\r\n\r\n.");
-                socket.write_all(head.as_bytes()).unwrap();
+                let rest = "\r\nConnection: close\r\nContent-Length: 2\r\n\r\n.";
+                let rest = if reply.ends_with('\n') { "" } else { rest };
+                write!(socket, "HTTP/1.1 {reply}{rest}").unwrap();
             }
             count
         });
