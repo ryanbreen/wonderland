@@ -4798,6 +4798,7 @@ dependencies = [
 name = "mknod"
 version = "0.1.5"
 dependencies = [
+ "bu-acl",
  "bu-diag",
  "bu-opt",
  "bu-quote",
@@ -6042,6 +6043,7 @@ dependencies = [
 name = "sed"
 version = "0.1.5"
 dependencies = [
+ "bu-acl",
  "bu-bytes",
  "bu-diag",
  "bu-io",

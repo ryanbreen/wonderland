@@ -89,7 +89,7 @@ With the flag I, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are 
 
 A script with an error writes nothing. The original has by then made or emptied the files of the w commands before the error. After \$, F names the file of the line here. The original names the next one where the line is the last of its file.
 
-With `-i`, a file with other text loses its set-user-ID and set-group-ID bits. The original keeps them.
+With `-i`, a file with other text loses its set-user-ID and set-group-ID bits. The original keeps them. Its owner, its group, its other rights, and its access control list stay.
 
 \\b, \\B, \\\<, and \\> take no operator such as \*. The original accepts one in a basic expression, and then finds nothing.
 

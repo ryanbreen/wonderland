@@ -105,6 +105,19 @@ pub fn remove_open(file: &File, default: bool) -> io::Result<()> {
     absent_is_removed(file_remove(file, name(default)))
 }
 
+/// Give a new file that takes the place of another the access ACL of that one, which was read
+/// before, or take away the one that it got from its folder.
+pub fn take_over(list: io::Result<Option<Vec<u8>>>, new: &File) -> io::Result<()> {
+    match list {
+        Ok(Some(list)) => set_open(new, false, &list),
+        Ok(None) => remove_open(new, false),
+        // The hosts without such lists, and a file system that keeps none.
+        Err(_) if cfg!(not(any(target_os = "linux", target_os = "breenix"))) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::Unsupported => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 fn absent_is_removed(result: io::Result<()>) -> io::Result<()> {
     match result {

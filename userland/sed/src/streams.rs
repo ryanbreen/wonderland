@@ -424,6 +424,7 @@ pub fn edit(
         if (staged.uid(), staged.gid()) != (metadata.uid(), metadata.gid()) {
             fchown(file, Some(metadata.uid()), Some(metadata.gid()))?;
         }
+        bu_sys::acl::take_over(bu_sys::acl::get(path, false, true), file)?;
         // Another text in a program does not run with the rights of its owner.
         file.set_permissions(Permissions::from_mode(metadata.mode() & 0o1777))
     })?;

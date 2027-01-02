@@ -426,13 +426,7 @@ fn keep_list(old: &File, name: &Path, new: &File) -> Result<()> {
     #[cfg(not(target_os = "macos"))]
     {
         let _ = name;
-        let unsupported = |e: &Error| e.kind() == io::ErrorKind::Unsupported;
-        match bu_sys::acl::get_open(old, false) {
-            Ok(Some(list)) => bu_sys::acl::set_open(new, false, &list),
-            Ok(None) => bu_sys::acl::remove_open(new, false),
-            Err(e) if unsupported(&e) => Ok(()),
-            Err(e) => Err(e),
-        }
+        bu_sys::acl::take_over(bu_sys::acl::get_open(old, false), new)
     }
 }
 
