@@ -4,7 +4,7 @@
 
 Change a password or inspect its status.
 
-Compared with **shadow-utils 4.17.5**, the version in Debian 13, in 12 of its [13 test cases](../../userland/passwd/suite).
+Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [13 test cases](../../userland/passwd/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: only other trees (`-R`) · FreeBSD: yes · Breenix: yes
 

@@ -4,7 +4,7 @@
 
 Change an account.
 
-Compared with **shadow-utils 4.17.5**, the version in Debian 13, in 11 of its [13 test cases](../../userland/usermod/suite).
+Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [13 test cases](../../userland/usermod/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

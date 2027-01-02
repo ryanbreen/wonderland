@@ -4,7 +4,7 @@
 
 Create an account, or show or change the defaults for new ones.
 
-Compared with **shadow-utils 4.17.5**, the version in Debian 13, in 16 of its [18 test cases](../../userland/useradd/suite).
+Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [18 test cases](../../userland/useradd/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: only other trees (`-R`) · FreeBSD: yes · Breenix: yes
 

@@ -4,7 +4,7 @@
 
 Show or change the settings of ext2, ext3, or ext4.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 34 of its [39 test cases](../../userland/tune2fs/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [39 test cases](../../userland/tune2fs/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

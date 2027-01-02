@@ -4,7 +4,7 @@
 
 Change the access control lists of files.
 
-Compared with **acl 2.3.2**, the version in Debian 13, in 77 of its [80 test cases](../../userland/setfacl/suite).
+Compared with **acl 2.3.2**, the version in Debian 13, in all of its [80 test cases](../../userland/setfacl/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [ACL entries](#acl-entries) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 

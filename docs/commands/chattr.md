@@ -4,7 +4,7 @@
 
 Change files' inode flags.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 12 of its [15 test cases](../../userland/chattr/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [15 test cases](../../userland/chattr/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
