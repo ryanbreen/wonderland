@@ -2618,7 +2618,7 @@ impl Editor {
         let mut s = args;
         let given = number(&mut s)?;
         if !s.trim_ascii().is_empty() {
-            return Err("Trailing characters");
+            return Err(self.blame(s, "Trailing characters"));
         }
         let width = match (given, self.num("textwidth")) {
             (Some(n), _) if n > 0 => n,

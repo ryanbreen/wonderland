@@ -2,7 +2,6 @@
 //! the cursor is among them. Vim's reference manual, editing.txt, word-count.
 use crate::edit::Visual;
 use crate::motion::{blank, next, Pos, Shape};
-use bu_bytes::ByteSlice;
 
 /// Words, characters, and bytes.
 #[derive(Clone, Copy, Default)]
@@ -16,7 +15,9 @@ impl Count {
             first && !blank(b)
         });
         self.0[0] += starts.count();
-        self.0[1] += text.units().count() + ending;
+        // What combines with a character is none of its own.
+        let steps = |&at: &usize| (at < text.len()).then(|| next(text, at));
+        self.0[1] += std::iter::successors(Some(0), steps).count() - 1 + ending;
         self.0[2] += text.len() + ending;
     }
 }

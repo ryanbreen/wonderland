@@ -662,7 +662,9 @@ impl Visual {
             // Ctrl-A, and Ctrl-@ which also ends the insertion
             Key::Byte(b @ (0 | 1)) => {
                 if self.insertion.last.is_empty() {
-                    return self.refuse("No inserted text yet");
+                    // Measured: the name of the mode takes the place of the error.
+                    self.alert = self.editor.flag("errorbells");
+                    return Ok(());
                 }
                 let last = self.insertion.last.clone();
                 self.type_text(&last)?;

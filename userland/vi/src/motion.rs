@@ -706,7 +706,12 @@ impl Visual {
             }
             (0, b'^') => p.col = first(line),
             (0, b'|') => {
-                p.col = self.rows_of(p.row).at_column(line, n - 1);
+                let rows = self.rows_of(p.row);
+                p.col = match self.anchor {
+                    // Measured: a selection can have the end of the line.
+                    Some(_) if rows.place(line, line.len()).start < n => line.len(),
+                    _ => rows.at_column(line, n - 1),
+                };
                 if op.is_none() {
                     self.goal = Some(n - 1);
                 }
@@ -1085,12 +1090,24 @@ impl Visual {
     }
 
     /// The pattern for the word under the cursor, and with `whole` for that word alone.
+    /// Whether one of the steps of a search passes the end of the text.
+    fn goes_around(&self, re: &Pattern, from: Pos, back: bool, n: usize) -> bool {
+        let mut at = from;
+        (1..n).any(|_| {
+            let Ok(found) = self.search_with(re, at, back, false, 1) else {
+                return false;
+            };
+            let before = std::mem::replace(&mut at, found);
+            if back { found >= before } else { found <= before }
+        })
+    }
+
     fn word_pattern(&self, whole: bool) -> Result<Vec<u8>> {
         let Pos { row, col } = self.word_start();
         let line = self.line(row);
         let kind = self.kind(Pos::new(row, col), false);
         if matches!(kind, BLANK | EMPTY) {
-            return Err("No word under the cursor");
+            return Err("No string under the cursor");
         }
         let mut end = col;
         while end < line.len() && self.kind(Pos::new(row, end), false) == kind {
@@ -1226,10 +1243,11 @@ impl Visual {
         let there = there.map_or(found, |(_, end, _)| end);
         match back {
             _ if silent || counts || self.search_start.is_some() => {}
-            true if there >= from => {
+            // Measured: more than one step says so for any of them.
+            true if there >= from || self.goes_around(&re, from, true, n) => {
                 self.say("search hit TOP, continuing at BOTTOM");
             }
-            false if there <= from => {
+            false if there <= from || self.goes_around(&re, from, false, n) => {
                 self.say("search hit BOTTOM, continuing at TOP");
             }
             _ => {}

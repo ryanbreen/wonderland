@@ -1,8 +1,9 @@
 //! Output that has more than one line covers the text until a key is typed. Vim's reference
 //! manual, message.txt: more-prompt and hit-enter.
-use crate::display::{clip, one_row, PLAIN};
+use crate::display::{clip, one_row, part_of, PLAIN};
 use crate::edit::{Cut, Visual};
 use bu_bytes::{ByteSlice, Unit};
+use bu_lines::colors::Part;
 use bu_screen::Key;
 
 /// What a command printed, and the last line of it that shows.
@@ -10,6 +11,8 @@ use bu_screen::Key;
 pub struct Pager {
     lines: Vec<Vec<u8>>,
     shown: usize,
+    /// The look of all lines, which are one message.
+    pub(crate) whole: Option<Part>,
     /// The last key did nothing, so that the last row says which keys there are.
     pub(crate) lost: bool,
 }
@@ -20,6 +23,7 @@ impl Pager {
         Self {
             lines,
             shown,
+            whole: None,
             lost: false,
         }
     }
@@ -120,14 +124,10 @@ impl Pager {
 }
 
 impl Visual {
-    /// Whether a message loses a part where it is too long: what vi says of a file, and of
-    /// how many lines there are.
+    /// Whether a message loses a part where it is too long: all but errors and lists do.
     fn is_cut(&self) -> bool {
-        self.cut != Cut::Never
-            && self
-                .message
-                .first()
-                .is_some_and(|&b| b == b'"' || b.is_ascii_digit() || self.message.starts_with(b"search hit "))
+        let error = matches!(part_of(&self.message), Some(Part::ErrorMsg | Part::LineNr));
+        self.cut != Cut::Never && !error && !self.message.contains(&b'\n')
     }
 
     /// The columns that a message has before the ruler and the keys of a command.
@@ -140,8 +140,8 @@ impl Visual {
         // Measured: the ruler is in the status line if there is one.
         let ruler = match status {
             true => 1,
-            false if self.editor.flag("ruler") => 18,
-            false => 0,
+            false if self.editor.flag("ruler") => 19 - usize::from(self.editor.flag("showcmd")),
+            false => 1,
         };
         let keys = match (self.editor.flag("showcmd"), self.windows.early) {
             (true, true) => 28,
@@ -162,7 +162,7 @@ impl Visual {
         if room < 4 || self.message[0] == b'"' && self.cut != Cut::Middle {
             return [b"<", &from(width + 1 - room)[..]].concat().into();
         }
-        crate::display::cut_middle(&self.message, room, (room - 2) / 2).into()
+        crate::display::cut_middle(&self.message, room, (room - 3) / 2).into()
     }
 
     /// Show a message that is too long for its line on several.
@@ -203,7 +203,9 @@ impl Visual {
         if fits && !covered {
             return;
         }
-        self.pager = Some(Pager::new(lines, rows));
+        let mut pager = Pager::new(lines, rows);
+        pager.whole = part_of(&self.message);
+        self.pager = Some(pager);
     }
 
     /// Whether some rows fit where the messages are, with the ruler after the last of them.

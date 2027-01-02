@@ -606,6 +606,8 @@ pub(crate) fn wrapped(text: &[u8], cols: usize) -> Vec<Vec<u8>> {
 struct TypedLine {
     /// Its text with its sign.
     text: Vec<u8>,
+    /// The cells at which the signs of control characters start.
+    signs: Vec<usize>,
     /// The cell of the text at which each row of the screen starts.
     starts: Vec<usize>,
     /// The row and the column of the cursor there.
@@ -778,8 +780,8 @@ impl Visual {
                 words => format!("-- {words} --"),
             }
         };
-        if let Some((name, _)) = self.recording {
-            mode += &format!("recording @{}", char::from(name));
+        if let Some((name, _)) = self.recording.as_ref().filter(|_| self.completing().is_none()) {
+            mode += &format!("recording @{}", char::from(*name));
         }
         mode
     }
@@ -831,7 +833,8 @@ impl Visual {
                 let end = end.min(line.len());
                 // The end of the line counts when the selection goes up to it.
                 let past = usize::from(included && to.col >= line.len());
-                let count = line[from.col..end].units().count() + past;
+                let steps = |&at: &usize| (at < end).then(|| next(line, at));
+                let count = std::iter::successors(Some(from.col), steps).count() - 1 + past;
                 let bytes = end - from.col + past;
                 match count == bytes {
                     true => count.max(usize::from(included)).to_string(),
@@ -1014,7 +1017,12 @@ impl Visual {
         let lined_as = |name: &[u8]| lines.split(|&b| b == b',').any(|part| part == name || part == b"both");
         let (whole, number_too) = (lined_as(b"line"), lined_as(b"number"));
         let entry = self.editor.current_entry();
-        let block = self.block();
+        // Measured: another window of the same text shows the selection too.
+        let other = self.windows.selected.filter(|own| !selecting && own.0 == self.editor.number());
+        let block = match other {
+            Some((_, _, _, block)) => block,
+            None => self.block(),
+        };
         let free = self.anchor.filter(|_| selecting && self.is_free());
         let free = free.map(|(anchor, _)| self.block_between(anchor, self.pos, false).right);
         let marked = self.marked_on_screen(&shown, selecting);
@@ -1084,13 +1092,11 @@ impl Visual {
                 out.extend(rows);
             }
             let skip = skip.saturating_sub(above);
-            let ends = self.anchor.map(|(anchor, shape)| self.taken(anchor, shape));
+            let own = self.anchor.filter(|_| selecting);
+            let own = own.map(|(anchor, shape)| (shape, self.taken(anchor, shape)));
+            let ends = own.or(other.map(|(_, shape, ends, _)| (shape, ends)));
             let selected = |i: usize, col: usize, cells: usize| {
-                selecting
-                    && self
-                        .anchor
-                        .zip(ends)
-                        .is_some_and(|((_, shape), (start, end))| match shape {
+                ends.is_some_and(|(shape, (start, end))| match shape {
                             Shape::Lines => (start.row..=end.row).contains(&row),
                             Shape::Block => block.is_some_and(|block| {
                                 (block.top..=block.bottom).contains(&row)
@@ -1640,7 +1646,8 @@ impl Visual {
         let menus = self.editor.lists_menus();
         pager.screen(&self.drawn, rows, cols, |line| {
             let title = TITLES.iter().any(|title| line.starts_with(title));
-            if let Some(part) = title.then_some(Part::Title).or(part_of(line)) {
+            let whole = pager.whole.or_else(|| part_of(line));
+            if let Some(part) = title.then_some(Part::Title).or(whole) {
                 return dressed(self.look_of(part), line);
             }
             if menus {
@@ -1713,6 +1720,10 @@ impl Visual {
     }
 
     fn compose(&mut self, rows: usize, cols: usize) -> (Vec<Vec<u8>>, usize, usize) {
+        if self.screen != (rows, cols) && self.pager.is_none() {
+            // Measured: the messages go with the old size.
+            self.message.clear();
+        }
         self.screen = (rows, cols);
         let below = self.message_rows();
         self.editor.set_message_rows(below);
@@ -1859,8 +1870,8 @@ impl Visual {
     ) -> Option<(usize, usize)> {
         let (below, first) = (area.len(), rows - area.len() + 1);
         if let Some(typed) = self.typed_line(below, cols) {
-            for (line, start) in area.iter_mut().zip(typed.starts) {
-                *line = one_row(&typed.text, start, cols);
+            for (at, line) in area.iter_mut().enumerate().take(typed.starts.len()) {
+                *line = self.typed_row(&typed, at, cols);
             }
             return Some((first + typed.cursor.0, typed.cursor.1 + 1));
         }
@@ -1980,6 +1991,9 @@ impl Visual {
             let rest = status.split_off(said.min(status.len()));
             // What a completion found comes after its name.
             let end = status.windows(2).position(|w| w == b") ");
+            // On a narrow screen it has no name.
+            let short = status.starts_with(b"-- ").then_some(1);
+            let end = end.or(short);
             let end = end.filter(|_| self.inserting && self.completing().is_some());
             let note = status.split_off(end.map_or(status.len(), |at| at + 2));
             let found = match note.first() {
@@ -2028,6 +2042,12 @@ impl Visual {
             text.push(*b);
         }
         text.extend_from_slice(&self.prompt.line()[self.prompt.before_cursor().len()..]);
+        let mut signs = Vec::new();
+        for (at, unit) in text.unit_indices().skip(1) {
+            if matches!(unit, Unit::Scalar(c) if c.is_ascii_control()) {
+                signs.push(PLAIN.width(&typed_text(&text[..at])));
+            }
+        }
         let text = typed_text(&text);
         let mut starts = match height {
             1 => vec![(column + 1).saturating_sub(cols)],
@@ -2037,7 +2057,23 @@ impl Visual {
         starts.drain(..(row + 1).saturating_sub(height));
         let row = row.min(height - 1);
         let cursor = (row, column - starts[row]);
-        Some(TypedLine { text, starts, cursor })
+        Some(TypedLine { text, signs, starts, cursor })
+    }
+    /// One of its rows, where the signs of control characters have a look of their own.
+    fn typed_row(&self, typed: &TypedLine, row: usize, cols: usize) -> Vec<u8> {
+        let (start, text) = (typed.starts[row], &typed.text);
+        let (mut out, mut at) = (Vec::new(), start);
+        for &sign in &typed.signs {
+            let (from, to) = (sign.max(at), (sign + 2).min(start + cols));
+            if from < to {
+                out.extend(one_row(text, at, from - at));
+                let sign = one_row(text, from, to - from);
+                out.extend(dressed(self.look_of(Part::SpecialKey), &sign));
+                at = to;
+            }
+        }
+        out.extend(one_row(text, at, start + cols - at));
+        out
     }
     /// The last row with nothing but the ruler.
     fn only_ruler(&self, ruler: &Option<Ruler>, cols: usize) -> Vec<u8> {
@@ -2060,7 +2096,7 @@ impl Visual {
     ) -> Option<(usize, usize)> {
         let mut pending = self.pending();
         if let Some(typed) = self.typed_line(1, cols) {
-            *status = one_row(&typed.text, typed.starts[0], cols);
+            *status = self.typed_row(&typed, 0, cols);
             return Some((rows, typed.cursor.1 + 1));
         }
         let question = self.editor.question().map(|(.., replacement)| {
@@ -2076,7 +2112,7 @@ impl Visual {
         } else if rows < 2 {
             return None;
         }
-        if self.anchor.is_some() && !self.message.is_empty() {
+        if self.anchor.is_some() && !self.message.is_empty() && self.is_between_keys() {
             pending.clear();
         }
         let mode = self.mode();
@@ -2090,6 +2126,15 @@ impl Visual {
         let room = match shown && self.editor.flag("showcmd") && cols >= 36 {
             true => keys.saturating_sub(if ruler.is_some() { 10 } else { 12 }),
             false => cols,
+        };
+        // Measured: where the name of the mode is too long, the keys of a command stand over it.
+        let over = ruler.as_ref().map_or(0, |ruler| ruler.start(cols).saturating_sub(10));
+        let over = over > 0 && question.is_none() && self.message.is_empty() && cols >= 36;
+        // So does the ruler.
+        let room = match over {
+            true if pending.is_empty() => room.min(keys),
+            true => keys.saturating_sub(10),
+            false => room,
         };
         *status = one_row(&with_carets(&msg), 0, room);
         *said = status.len();
@@ -2125,7 +2170,7 @@ impl Visual {
             return cursor;
         };
         let start = ruler.start(cols);
-        if used + ruler.space < cols || cols < 36 && used < cols.div_ceil(2) {
+        if used + ruler.space < cols || over && used <= start || cols < 36 && used < cols.div_ceil(2) {
             // The keys of a command that is not complete have 11 columns before that.
             if !pending.is_empty() && used + 10 <= start {
                 status.resize(status.len() + start - 10 - used, b' ');

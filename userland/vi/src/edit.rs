@@ -106,7 +106,6 @@ const SILENT: &[&str] = &[
     "No such percentage",
     "No such text object",
     crate::object::NONE,
-    "No word under the cursor",
     crate::places::ONE_LINE,
     "Start of buffer",
     crate::prompt_text::ONLY_LAST,
@@ -536,7 +535,7 @@ impl Visual {
         let known: &[u8] = match before {
             Key::Byte(b'z') => b"",
             Key::Byte(b'g') => b"QRx",
-            Key::Byte(b'[' | b']') => b"\"*#/",
+            Key::Byte(b'[' | b']') => b"*#/",
             Key::Byte(WINDOW) => b"\x06\x0c\x1afFg",
             Key::Byte(b'q') => b":/?",
             _ => b"\x1cK",
@@ -589,8 +588,13 @@ impl Visual {
         } else {
             explained
         });
-        self.cut = Cut::Never;
+        self.cut = if told { Cut::Usual } else { Cut::Never };
         self.noted = true;
+        if told && self.recording.is_some() {
+            // Measured: the name of the register takes its place.
+            self.unsay();
+            return;
+        }
         let line = self.message.clone();
         if error == bu_lines::SAID {
             self.editor.echoed = (line.clone(), vec![(0, b"ErrorMsg".to_vec())]);
@@ -1380,7 +1384,11 @@ impl Visual {
                 self.count = 0;
                 let r = if r == b'`' { b'\'' } else { r };
                 self.editor.forget_far_marks(|name| name == r);
-                self.editor.buffer.mark(r, self.pos.row, self.pos.col)
+                match self.editor.buffer.len() {
+                    // Measured: a text without lines takes a mark and says nothing.
+                    0 => Ok(()),
+                    _ => self.editor.buffer.mark(r, self.pos.row, self.pos.col),
+                }
             }
             (b'\'' | b'`' | G_LINE | G_PLACE, r) => self.go_to_mark(prefix, r, out),
             (LEAVE, 14 | 7) => {
@@ -1399,7 +1407,11 @@ impl Visual {
             }
             (b'i' | b'a', _) => {
                 let (op, n) = self.take_count()?;
-                self.object(prefix == b'a', k, n, op)
+                let done = self.object(prefix == b'a', k, n, op);
+                if done.is_ok() && op.is_none() {
+                    self.goal = None;
+                }
+                done
             }
             (b'z', b'0'..=b'9') => {
                 self.zsize = self
@@ -1457,6 +1469,8 @@ impl Visual {
             }
             (b'q', r) if r.is_ascii_alphanumeric() || r == b'"' => {
                 self.recording = Some((r, Vec::new()));
+                self.keys.clear();
+                self.count = 0;
                 Ok(())
             }
             (b'q', b':' | b'/' | b'?') if self.anchor.is_none() => {
@@ -1543,7 +1557,7 @@ impl Visual {
         }
         let (row, col) = match self.editor.buffer.marked(mark) {
             // Without a jump before it, the context mark is the start of the text.
-            Err("Unset mark") if mark == b'\'' => (1, 0),
+            Err("Unset mark") if mark == b'\'' => (1, first(self.line(1))),
             Err(_) if mark == b'\'' => return Err("Unset mark"),
             found => found?,
         };
@@ -1694,6 +1708,13 @@ impl Visual {
             if matches!(found, Ok((p, _)) if p == top) {
                 found = self.search_line(kind, &line, n.max(1), top);
             }
+        }
+        if matches!(found, Err("No previous regular expression")) {
+            // Measured: the line of the search stays above the error.
+            self.complain("No previous regular expression");
+            self.message = [&[kind], &line[..], b"\n", &self.message].concat();
+            self.stop();
+            return Ok(());
         }
         let (p, shape) = found?;
         self.operate_after_search(op, p, shape)?;
@@ -1922,7 +1943,7 @@ impl Visual {
         if op.is_none() {
             let places = matches!(
                 keys,
-                (b'g', b't' | b'T' | 7 | 9 | b'f' | b'F' | b']' | 29) | (0, 29 | b'K')
+                (b'g', b'a' | b'8' | b't' | b'T' | 7 | 9 | b'f' | b'F' | b']' | 29) | (0, 29 | b'K')
             ) || keys.0 == b'z' && FOLDING.contains(&k) && !b"cCdDfFoO".contains(&k);
             if self.anchor.is_some() && !places {
                 if self.selection_command(keys, count)? {
@@ -1985,7 +2006,16 @@ impl Visual {
         let n = count.max(1);
         let k = keys.1;
         match keys {
-            (b'g', b'&') => self.ex(b"%s//~/&", out)?,
+            (b'g', b'&') => {
+                // Measured: without any pattern it is that of a search that is missed.
+                if let Err(error) = self.editor.pattern(b"", None) {
+                    self.complain(error);
+                    self.message.extend(b"\nE476: Invalid command");
+                    self.stop();
+                    return Ok(true);
+                }
+                self.ex(b"%s//~/&", out)?;
+            }
             (b'g', b'-' | b'+') => {
                 self.keep_original();
                 self.jump_and(|vi| {
@@ -2184,6 +2214,9 @@ impl Visual {
                 self.editor.buffer.focus(self.pos.row);
                 self.tell(self.editor.describe());
                 self.cut = Cut::Never;
+                if self.recording.is_some() {
+                    self.unsay();
+                }
             }
             (b'g', 7) => {
                 self.say(self.count_words());

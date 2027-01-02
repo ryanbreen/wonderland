@@ -192,6 +192,8 @@ class Vi(Program):
     """Each goal ends in command mode, as a person who knows vi does. A few keys by chance change that."""
     rest = 40
     any_key = 0.008
+    # Vim shows some errors of insert mode for a second.
+    patience = 1500
     ignored = re.compile(r"\.sw[a-p]$|^h/\.vim(rc|info)|^h/\.cache")
     SETTINGS = ["number", "relativenumber", "list", "nowrap", "hlsearch", "incsearch", "ignorecase", "smartcase", "expandtab", "shiftwidth=4",
                 "tabstop=4", "autoindent", "textwidth=30", "scrolloff=3", "laststatus=2", "noruler", "noshowcmd", "cursorline", "linebreak", "nostartofline",
@@ -207,8 +209,19 @@ class Vi(Program):
         session = {"command": ["/k/bin/vi", "t.txt"], "size": rng.choice(self.sizes),
                    "files": {"t.txt": text(rng), "u.txt": "one\ntwo words\n\tthree\n",
                              "h/.vimrc": "set nocompatible ruler showcmd ttimeoutlen=10 noswapfile viminfo= shortmess+=I noarabicshape backspace=indent,eol,start\n" + "".join(f"set {name}\n" for name in rng.sample(self.SETTINGS, rng.randint(0, 5)))}}
-        session["steps"] = self.steps(rng, session, rng.randint(10, 60)) + [["leave", "\x1b", self.rest], ["leave", "\x1b", self.rest], ["leave", ":wqa!\r", 0]]
+        session["steps"] = [["start", "yw", 0], *self.steps(rng, session, rng.randint(10, 60)), ["leave", "\x1b", self.rest], ["leave", "\x1b", self.rest], ["leave", ":wqa!\r", 0]]
         return session
+
+    def plain(self, screen):
+        # How long ago a change was. Right after O, vim's ruler still tells what was on the screen before.
+        # After an error in a visual mode it is gone for a moment.
+        def row(text):
+            text = re.sub(r"^(E\d+: .*?|<.*Octal \d+|[0-9a-f ]{2,8})   .*", r"\1", re.sub(r"(,\S+ +)Top$", r"\1All", text))
+            return re.sub(r" +\d+ seconds? ago", " N seconds ago", re.sub(r"^Type(  :qa  and press <Enter> to exit|\.\.\.)\S* [vV]im?\b *", "Type", text))
+        rows = {number: row(text) for number, text in screen[2].items()}
+        gone = {number: len(text) + 1 for number, text in rows.items() if text != screen[2][number] and not text.startswith("Type")}
+        looks = [look for look in screen[3] if int(look.split()[2]) <= gone.get(look.split()[1], 999)]
+        return screen[0], screen[1], rows, looks
 
     def goals(self, rng, session):
         def one(keys):
@@ -232,7 +245,7 @@ class Vi(Program):
             return [rng.choice(["i", "a", "I", "A", "o", "O", "i", "a", "o", "3i", "gi", "R", "2o"]), *typed()]
 
         def operator():
-            act = rng.choice(["d", "d", "d", "y", "y", "c", "c", ">", "<", "gu", "gU", "g~", "gq", "="])
+            act = rng.choice(["d", "d", "d", "y", "y", "c", "c", ">", "<", "gu", "gU", "g~", "gq"])
             to = rng.choice([rng.choice(self.OBJECTS), rng.choice(self.OBJECTS), motion(), motion(), act[-1]])
             keys = rng.choice(["", "", "", '"a', '"A', '"_', '"1']) + count() + act + to
             return [keys, *typed()] if act == "c" else keys

@@ -5,7 +5,8 @@ use crate::{
     display::{one_row, Drawn, Painted, Ruler, PLAIN},
     edit::{Result, Visual},
     layout::{Layout, Place, Side, Split},
-    motion::Pos,
+    motion::{Pos, Shape},
+    operate::Block,
     paint::dressed,
     places::Where,
     popups::tinted,
@@ -113,6 +114,9 @@ pub(crate) const NONE: usize = usize::MAX;
 pub(crate) struct Windows {
     layout: Option<Layout>,
     pub current: usize,
+    /// What the current window has selected while the windows are drawn: its text, the shape,
+    /// the ends, and the block.
+    pub selected: Option<(usize, Shape, (Pos, Pos), Option<Block>)>,
     /// The first line that the current window showed when the cursor came to it.
     pub entered: usize,
     /// The windows were there from the start, which moves the keys of a command.
@@ -1024,6 +1028,20 @@ impl Visual {
             }
             self.layout().resize(id, across, size);
         } else if !across {
+            if self.editor.num("laststatus") == 2 {
+                // Measured: the last line takes the rows that a window with a status line loses.
+                let whole = self.height + self.message_rows();
+                let size = size.clamp(1, (whole - 1).max(1));
+                if size != self.height {
+                    self.editor.set_message_rows(whole - size);
+                    self.fit();
+                    self.unsay();
+                }
+                return;
+            }
+            if size < self.height {
+                self.unsay();
+            }
             // The rows below a window that is alone stay empty.
             self.lowered = Some(size.max(1));
         }
@@ -1524,6 +1542,10 @@ impl Visual {
             lines: vec![Vec::new(); rows],
             ..Default::default()
         };
+        self.windows.selected = self.anchor.map(|(anchor, shape)| {
+            let ends = self.taken(anchor, shape);
+            (self.editor.number(), shape, ends, self.block())
+        });
         self.compare_windows();
         self.fit_programs(&places);
         self.bind_windows(here, &places);

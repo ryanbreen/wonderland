@@ -491,7 +491,7 @@ impl Editor {
                 b'p' | b'l' | b'#' => sub.print = Some(s[0]),
                 b'r' if repeat => pattern.clear(),
                 b'"' => break,
-                _ => return Err("Trailing characters"),
+                _ => return Err(self.blame(s, "Trailing characters")),
             }
             s = &s[1..];
         }

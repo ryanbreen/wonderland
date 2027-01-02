@@ -168,8 +168,10 @@ class Runner:
             if tries[0] <= 0:
                 return None
             tries[0] -= 1
-            result, _ = self.run({**session, "steps": steps}, patience=programs.PROGRAMS[session["program"]].patience)
-            return result if result and result["kind"] == found["kind"] else None
+            result, _ = self.run({**session, "steps": start + steps}, patience=programs.PROGRAMS[session["program"]].patience)
+            if not result or result["kind"] != found["kind"]:
+                return None
+            return {**result, "step": max(result["step"] - len(start), 0)}
 
         def drop(steps, found):
             size = max(1, len(steps) // 2)
@@ -188,7 +190,9 @@ class Runner:
         steps = session["steps"]
         if found["kind"] not in ("files", "status"):
             steps = steps[:found["step"]]
-        steps, found = drop(steps, found)
+        # What each session of a program starts with stays.
+        start, steps = [step for step in steps if step[0] == "start"], [step for step in steps if step[0] != "start"]
+        steps, found = drop(steps, {**found, "step": found["step"] - len(start)})
         single = []
         for goal, keys, rest in steps:
             if goal in ("resize", "terminal") or len(keys) < 2:
@@ -200,7 +204,7 @@ class Runner:
         result = fails(single)
         if result:
             steps, found = drop(single if result["kind"] in ("files", "status") else single[:result["step"]], result)
-        return {**session, "steps": steps}, found
+        return {**session, "steps": start + steps}, {**found, "step": found["step"] + len(start)}
 
 
 def work(job):

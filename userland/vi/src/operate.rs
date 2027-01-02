@@ -1044,6 +1044,8 @@ impl Visual {
         });
         // Text on one line has more columns then, and other text more lines.
         let text = size.shape == Shape::Inclusive;
+        // A block that is the first selection is as wide as the count.
+        let text = text || self.operated.is_none() && shape == Shape::Block;
         let size = Size {
             rows: if text && size.rows == 0 { 0 } else { (size.rows + 1) * count - 1 },
             width: if text && size.rows > 0 { size.width } else { size.width * count },
@@ -1070,7 +1072,12 @@ impl Visual {
                 // A line that is too short for the block does not make it narrower.
                 let left = columns.width(&self.line(start.row)[..start.col]);
                 let right = left + size.width - 1;
-                let end = Pos::new(row, columns.at_column(line, right));
+                let end = match columns.width(line) <= right && self.operated.is_none() {
+                    // Measured: a first selection can have the end of its line.
+                    true => line.len(),
+                    false => columns.at_column(line, right),
+                };
+                let end = Pos::new(row, end);
                 self.sized = Some((left, right));
                 end
             }

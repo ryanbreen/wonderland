@@ -12,7 +12,7 @@ impl Editor {
         };
         if reg == b':' {
             if self.last_command.is_empty() {
-                return Err("No previous command");
+                return Err("No previous command line");
             }
             self.last_macro = Some(reg);
             return Ok([b":", self.last_command.as_slice(), b"\r"].concat());
@@ -20,8 +20,9 @@ impl Editor {
         if !reg.is_ascii_alphanumeric() && !b"\".*+-/=_".contains(&reg) {
             return Err(self.blame(&[reg], "Invalid register"));
         }
-        let (lines, shape) = self.buffer.register(reg).ok_or("Empty register")?;
+        // Measured: an empty one is the last one all the same.
         self.last_macro = Some(reg);
+        let (lines, shape) = self.buffer.register(reg).ok_or("Empty register")?;
         let mut data = lines.join(&b'\n');
         if shape != RegisterShape::Chars {
             data.push(b'\n');

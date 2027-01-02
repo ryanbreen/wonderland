@@ -52,14 +52,26 @@ impl Visual {
             return self.object_before(around, k, n);
         }
         let (from, end) = self.taken(anchor, shape);
-        if anchor == self.pos || fresh {
+        // Measured: a line that is a whole paragraph is selected already, so that the next one
+        // comes to it.
+        let whole = k == b'p' && here && shape == Shape::Lines && end.row < self.end() && {
+            let own = self.paragraph_object(self.pos, false, 1)?;
+            own.from.row == own.to.row
+        };
+        if (anchor == self.pos || fresh) && !whole {
             let mut span = self.find_object(self.pos, around, k, n)?;
             if span.from == span.to && matches!(k, b'"' | b'\'' | b'`') {
                 // Nothing is between the quotes, so they are selected.
                 span.from.col -= 1;
                 span.to.col += 1;
             }
-            return self.select(span, shape);
+            // Measured: a word, and what is between quotes, leave a selection a block.
+            let words = matches!(k, b'w' | b'W' | b'"' | b'\'' | b'`');
+            let shape = match shape {
+                Shape::Block if !words => Shape::Inclusive,
+                shape => shape,
+            };
+            return self.select(span, shape, true);
         }
         if matches!(k, b'"' | b'\'' | b'`') {
             return Err("A quoted string does not extend a selection");
@@ -90,7 +102,7 @@ impl Visual {
                     span = self.find_object(from, true, k, outer)?;
                 }
                 if span.from < from || span.to > after {
-                    return self.select(span, shape);
+                    return self.select(span, shape, true);
                 }
             }
             return Err(NONE);
@@ -102,7 +114,7 @@ impl Visual {
         };
         let mut span = self.find_object(start.ok_or(NONE)?, around, k, n)?;
         span.from = from;
-        self.select(span, shape)
+        self.select(span, shape, !matches!(k, b's' | b'p'))
     }
 
     /// Add the text objects before the cursor to a selection whose start it is.
@@ -132,14 +144,14 @@ impl Visual {
             b'"' | b'\'' | b'`' => p = self.quote_before(p, around, k).ok_or(NONE)?,
             b't' => {
                 let span = self.find_object(p, around, k, n)?;
-                return self.select(span, shape);
+                return self.select(span, shape, true);
             }
             _ => {
                 let pair = pair_of(k).ok_or(NONE)?;
                 let open = self.unmatched(p, pair.0, true, n, false);
                 let open = open.or_else(|| self.unmatched(p, pair.0, false, 1, false));
                 let span = self.inside(open.ok_or(NONE)?, around, pair)?;
-                return self.select(span, shape);
+                return self.select(span, shape, true);
             }
         }
         if p == self.pos {
@@ -235,11 +247,14 @@ impl Visual {
         Some(start)
     }
 
-    fn select(&mut self, span: Span, shape: Shape) -> Result<()> {
+    /// Select an object. Measured: lines or a block stay that for one more sentence or paragraph,
+    /// which is not fresh.
+    fn select(&mut self, span: Span, shape: Shape, fresh: bool) -> Result<()> {
         if span.from == span.to && !self.line(span.from.row).is_empty() {
             return Err(NONE);
         }
         let shape = match (span.lines, shape) {
+            (_, Shape::Lines | Shape::Block) if !fresh => shape,
             (Some(Whole::Lines), _) => Shape::Lines,
             (_, Shape::Lines) => Shape::Inclusive,
             (_, shape) => shape,
@@ -481,8 +496,18 @@ impl Visual {
 
     fn sentence_object(&self, p: Pos, around: bool, n: usize) -> Result<Span> {
         let (mut from, mut text, mut to) = self.sentence_at(p);
+        let (mut p, mut lead) = (p, None);
+        if text == from && self.at_blank(from) && from.row == p.row {
+            // Measured: on the indent of a paragraph's first line, it is the sentence after that,
+            // and the indent is a part of it at the start of the text.
+            p.col = self.line(p.row).iter().take_while(|b| blank(b)).count();
+            if p.col < self.line(p.row).len() {
+                lead = Some(from).filter(|from| from.row == 1);
+                (from, text, to) = self.sentence_at(p);
+            }
+        }
         let mut white = p >= text && text < to && !self.line(p.row).is_empty();
-        let start = if white { text } else { from };
+        let start = lead.unwrap_or(if white { text } else { from });
         let first_white = white;
         let before = from;
         let mut end = if white { to } else { text };

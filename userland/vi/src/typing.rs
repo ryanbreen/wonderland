@@ -1,12 +1,14 @@
 //! How keys come in: as they are typed, from a mapping, from a register, or from :normal.
 use crate::ahead::End;
 use crate::console::ESCAPE as ESCAPE_WAIT;
+use crate::display::part_of;
 use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, HELP, MAX_COUNT};
 use crate::motion::Pos;
 use crate::mouse;
 use crate::scripted::{COMMAND, PLUG, SCRIPT};
 use crate::select::Select;
 use bu_bytes::ByteSlice;
+use bu_lines::colors::Part;
 use bu_lines::{Editor, Typist, WindowCommand};
 use bu_screen::Key;
 use std::{any::Any, io, time::Duration};
@@ -50,7 +52,8 @@ impl Visual {
                 self.editor.buffer.finish();
             }
         }
-        if self.typed && self.anchor.is_some() && matches!(self.message.first(), Some(b'/' | b'?'))
+        let shows_mode = self.anchor.is_some() || self.recording.is_some();
+        if self.typed && shows_mode && matches!(self.message.first(), Some(b'/' | b'?'))
         {
             // Measured: the mode takes the place of the pattern.
             self.unsay();
@@ -137,7 +140,12 @@ impl Visual {
             let shown = below <= self.end() && below < self.top + self.height;
             self.end() != before.end && before.top <= self.pos.row && shown
         };
-        let gone = read || filtered;
+        // Measured: in insert mode and while a macro is recorded, the next key brings that back.
+        let complete = self.anchor.is_some()
+            && (self.is_between_keys() || part_of(&self.message) == Some(Part::ErrorMsg));
+        let named = self.inserting || self.recording.is_some() || complete;
+        let named = !self.said && named && !self.noted;
+        let gone = read || filtered || named;
         if !self.said && (!same || scrolled)
             || self.typed && scrolled && self.counted.is_empty()
             || gone

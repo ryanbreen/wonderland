@@ -1905,11 +1905,14 @@ impl Editor {
             }
             b'm' | b't' => {
                 self.buffer.check(lo, hi)?;
-                let mut dest = match ex {
+                if (self.ask || !ex) && s.trim_ascii().is_empty() {
+                    return Err(ADDRESS);
+                }
+                let dest = match ex {
                     true => self.address(&mut s)?,
                     false => self.addresses(&mut s)?.map(|(_, last)| last),
-                }
-                .unwrap_or(dot);
+                };
+                let mut dest = dest.unwrap_or(dot);
                 if cmd == b'm' && (lo..hi).contains(&dest) {
                     return Err("Invalid destination");
                 }

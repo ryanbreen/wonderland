@@ -1507,7 +1507,8 @@ impl Visual {
         let skip = if here.row == self.top { self.skip } else { 0 };
         let row = drawn.cursor.0 - 1;
         let above = row - down;
-        let below = above + self.tall(here.row).saturating_sub(skip);
+        // Measured: at most three rows of the line stay in sight from the cursor's on.
+        let below = (above + self.tall(here.row).saturating_sub(skip)).min(row + 3);
         let (bottom, cols) = (drawn.lines.len(), self.screen.1.max(1));
         let most = match self.editor.num("pumheight") {
             0 => usize::MAX,
@@ -1561,7 +1562,13 @@ impl Visual {
         let first = scrolled(c.first, selected, height, visible.len());
         let top = if up { above - height } else { below };
         let chosen = |at: usize| Some(at) == selected;
-        let thumb = first * height / visible.len()..(first + height) * height / visible.len();
+        // Measured: the bar's thumb has at least one row, and it is at an end only for that end.
+        let (size, hidden) = ((height * height / visible.len()).max(1), visible.len() - height);
+        let thumb = match hidden {
+            0 => 0,
+            _ => (first * (height - size) + hidden / 2) / hidden,
+        };
+        let thumb = thumb..thumb + size;
         for (at, line) in drawn.lines[top..top + height].iter_mut().enumerate() {
             let columns = c.matches[visible[first + at]].columns();
             let (mut text, mut cells, mut start) = (Vec::new(), 0, 0);
