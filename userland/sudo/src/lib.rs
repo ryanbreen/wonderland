@@ -1747,7 +1747,7 @@ impl Call<'_> {
                 b"' as ",
                 &whom,
                 b" on ",
-                self.short(),
+                &self.host,
                 b".",
             ],
         );
