@@ -79,11 +79,14 @@ state() (
     cd "$1"
     set -f
     files=
+    line_end='
+'
     for name in $2; do
         if case $name in */*) [ -L "${name%/*}" ] ;; *) false ;; esac; then
             echo "other thing $name"
         elif [ -L "$name" ]; then
-            [ $(readlink -n "$name" | wc -l) -eq 0 ] && echo "link $(readlink "$name") $name" || echo "other thing $name"
+            to=$(readlink -n "$name" && echo .)
+            case $to in *"$line_end"*) echo "other thing $name" ;; *) echo "link ${to%.} $name" ;; esac
         elif [ -f "$name" ]; then
             files="$files $name"
         elif [ -e "$name" ]; then
