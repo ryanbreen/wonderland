@@ -1,0 +1,687 @@
+== status
+0
+== stdout
+== .case/1.sh
+zfsnap.sh v2.0.0.beta3
+
+Syntax:
+zfsnap.sh [ options ] | <command> [ options ] zpool/filesystem ...
+
+COMMANDS:
+  destroy
+  recurseback
+  snapshot
+
+OPTIONS:
+  -h, --help        = Print this help and exit
+  -V, --version     = Print the version number and exit
+
+MORE HELP:
+  All commands accept the -h option; use it for command-specific help.
+  Example: zfsnap.sh snapshot -h
+
+LINKS:
+  website:          http://www.zfsnap.org
+  repository:       https://github.com/zfsnap/zfsnap
+  bug tracking:     https://github.com/zfsnap/zfsnap/issues
+
+/work/.case/bin/zfs snapshot -r tank@{now}--2w
+/work/.case/bin/zfs snapshot -r tank/a@{now}--2w
+/work/.case/bin/zfs destroy tank/a@2024-01-01_00.00.00--1w
+/work/.case/bin/zfs destroy tank/a@2024-06-01_00.00.00--1m
+/work/.case/bin/zfs destroy tank/a@2024-01-01_00.00.00--1w ... DONE
+/work/.case/bin/zfs destroy tank/a@2024-06-01_00.00.00--1m ... DONE
+= 1
+zfsnap.sh v2.0.0.beta3
+
+Syntax:
+zfsnap.sh [ options ] | <command> [ options ] zpool/filesystem ...
+
+COMMANDS:
+  destroy
+  recurseback
+  snapshot
+
+OPTIONS:
+  -h, --help        = Print this help and exit
+  -V, --version     = Print the version number and exit
+
+MORE HELP:
+  All commands accept the -h option; use it for command-specific help.
+  Example: zfsnap.sh snapshot -h
+
+LINKS:
+  website:          http://www.zfsnap.org
+  repository:       https://github.com/zfsnap/zfsnap
+  bug tracking:     https://github.com/zfsnap/zfsnap/issues
+
+/work/.case/bin/zfs snapshot -r tank@{now}--2w
+/work/.case/bin/zfs snapshot -r tank/a@{now}--2w
+/work/.case/bin/zfs destroy tank/a@2024-01-01_00.00.00--1w
+/work/.case/bin/zfs destroy tank/a@2024-06-01_00.00.00--1m
+/work/.case/bin/zfs destroy tank/a@2024-01-01_00.00.00--1w ... DONE
+/work/.case/bin/zfs destroy tank/a@2024-06-01_00.00.00--1m ... DONE
+= 1
+== exit: 0
+== .case/2.sh
+tests:
+integration
+prepare.sh
+run.sh
+spec_helper.sh
+system
+unit
+vagrant
+
+tests/unit:
+000_label.sh
+bytes_to_human.sh
+date_plus_ttl.sh
+fs_exists.sh
+greater_date.sh
+is_false.sh
+is_int.sh
+is_leap_year.sh
+is_snapshot.sh
+is_true.sh
+pool_exists.sh
+skip_pool.sh
+trim_to_date.sh
+trim_to_file_system.sh
+trim_to_pool.sh
+trim_to_prefix.sh
+trim_to_snapshot_name.sh
+trim_to_ttl.sh
+valid_date.sh
+valid_prefix.sh
+valid_snapshot_name.sh
+valid_ttl.sh
+
+Unit tests
+----------
+`BytesToHuman '100'` sets retval to "100" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '9216'` sets retval to "9K" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '5242880'` sets retval to "5M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '3221225472'` sets retval to "3G" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1099511627776'` sets retval to "1T" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1125899906842624'` sets retval to "1P" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1152921504606846976'` sets retval to "1E" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1180591620717411303424'` sets retval to "1Z" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '56145'` sets retval to "54.8K" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '7864320'` sets retval to "7.5M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '7864420'` sets retval to "7.5M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '3425236418'` sets retval to "3.1G" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '76624965339709'` sets retval to "69.6T" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1046'` sets retval to "1K" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '10580140'` sets retval to "10M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '103857600'` sets retval to "99M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '943718400'` sets retval to "900M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1020054732'` sets retval to "972M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1073741823'` sets retval to "1023M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1073741824'` sets retval to "1G" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '999'` sets retval to "999" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1000'` sets retval to "1000" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '999999'` sets retval to "976K" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1000000'` sets retval to "976K" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '999999999'` sets retval to "953M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1000000000'` sets retval to "953M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '999999999999'` sets retval to "931G" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1000000000000'` sets retval to "931G" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '999999999999999'` sets retval to "909T" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1000000000000000'` sets retval to "909T" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '999999999999999999'` sets retval to "888P" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1000000000000000000'` sets retval to "888P" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '999999999999999999999'` sets retval to "867E" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1011'` sets retval to "1011" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1025024'` sets retval to "1001K" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1071644672'` sets retval to "1022M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1073741824000'` sets retval to "1000G" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1120402348703744'` sets retval to "1019T" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1132655306283679744'` sets retval to "1006P" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '302231454903657293676544'` sets retval to "256Z" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman 'lmnop'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`DatePlusTTL '2011-12-05_02.06.00' '1s'` sets retval to "2011-12-05_02.06.01" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2009-01-31_10.11.00' '1M'` sets retval to "2009-01-31_10.12.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2014-04-01_12.00.00' '1h'` sets retval to "2014-04-01_13.00.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2010-12-21_18.36.55' '1d'` sets retval to "2010-12-22_18.36.55" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2008-08-01_00.00.00' '1w'` sets retval to "2008-08-08_00.00.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2007-05-01_23.59.00' '1m'` sets retval to "2007-06-01_23.59.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2013-11-04_06.06.06' '1y'` sets retval to "2014-11-04_06.06.06" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-04-05_02.06.09' '8s'` sets retval to "2011-04-05_02.06.17" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '1962-12-14_16.11.00' '17d7h55M'` sets retval to "1963-01-01_00.06.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2015-01-20_10.29.22' '22y25m62s'` sets retval to "2039-02-20_10.30.24" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '1999-12-31_23.58.22' '99s'` sets retval to "2000-01-01_00.00.01" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-04-05_02.06.34' '56s'` sets retval to "2011-04-05_02.07.30" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-04-05_02.06.00' '94M'` sets retval to "2011-04-05_03.40.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-04-05_02.06.00' '43h'` sets retval to "2011-04-06_21.06.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-04-05_02.06.00' '55d'` sets retval to "2011-05-30_02.06.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-04-05_02.06.00' '4w' ` sets retval to "2011-05-03_02.06.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-04-05_02.06.00' '18m'` sets retval to "2012-10-05_02.06.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-04-05_02.06.00' '15y'` sets retval to "2026-04-05_02.06.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '1999-12-31_00.00.00' '61d4M'` sets retval to "2000-03-01_00.04.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2008-02-27_01.05.00' '2d'` sets retval to "2008-02-29_01.05.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2012-02-27_01.05.00' '3d'` sets retval to "2012-03-01_01.05.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-02-27_01.05.00' '2d'` sets retval to "2011-03-01_01.05.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2012-01-30_01.05.00' '6w'` sets retval to "2012-03-12_01.05.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2015-12-30_01.05.00' '71d'` sets retval to "2016-03-10_01.05.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-01-04_03.00.00' '4y'` sets retval to "2015-01-04_03.00.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2015-01-04_03.00.00' '1460d'` sets retval to "2019-01-03_03.00.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2007-01-04_03.00.00' '126144000s'` sets retval to "2011-01-03_03.00.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2009-02-27_00.00.00' '1m3d'` sets retval to "2009-03-30_00.00.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2009-10-31_00.00.00' '1m'` sets retval to "2009-12-01_00.00.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '1999-05-17_15.55.51' '7m2w8h4M8s'` sets retval to "1999-12-31_23.59.59" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2015-11-20_06.00.59' '60119M'` sets retval to "2015-12-31_23.59.59" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2015-11-20_06.00.59' '60119M1s'` sets retval to "2016-01-01_00.00.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2007-01-02_00.00.00' '126143999s'` sets retval to "2010-12-31_23.59.59" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL 'murple'              '1m'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+WARNING: Invalid TTL 'fake' in DatePlusTTL.
+`DatePlusTTL '2007-01-02_00.00.00' 'fake'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`FSExists zpool` returns 0 ... [1;32mpassed[0m
+`FSExists zpool/child` returns 0 ... [1;32mpassed[0m
+`FSExists zpool/child/grandchild` returns 0 ... [1;32mpassed[0m
+`FSExists var/log` returns 0 ... [1;32mpassed[0m
+`FSExists tank/Knight_Rider` returns 0 ... [1;32mpassed[0m
+`FSExists zpool/child_fs` returns 1 ... [1;32mpassed[0m
+`FSExists zpool/child_fs/grandchild` returns 1 ... [1;32mpassed[0m
+`FSExists var/log/` returns 1 ... [1;32mpassed[0m
+`FSExists` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2012-04-08_12.34.54 2011-04-08_12.34.54` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2010-12-02_00.15.00 2010-11-02_00.15.00` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2009-01-31_23.01.24 2009-01-30_23.01.24` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2014-03-17_17.00.00 2014-03-17_16.00.00` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2013-07-22_08.59.59 2013-07-22_08.58.59` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2011-10-10_10.10.11 2011-10-10_10.10.10` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2012-02-29_04.29.00 2012-02-28_04.29.00` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2010-04-08_12.34.54 2009-09-10_14.54.58` returns 0 ... [1;32mpassed[0m
+`GreaterDate 1962-02-14_04.22.22 1959-07-25_09.00.00` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2001-07-02_21.22.32 1998-09-05_19.44.15` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2015-11-04_08.35.09 2015-11-04_08.35.09` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2011-04-08_12.34.54 2012-04-08_12.34.54` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2010-11-02_00.15.00 2010-12-02_00.15.00` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2009-01-30_23.01.24 2009-01-31_23.01.24` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2014-03-17_16.00.00 2014-03-17_17.00.00` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2013-07-22_08.58.59 2013-07-22_08.59.59` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2011-10-10_10.10.10 2011-10-10_10.10.11` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2012-02-28_04.29.00 2012-02-29_04.29.00` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2009-09-10_14.54.58 2010-04-08_12.34.54` returns 1 ... [1;32mpassed[0m
+`GreaterDate 1969-02-14_04.22.22 1987-07-25_09.00.00` returns 1 ... [1;32mpassed[0m
+`GreaterDate 1977-04-01_14.54.58 2030-01-04_12.34.54` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2005-12-20_10.29.22 2040-11-04_08.30.24` returns 1 ... [1;32mpassed[0m
+`GreaterDate 1977-04-01 14.54.58 2030-01-04_12.34.54` returns 2 ... [1;32mpassed[0m
+`GreaterDate murple 2030-01-04_12.34.54` returns 2 ... [1;32mpassed[0m
+`GreaterDate 2030-01-04_12.34.54 lmnop` returns 2 ... [1;32mpassed[0m
+`IsFalse 'false'` returns 0 ... [1;32mpassed[0m
+`IsFalse 'true'` returns 1 ... [1;32mpassed[0m
+`IsInt '2012'` returns 0 ... [1;32mpassed[0m
+`IsInt '8'` returns 0 ... [1;32mpassed[0m
+`IsInt '02'` returns 0 ... [1;32mpassed[0m
+`IsInt '832450932181236543'` returns 0 ... [1;32mpassed[0m
+`IsInt '0'` returns 0 ... [1;32mpassed[0m
+`IsInt 'lmnop'` returns 1 ... [1;32mpassed[0m
+`IsInt '2 965'` returns 1 ... [1;32mpassed[0m
+`IsInt '3.14'` returns 1 ... [1;32mpassed[0m
+`IsInt '3,123'` returns 1 ... [1;32mpassed[0m
+`IsInt ''` returns 1 ... [1;32mpassed[0m
+`IsInt ' '` returns 1 ... [1;32mpassed[0m
+`IsLeapYear 2004` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2008` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2012` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2016` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2020` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2024` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2396` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2000` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2400` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2100` returns 1 ... [1;32mpassed[0m
+`IsLeapYear 1900` returns 1 ... [1;32mpassed[0m
+`IsLeapYear` returns 1 ... [1;32mpassed[0m
+`IsLeapYear 1999` returns 1 ... [1;32mpassed[0m
+`IsLeapYear 2011` returns 1 ... [1;32mpassed[0m
+`IsLeapYear 2013` returns 1 ... [1;32mpassed[0m
+`IsLeapYear 2017` returns 1 ... [1;32mpassed[0m
+`IsLeapYear 2121` returns 1 ... [1;32mpassed[0m
+`IsLeapYear Chicago` returns 1 ... [1;32mpassed[0m
+`IsSnapshot z@2011-04-05_02.06.00--1y` returns 0 ... [1;32mpassed[0m
+`IsSnapshot zpool@2011-04-05_02.06.00--1y` returns 0 ... [1;32mpassed[0m
+`IsSnapshot zpool/child_fs@2010-04-05_02.06.00--1m` returns 0 ... [1;32mpassed[0m
+`IsSnapshot zpool/child_fs/g_child@2009-06-08_02.06.00--3d` returns 0 ... [1;32mpassed[0m
+`IsSnapshot 'zpool/sp ace/fs:name@2009-06-08_02.06.00--3d'` returns 0 ... [1;32mpassed[0m
+`IsSnapshot zpool` returns 1 ... [1;32mpassed[0m
+`IsSnapshot zpool/child_fs` returns 1 ... [1;32mpassed[0m
+`IsSnapshot zpool/child_fs@` returns 1 ... [1;32mpassed[0m
+`IsSnapshot @2011-04-05_02.06.00--1y` returns 1 ... [1;32mpassed[0m
+`IsSnapshot` returns 1 ... [1;32mpassed[0m
+`IsTrue 'true'` returns 0 ... [1;32mpassed[0m
+`IsTrue 'false'` returns 1 ... [1;32mpassed[0m
+`PoolExists 'zpool'` returns 0 ... [1;32mpassed[0m
+`PoolExists 'zpool'` returns 0 ... [1;32mpassed[0m
+`PoolExists 'data'` returns 0 ... [1;32mpassed[0m
+`PoolExists 'repos'` returns 0 ... [1;32mpassed[0m
+`PoolExists 'data'` returns 0 ... [1;32mpassed[0m
+`PoolExists 'zpool'` returns 0 ... [1;32mpassed[0m
+`PoolExists` returns 1 ... [1;32mpassed[0m
+`PoolExists fake_zpool` returns 1 ... [1;32mpassed[0m
+`SkipPool knight_pool/child_fs@2011-04-05_02.06.00--1m` returns 1 ... [1;32mpassed[0m
+`SkipPool karr_pool@2012-09-04_02.06.00--1d` returns 1 ... [1;32mpassed[0m
+`SkipPool kit_pool@2011-09-04_02.06.00--5y` returns 1 ... [1;32mpassed[0m
+`SkipPool michael_pool@child_fs@2011-04-05_02.06.00--1m` returns 0 ... [1;32mpassed[0m
+`SkipPool michael_pool@2012-09-04_02.02.00--1d1s` returns 0 ... [1;32mpassed[0m
+`SkipPool karr_pool@2012-09-04_02.02.00--1y` returns 0 ... [1;32mpassed[0m
+`TrimToDate 'zpool@2009-04-05_23.32.00--1y'` sets retval to "2009-04-05_23.32.00" and returns 0 ... [1;32mpassed[0m
+`TrimToDate '2011-04-05_23.32.00--1y'` sets retval to "2011-04-05_23.32.00" and returns 0 ... [1;32mpassed[0m
+`TrimToDate '2014-01-29_04.59.00--1y54m2w4d5s'` sets retval to "2014-01-29_04.59.00" and returns 0 ... [1;32mpassed[0m
+`TrimToDate 'hourly-2010-04-30_12.16.00--5M'` sets retval to "2010-04-30_12.16.00" and returns 0 ... [1;32mpassed[0m
+`TrimToDate 'daily--2010-12-30_01.02.00--12w'` sets retval to "2010-12-30_01.02.00" and returns 0 ... [1;32mpassed[0m
+`TrimToDate '2013-08-14_14.02.00'` sets retval to "2013-08-14_14.02.00" and returns 0 ... [1;32mpassed[0m
+`TrimToDate 'zpool@2004-04-05_23.32.00--2008-01-05_23.32.00--1y'` sets retval to "2008-01-05_23.32.00" and returns 0 ... [1;32mpassed[0m
+`TrimToDate '201-04-05_23.32.00--1y'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToDate '2001-34-05_23.32.00--1y'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToDate '2001-04-05_23x32y00--2w'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToDate '2014.03.05.0924'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToDate '1899-10-12_10.00.00'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToDate ''` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToDate 'zpool_child'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToDate 'zpool/child'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToDate 'zpool/child/grandchild'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToFileSystem 'zpool'` sets retval to "zpool" and returns 0 ... [1;32mpassed[0m
+`TrimToFileSystem 'data/archive'` sets retval to "data/archive" and returns 0 ... [1;32mpassed[0m
+`TrimToFileSystem 'zpool/child/grandchild'` sets retval to "zpool/child/grandchild" and returns 0 ... [1;32mpassed[0m
+`TrimToFileSystem 'zpool@2011-04-05_02.06.00--1y'` sets retval to "zpool" and returns 0 ... [1;32mpassed[0m
+`TrimToFileSystem 'z--pool@2011-04-05_02.06.00--1y'` sets retval to "z--pool" and returns 0 ... [1;32mpassed[0m
+`TrimToFileSystem 'zpool/child@2010-04-05_02.06.00--1m'` sets retval to "zpool/child" and returns 0 ... [1;32mpassed[0m
+`TrimToFileSystem 'zpool/child/grandchild@2009-06-08_02.06.00--3d'` sets retval to "zpool/child/grandchild" and returns 0 ... [1;32mpassed[0m
+`TrimToFileSystem ''` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToFileSystem 'fake_zpool'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToFileSystem 'fake_zpool/child'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToFileSystem 'fake_zpool/child/grandchild'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToPool 'zpool'` sets retval to "zpool" and returns 0 ... [1;32mpassed[0m
+`TrimToPool 'logs/child'` sets retval to "logs" and returns 0 ... [1;32mpassed[0m
+== unit/000_label.sh
+
+Unit tests
+----------
+== unit/bytes_to_human.sh
+`BytesToHuman '3425236418'` sets retval to "3.1G" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '76624965339709'` sets retval to "69.6T" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1046'` sets retval to "1K" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '10580140'` sets retval to "10M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '103857600'` sets retval to "99M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '943718400'` sets retval to "900M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1020054732'` sets retval to "972M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1073741823'` sets retval to "1023M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1073741824'` sets retval to "1G" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '999'` sets retval to "999" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1000'` sets retval to "1000" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '999999'` sets retval to "976K" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1000000'` sets retval to "976K" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '999999999'` sets retval to "953M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1000000000'` sets retval to "953M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '999999999999'` sets retval to "931G" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1000000000000'` sets retval to "931G" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '999999999999999'` sets retval to "909T" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1000000000000000'` sets retval to "909T" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '999999999999999999'` sets retval to "888P" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1000000000000000000'` sets retval to "888P" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '999999999999999999999'` sets retval to "867E" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1011'` sets retval to "1011" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1025024'` sets retval to "1001K" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1071644672'` sets retval to "1022M" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1073741824000'` sets retval to "1000G" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1120402348703744'` sets retval to "1019T" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '1132655306283679744'` sets retval to "1006P" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman '302231454903657293676544'` sets retval to "256Z" and returns 0 ... [1;32mpassed[0m
+`BytesToHuman 'lmnop'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+== unit/date_plus_ttl.sh
+`DatePlusTTL '2013-11-04_06.06.06' '1y'` sets retval to "2014-11-04_06.06.06" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-04-05_02.06.09' '8s'` sets retval to "2011-04-05_02.06.17" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '1962-12-14_16.11.00' '17d7h55M'` sets retval to "1963-01-01_00.06.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2015-01-20_10.29.22' '22y25m62s'` sets retval to "2039-02-20_10.30.24" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '1999-12-31_23.58.22' '99s'` sets retval to "2000-01-01_00.00.01" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-04-05_02.06.34' '56s'` sets retval to "2011-04-05_02.07.30" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-04-05_02.06.00' '94M'` sets retval to "2011-04-05_03.40.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-04-05_02.06.00' '43h'` sets retval to "2011-04-06_21.06.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-04-05_02.06.00' '55d'` sets retval to "2011-05-30_02.06.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-04-05_02.06.00' '4w' ` sets retval to "2011-05-03_02.06.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-04-05_02.06.00' '18m'` sets retval to "2012-10-05_02.06.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-04-05_02.06.00' '15y'` sets retval to "2026-04-05_02.06.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '1999-12-31_00.00.00' '61d4M'` sets retval to "2000-03-01_00.04.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2008-02-27_01.05.00' '2d'` sets retval to "2008-02-29_01.05.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2012-02-27_01.05.00' '3d'` sets retval to "2012-03-01_01.05.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-02-27_01.05.00' '2d'` sets retval to "2011-03-01_01.05.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2012-01-30_01.05.00' '6w'` sets retval to "2012-03-12_01.05.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2015-12-30_01.05.00' '71d'` sets retval to "2016-03-10_01.05.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2011-01-04_03.00.00' '4y'` sets retval to "2015-01-04_03.00.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2015-01-04_03.00.00' '1460d'` sets retval to "2019-01-03_03.00.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2007-01-04_03.00.00' '126144000s'` sets retval to "2011-01-03_03.00.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2009-02-27_00.00.00' '1m3d'` sets retval to "2009-03-30_00.00.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2009-10-31_00.00.00' '1m'` sets retval to "2009-12-01_00.00.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '1999-05-17_15.55.51' '7m2w8h4M8s'` sets retval to "1999-12-31_23.59.59" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2015-11-20_06.00.59' '60119M'` sets retval to "2015-12-31_23.59.59" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2015-11-20_06.00.59' '60119M1s'` sets retval to "2016-01-01_00.00.00" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL '2007-01-02_00.00.00' '126143999s'` sets retval to "2010-12-31_23.59.59" and returns 0 ... [1;32mpassed[0m
+`DatePlusTTL 'murple'              '1m'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+WARNING: Invalid TTL 'fake' in DatePlusTTL.
+`DatePlusTTL '2007-01-02_00.00.00' 'fake'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+== unit/fs_exists.sh
+`FSExists zpool` returns 0 ... [1;32mpassed[0m
+`FSExists zpool/child` returns 0 ... [1;32mpassed[0m
+`FSExists zpool/child/grandchild` returns 0 ... [1;32mpassed[0m
+`FSExists var/log` returns 0 ... [1;32mpassed[0m
+`FSExists tank/Knight_Rider` returns 0 ... [1;32mpassed[0m
+`FSExists zpool/child_fs` returns 1 ... [1;32mpassed[0m
+`FSExists zpool/child_fs/grandchild` returns 1 ... [1;32mpassed[0m
+`FSExists var/log/` returns 1 ... [1;32mpassed[0m
+`FSExists` returns 1 ... [1;32mpassed[0m
+== unit/greater_date.sh
+`GreaterDate 2012-04-08_12.34.54 2011-04-08_12.34.54` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2010-12-02_00.15.00 2010-11-02_00.15.00` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2009-01-31_23.01.24 2009-01-30_23.01.24` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2014-03-17_17.00.00 2014-03-17_16.00.00` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2013-07-22_08.59.59 2013-07-22_08.58.59` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2011-10-10_10.10.11 2011-10-10_10.10.10` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2012-02-29_04.29.00 2012-02-28_04.29.00` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2010-04-08_12.34.54 2009-09-10_14.54.58` returns 0 ... [1;32mpassed[0m
+`GreaterDate 1962-02-14_04.22.22 1959-07-25_09.00.00` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2001-07-02_21.22.32 1998-09-05_19.44.15` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2015-11-04_08.35.09 2015-11-04_08.35.09` returns 0 ... [1;32mpassed[0m
+`GreaterDate 2011-04-08_12.34.54 2012-04-08_12.34.54` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2010-11-02_00.15.00 2010-12-02_00.15.00` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2009-01-30_23.01.24 2009-01-31_23.01.24` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2014-03-17_16.00.00 2014-03-17_17.00.00` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2013-07-22_08.58.59 2013-07-22_08.59.59` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2011-10-10_10.10.10 2011-10-10_10.10.11` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2012-02-28_04.29.00 2012-02-29_04.29.00` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2009-09-10_14.54.58 2010-04-08_12.34.54` returns 1 ... [1;32mpassed[0m
+`GreaterDate 1969-02-14_04.22.22 1987-07-25_09.00.00` returns 1 ... [1;32mpassed[0m
+`GreaterDate 1977-04-01_14.54.58 2030-01-04_12.34.54` returns 1 ... [1;32mpassed[0m
+`GreaterDate 2005-12-20_10.29.22 2040-11-04_08.30.24` returns 1 ... [1;32mpassed[0m
+`GreaterDate 1977-04-01 14.54.58 2030-01-04_12.34.54` returns 2 ... [1;32mpassed[0m
+`GreaterDate murple 2030-01-04_12.34.54` returns 2 ... [1;32mpassed[0m
+`GreaterDate 2030-01-04_12.34.54 lmnop` returns 2 ... [1;32mpassed[0m
+== unit/is_false.sh
+`IsFalse 'false'` returns 0 ... [1;32mpassed[0m
+`IsFalse 'true'` returns 1 ... [1;32mpassed[0m
+== unit/is_int.sh
+`IsInt '2012'` returns 0 ... [1;32mpassed[0m
+`IsInt '8'` returns 0 ... [1;32mpassed[0m
+`IsInt '02'` returns 0 ... [1;32mpassed[0m
+`IsInt '832450932181236543'` returns 0 ... [1;32mpassed[0m
+`IsInt '0'` returns 0 ... [1;32mpassed[0m
+`IsInt 'lmnop'` returns 1 ... [1;32mpassed[0m
+`IsInt '2 965'` returns 1 ... [1;32mpassed[0m
+`IsInt '3.14'` returns 1 ... [1;32mpassed[0m
+`IsInt '3,123'` returns 1 ... [1;32mpassed[0m
+`IsInt ''` returns 1 ... [1;32mpassed[0m
+`IsInt ' '` returns 1 ... [1;32mpassed[0m
+== unit/is_leap_year.sh
+`IsLeapYear 2004` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2008` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2012` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2016` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2020` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2024` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2396` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2000` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2400` returns 0 ... [1;32mpassed[0m
+`IsLeapYear 2100` returns 1 ... [1;32mpassed[0m
+`IsLeapYear 1900` returns 1 ... [1;32mpassed[0m
+`IsLeapYear` returns 1 ... [1;32mpassed[0m
+`IsLeapYear 1999` returns 1 ... [1;32mpassed[0m
+`IsLeapYear 2011` returns 1 ... [1;32mpassed[0m
+`IsLeapYear 2013` returns 1 ... [1;32mpassed[0m
+`IsLeapYear 2017` returns 1 ... [1;32mpassed[0m
+`IsLeapYear 2121` returns 1 ... [1;32mpassed[0m
+`IsLeapYear Chicago` returns 1 ... [1;32mpassed[0m
+== unit/is_snapshot.sh
+`IsSnapshot z@2011-04-05_02.06.00--1y` returns 0 ... [1;32mpassed[0m
+`IsSnapshot zpool@2011-04-05_02.06.00--1y` returns 0 ... [1;32mpassed[0m
+`IsSnapshot zpool/child_fs@2010-04-05_02.06.00--1m` returns 0 ... [1;32mpassed[0m
+`IsSnapshot zpool/child_fs/g_child@2009-06-08_02.06.00--3d` returns 0 ... [1;32mpassed[0m
+`IsSnapshot 'zpool/sp ace/fs:name@2009-06-08_02.06.00--3d'` returns 0 ... [1;32mpassed[0m
+`IsSnapshot zpool` returns 1 ... [1;32mpassed[0m
+`IsSnapshot zpool/child_fs` returns 1 ... [1;32mpassed[0m
+`IsSnapshot zpool/child_fs@` returns 1 ... [1;32mpassed[0m
+`IsSnapshot @2011-04-05_02.06.00--1y` returns 1 ... [1;32mpassed[0m
+`IsSnapshot` returns 1 ... [1;32mpassed[0m
+== unit/is_true.sh
+`IsTrue 'true'` returns 0 ... [1;32mpassed[0m
+`IsTrue 'false'` returns 1 ... [1;32mpassed[0m
+== unit/pool_exists.sh
+`PoolExists 'zpool'` returns 0 ... [1;32mpassed[0m
+`PoolExists 'zpool'` returns 0 ... [1;32mpassed[0m
+`PoolExists 'data'` returns 0 ... [1;32mpassed[0m
+`PoolExists 'repos'` returns 0 ... [1;32mpassed[0m
+`PoolExists 'data'` returns 0 ... [1;32mpassed[0m
+`PoolExists 'zpool'` returns 0 ... [1;32mpassed[0m
+`PoolExists` returns 1 ... [1;32mpassed[0m
+`PoolExists fake_zpool` returns 1 ... [1;32mpassed[0m
+== unit/skip_pool.sh
+`SkipPool knight_pool/child_fs@2011-04-05_02.06.00--1m` returns 1 ... [1;32mpassed[0m
+`SkipPool karr_pool@2012-09-04_02.06.00--1d` returns 1 ... [1;32mpassed[0m
+`SkipPool kit_pool@2011-09-04_02.06.00--5y` returns 1 ... [1;32mpassed[0m
+`SkipPool michael_pool@child_fs@2011-04-05_02.06.00--1m` returns 0 ... [1;32mpassed[0m
+`SkipPool michael_pool@2012-09-04_02.02.00--1d1s` returns 0 ... [1;32mpassed[0m
+`SkipPool karr_pool@2012-09-04_02.02.00--1y` returns 0 ... [1;32mpassed[0m
+== unit/trim_to_date.sh
+`TrimToDate 'zpool@2009-04-05_23.32.00--1y'` sets retval to "2009-04-05_23.32.00" and returns 0 ... [1;32mpassed[0m
+`TrimToDate '2011-04-05_23.32.00--1y'` sets retval to "2011-04-05_23.32.00" and returns 0 ... [1;32mpassed[0m
+`TrimToDate '2014-01-29_04.59.00--1y54m2w4d5s'` sets retval to "2014-01-29_04.59.00" and returns 0 ... [1;32mpassed[0m
+`TrimToDate 'hourly-2010-04-30_12.16.00--5M'` sets retval to "2010-04-30_12.16.00" and returns 0 ... [1;32mpassed[0m
+`TrimToDate 'daily--2010-12-30_01.02.00--12w'` sets retval to "2010-12-30_01.02.00" and returns 0 ... [1;32mpassed[0m
+`TrimToDate '2013-08-14_14.02.00'` sets retval to "2013-08-14_14.02.00" and returns 0 ... [1;32mpassed[0m
+`TrimToDate 'zpool@2004-04-05_23.32.00--2008-01-05_23.32.00--1y'` sets retval to "2008-01-05_23.32.00" and returns 0 ... [1;32mpassed[0m
+`TrimToDate '201-04-05_23.32.00--1y'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToDate '2001-34-05_23.32.00--1y'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToDate '2001-04-05_23x32y00--2w'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToDate '2014.03.05.0924'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToDate '1899-10-12_10.00.00'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToDate ''` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToDate 'zpool_child'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToDate 'zpool/child'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToDate 'zpool/child/grandchild'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+== unit/trim_to_file_system.sh
+`TrimToFileSystem 'zpool'` sets retval to "zpool" and returns 0 ... [1;32mpassed[0m
+`TrimToFileSystem 'data/archive'` sets retval to "data/archive" and returns 0 ... [1;32mpassed[0m
+`TrimToFileSystem 'zpool/child/grandchild'` sets retval to "zpool/child/grandchild" and returns 0 ... [1;32mpassed[0m
+`TrimToFileSystem 'zpool@2011-04-05_02.06.00--1y'` sets retval to "zpool" and returns 0 ... [1;32mpassed[0m
+`TrimToFileSystem 'z--pool@2011-04-05_02.06.00--1y'` sets retval to "z--pool" and returns 0 ... [1;32mpassed[0m
+`TrimToFileSystem 'zpool/child@2010-04-05_02.06.00--1m'` sets retval to "zpool/child" and returns 0 ... [1;32mpassed[0m
+`TrimToFileSystem 'zpool/child/grandchild@2009-06-08_02.06.00--3d'` sets retval to "zpool/child/grandchild" and returns 0 ... [1;32mpassed[0m
+`TrimToFileSystem ''` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToFileSystem 'fake_zpool'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToFileSystem 'fake_zpool/child'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToFileSystem 'fake_zpool/child/grandchild'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+== unit/trim_to_pool.sh
+`TrimToPool 'zpool'` sets retval to "zpool" and returns 0 ... [1;32mpassed[0m
+`TrimToPool 'logs/child'` sets retval to "logs" and returns 0 ... [1;32mpassed[0m
+`TrimToPool 'var/child/grandchild'` sets retval to "var" and returns 0 ... [1;32mpassed[0m
+`TrimToPool 'zpool/child/grandchild'` sets retval to "zpool" and returns 0 ... [1;32mpassed[0m
+`TrimToPool 'zpool@2011-04-05_02.06.00--1y'` sets retval to "zpool" and returns 0 ... [1;32mpassed[0m
+`TrimToPool 'z--pool@2011-04-05_02.06.00--1y'` sets retval to "z--pool" and returns 0 ... [1;32mpassed[0m
+`TrimToPool 'zpool/child@2010-04-05_02.06.00--1m'` sets retval to "zpool" and returns 0 ... [1;32mpassed[0m
+`TrimToPool 'zpool/child/grandchild@2009-06-08_02.06.00--3d'` sets retval to "zpool" and returns 0 ... [1;32mpassed[0m
+`TrimToPool ''` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToPool 'zpool_fake'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+== unit/trim_to_prefix.sh
+`TrimToPrefix '2011-04-05_02.06.00--1y'` sets retval to "" and returns 0 ... [1;32mpassed[0m
+`TrimToPrefix 'hourly-2011-04-05_02.06.00--1y'` sets retval to "hourly-" and returns 0 ... [1;32mpassed[0m
+`TrimToPrefix 'daily--2011-04-05_02.06.00--1y'` sets retval to "daily--" and returns 0 ... [1;32mpassed[0m
+`TrimToPrefix '2004-04-05_23.32.00--2008-01-05_23.32.00--1y'` sets retval to "2004-04-05_23.32.00--" and returns 0 ... [1;32mpassed[0m
+`TrimToPrefix 'wtf--6M-2008-01-05_23.32.00--1y'` sets retval to "wtf--6M-" and returns 0 ... [1;32mpassed[0m
+`TrimToPrefix 'hourly-2011-04-05_02.06.00--1y'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToPrefix ''` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToPrefix 'weekly-2011-04-05_02.06.00--1y'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToPrefix '2011-04-05_02.06.00--1y'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToPrefix 'zpool/child/grandchild'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToPrefix 'zpool@yesterday'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToPrefix 'zpool@weekly--1y3w'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+== unit/trim_to_snapshot_name.sh
+`TrimToSnapshotName 'zpool@2011-04-05_02.06.00--1y'` sets retval to "2011-04-05_02.06.00--1y" and returns 0 ... [1;32mpassed[0m
+`TrimToSnapshotName 'zpool/child@2010-04-05_02.06.00--1m'` sets retval to "2010-04-05_02.06.00--1m" and returns 0 ... [1;32mpassed[0m
+`TrimToSnapshotName 'zpool/child/grandchild@2009-06-08_02.06.00--3d'` sets retval to "2009-06-08_02.06.00--3d" and returns 0 ... [1;32mpassed[0m
+`TrimToSnapshotName 'zpool@hourly-2009-06-08_02.06.00--3d'` sets retval to "hourly-2009-06-08_02.06.00--3d" and returns 0 ... [1;32mpassed[0m
+`TrimToSnapshotName 'zpool@daily--2009-06-08_02.06.00--3d'` sets retval to "daily--2009-06-08_02.06.00--3d" and returns 0 ... [1;32mpassed[0m
+`TrimToSnapshotName 'hourly-2010-04-05_02.06.00--1m'` sets retval to "hourly-2010-04-05_02.06.00--1m" and returns 0 ... [1;32mpassed[0m
+`TrimToSnapshotName '2009-06-08_02.06.00--3d'` sets retval to "2009-06-08_02.06.00--3d" and returns 0 ... [1;32mpassed[0m
+`TrimToSnapshotName '2009-06-08_02.06.00--forever'` sets retval to "2009-06-08_02.06.00--forever" and returns 0 ... [1;32mpassed[0m
+`TrimToSnapshotName 'z@2004-04-05_23.32.00--2008-01-05_23.32.00--1y'` sets retval to "2004-04-05_23.32.00--2008-01-05_23.32.00--1y" and returns 0 ... [1;32mpassed[0m
+`TrimToSnapshotName 'z@wtf--6M-2008-01-05_23.32.00--1y'` sets retval to "wtf--6M-2008-01-05_23.32.00--1y" and returns 0 ... [1;32mpassed[0m
+`TrimToSnapshotName ''` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToSnapshotName 'zpool_child'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToSnapshotName 'zpool/child'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToSnapshotName 'zpool/child/grandchild'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToSnapshotName 'zpool@daily--2009-06-08_02.06.00--3d'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+== unit/trim_to_ttl.sh
+`TrimToTTL 'zpool@2011-04-05_02.06.00--1y'` sets retval to "1y" and returns 0 ... [1;32mpassed[0m
+`TrimToTTL 'z--pool@2011-04-05_02.06.00--1y4d5s'` sets retval to "1y4d5s" and returns 0 ... [1;32mpassed[0m
+`TrimToTTL 'z--pool@prefix--2011-04-05_02.06.00--1y4d5s'` sets retval to "1y4d5s" and returns 0 ... [1;32mpassed[0m
+`TrimToTTL 'var@1y--2011-04-05_02.06.00--8m5d32M'` sets retval to "8m5d32M" and returns 0 ... [1;32mpassed[0m
+`TrimToTTL 'var@wtf--1y-2011-04-05_02.06.00--2w8d'` sets retval to "2w8d" and returns 0 ... [1;32mpassed[0m
+`TrimToTTL 'zpool/child@2010-04-05_02.06.00--1m'` sets retval to "1m" and returns 0 ... [1;32mpassed[0m
+`TrimToTTL 'zpool/child/grandchild@2009-06-08_02.06.00--7y5h'` sets retval to "7y5h" and returns 0 ... [1;32mpassed[0m
+`TrimToTTL ''` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToTTL 'z--pool'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToTTL 'zpool_child'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToTTL 'zpool/child'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+`TrimToTTL 'zpool/child/grandchild'` sets retval to "" and returns 1 ... [1;32mpassed[0m
+== unit/valid_date.sh
+`ValidDate 2012-04-08_12.34.54` returns 0 ... [1;32mpassed[0m
+`ValidDate 2010-12-02_00.15.00` returns 0 ... [1;32mpassed[0m
+`ValidDate 2009-01-31_23.01.24` returns 0 ... [1;32mpassed[0m
+`ValidDate 2014-03-17_17.00.00` returns 0 ... [1;32mpassed[0m
+`ValidDate 2013-07-22_08.59.59` returns 0 ... [1;32mpassed[0m
+`ValidDate 2011-10-10_10.10.11` returns 0 ... [1;32mpassed[0m
+`ValidDate 2012-02-29_04.29.00` returns 0 ... [1;32mpassed[0m
+`ValidDate 2010-04-08_12.34.54` returns 0 ... [1;32mpassed[0m
+`ValidDate 1962-02-14_04.22.22` returns 0 ... [1;32mpassed[0m
+`ValidDate 2001-07-02_21.22.32` returns 0 ... [1;32mpassed[0m
+`ValidDate 2040-11-04_08.30.24` returns 0 ... [1;32mpassed[0m
+`ValidDate '2040-11-04_08.30.24 2010-04-08_12.34.54'` returns 1 ... [1;32mpassed[0m
+`ValidDate 2001-07-02 21.22.32` returns 1 ... [1;32mpassed[0m
+`ValidDate 2012.02.29_04-29-00` returns 1 ... [1;32mpassed[0m
+`ValidDate electric_slide` returns 1 ... [1;32mpassed[0m
+`ValidDate ' '` returns 1 ... [1;32mpassed[0m
+`ValidDate` returns 1 ... [1;32mpassed[0m
+== unit/valid_prefix.sh
+`ValidPrefix ''` returns 0 ... [1;32mpassed[0m
+`ValidPrefix 'hourly-'` returns 0 ... [1;32mpassed[0m
+`ValidPrefix 'hourly-'` returns 0 ... [1;32mpassed[0m
+`ValidPrefix 'weekly-'` returns 0 ... [1;32mpassed[0m
+`ValidPrefix 'hourly-'` returns 0 ... [1;32mpassed[0m
+`ValidPrefix 'weekly-'` returns 0 ... [1;32mpassed[0m
+`ValidPrefix 'monthly-'` returns 0 ... [1;32mpassed[0m
+`ValidPrefix 'teal-'` returns 1 ... [1;32mpassed[0m
+`ValidPrefix ''` returns 1 ... [1;32mpassed[0m
+`ValidPrefix 'orange-'` returns 1 ... [1;32mpassed[0m
+`ValidPrefix 'blue-'` returns 1 ... [1;32mpassed[0m
+`ValidPrefix ''` returns 1 ... [1;32mpassed[0m
+`ValidPrefix 'black-'` returns 1 ... [1;32mpassed[0m
+`ValidPrefix 'zpool/child'` returns 1 ... [1;32mpassed[0m
+`ValidPrefix 'hourly'` returns 1 ... [1;32mpassed[0m
+== unit/valid_snapshot_name.sh
+`ValidSnapshotName '2011-04-05_02.06.00--1y'` returns 0 ... [1;32mpassed[0m
+`ValidSnapshotName '2010-04-05_02.06.00--9y2m3w4d5h6M7s'` returns 0 ... [1;32mpassed[0m
+`ValidSnapshotName 'hourly-2011-04-05_02.06.00--12d'` returns 0 ... [1;32mpassed[0m
+`ValidSnapshotName 'daily--2011-04-05_02.06.00--56y32w'` returns 0 ... [1;32mpassed[0m
+`ValidSnapshotName 'hourly-2011-04-05_02.06.00--1w'` returns 0 ... [1;32mpassed[0m
+`ValidSnapshotName 'weekly-2011-04-05_02.06.00--19s'` returns 0 ... [1;32mpassed[0m
+`ValidSnapshotName 'hourly-2011-04-05_02.06.00--3w'` returns 0 ... [1;32mpassed[0m
+`ValidSnapshotName 'weekly-2011-04-05_02.06.00--6m'` returns 0 ... [1;32mpassed[0m
+`ValidSnapshotName 'monthly-2011-04-05_02.06.00--5M'` returns 0 ... [1;32mpassed[0m
+`ValidSnapshotName 'monthly-2011-04-05_02.06.00--forever'` returns 0 ... [1;32mpassed[0m
+`ValidSnapshotName ''` returns 1 ... [1;32mpassed[0m
+`ValidSnapshotName 'teal-2011-04-05_02.06.00--1y'` returns 1 ... [1;32mpassed[0m
+`ValidSnapshotName 'orange-2011-04-05_02.06.00--1M'` returns 1 ... [1;32mpassed[0m
+`ValidSnapshotName 'purple--2011-04-05_02.06.00--1d'` returns 1 ... [1;32mpassed[0m
+`ValidSnapshotName 'blue-2011-04-05_02.06.00--1w'` returns 1 ... [1;32mpassed[0m
+`ValidSnapshotName 'black-2011-04-05_02.06.00--1s'` returns 1 ... [1;32mpassed[0m
+`ValidSnapshotName 'zpool/child'` returns 1 ... [1;32mpassed[0m
+`ValidSnapshotName 'hourly-2011-04-05_02.06.00--1y'` returns 1 ... [1;32mpassed[0m
+`ValidSnapshotName '2011-04-05_02.06.00--'` returns 1 ... [1;32mpassed[0m
+`ValidSnapshotName '2010-04-05_02.06.00--45s5y'` returns 1 ... [1;32mpassed[0m
+`ValidSnapshotName 'zpool@2011-04-05_02.06.00--1y'` returns 1 ... [1;32mpassed[0m
+`ValidSnapshotName 'zpool/child@2010-04-05_02.06.00--1m'` returns 1 ... [1;32mpassed[0m
+`ValidSnapshotName '2014.03.08.1012--1y'` returns 1 ... [1;32mpassed[0m
+`ValidSnapshotName '2010-04-05_02.06.00'` returns 1 ... [1;32mpassed[0m
+`ValidSnapshotName '--1M'` returns 1 ... [1;32mpassed[0m
+`ValidSnapshotName 'weekly--4w'` returns 1 ... [1;32mpassed[0m
+`ValidSnapshotName 'weekly-'` returns 1 ... [1;32mpassed[0m
+== unit/valid_ttl.sh
+`ValidTTL 1y2m3w4d5h6M7s` returns 0 ... [1;32mpassed[0m
+`ValidTTL 7y5h` returns 0 ... [1;32mpassed[0m
+`ValidTTL 10y24d5s` returns 0 ... [1;32mpassed[0m
+`ValidTTL 4000d` returns 0 ... [1;32mpassed[0m
+`ValidTTL 1m` returns 0 ... [1;32mpassed[0m
+`ValidTTL forever` returns 0 ... [1;32mpassed[0m
+`ValidTTL 1d5y` returns 1 ... [1;32mpassed[0m
+`ValidTTL 1M5m` returns 1 ... [1;32mpassed[0m
+`ValidTTL 1D` returns 1 ... [1;32mpassed[0m
+`ValidTTL 1dd` returns 1 ... [1;32mpassed[0m
+`ValidTTL 1d5d` returns 1 ... [1;32mpassed[0m
+`ValidTTL 9y4w2d8w` returns 1 ... [1;32mpassed[0m
+`ValidTTL 1ms` returns 1 ... [1;32mpassed[0m
+`ValidTTL 1y5` returns 1 ... [1;32mpassed[0m
+`ValidTTL 3600` returns 1 ... [1;32mpassed[0m
+`ValidTTL 1dforever` returns 1 ... [1;32mpassed[0m
+`ValidTTL forever4w` returns 1 ... [1;32mpassed[0m
+`ValidTTL 0w` returns 1 ... [1;32mpassed[0m
+`ValidTTL 009d` returns 1 ... [1;32mpassed[0m
+`ValidTTL '5w 9d'` returns 1 ... [1;32mpassed[0m
+`ValidTTL` returns 1 ... [1;32mpassed[0m
+== exit: 0
+
+== stderr
+FATAL: 'help' is not a valid zfsnap.sh command.
+FATAL: 'version' is not a valid zfsnap.sh command.
+[zfs destroy tank/a@2024-01-01_00.00.00--1w]
+[zfs destroy tank/a@2024-06-01_00.00.00--1m]
+FATAL: 'nosuch' does not exist!
+FATAL: Invalid TTL: zz
+FATAL: 'help' is not a valid zfsnap.sh command.
+FATAL: 'version' is not a valid zfsnap.sh command.
+[zfs destroy tank/a@2024-01-01_00.00.00--1w]
+[zfs destroy tank/a@2024-06-01_00.00.00--1m]
+FATAL: 'nosuch' does not exist!
+FATAL: Invalid TTL: zz
+
+== /work/.case 0755 directory now
+== /work/.case/bin 0755 directory now
+== /work/.cirrus.yml 0644 file now
+== /work/.gitignore 0644 file now
+== /work/AUTHORS 0644 file now
+== /work/INSTALL 0644 file now
+== /work/LICENSE 0644 file now
+== /work/NEWS 0644 file now
+== /work/PORTABILITY 0644 file now
+== /work/README.md 0644 file now
+== /work/TESTING 0644 file now
+== /work/completion 0755 directory now
+== /work/completion/zfsnap-completion.bash 0644 file now
+== /work/completion/zfsnap-completion.tcsh 0644 file now
+== /work/completion/zfsnap-completion.zsh 0777 link now
+zfsnap-completion.bash
+== /work/man 0755 directory now
+== /work/man/man8 0755 directory now
+== /work/man/man8/zfsnap.8 0644 file now
+== /work/periodic 0755 directory now
+== /work/periodic/xPERIODICx_zfsnap.sh 0644 file now
+== /work/periodic/xPERIODICx_zfsnap_delete.sh 0644 file now
+== /work/sbin 0755 directory now
+== /work/share 0755 directory now
+== /work/share/zfsnap 0755 directory now
+== /work/share/zfsnap/commands 0755 directory now
+== /work/tests 0755 directory now
+== /work/tests/integration 0755 directory now
+== /work/tests/prepare.sh 0755 file now
+== /work/tests/system 0755 directory now
+== /work/tests/system/000_label.sh 0755 file now
+== /work/tests/system/destroy.sh 0755 file now
+== /work/tests/system/snapshot.sh 0755 file now
+== /work/tests/unit 0755 directory now
+== /work/tests/vagrant 0755 directory now
+== /work/tests/vagrant/Vagrantfile 0644 file now
+== /work/tests/vagrant/fix_sunos.sh 0755 file now
+== /work/tests/vagrant/test_shells.sh 0755 file now
+== /work/tests/vagrant/test_vagrants.sh 0755 file now
+== /work/tools 0755 directory now
+== /work/tools/mod_shebang.sh 0755 file now

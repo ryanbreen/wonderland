@@ -116,3 +116,9 @@ tomcat	ours	cb5c377aa887	0	same	-	-	1275.8	1199.6	1.06	0.59-1.90	-	-	-
 tomdoc-sh	breenix	ce0fe6320e88	0	same	-	-	419.9	1720.1	-	-	-	-	-
 tomdoc-sh	debian	-	0	the reference	-	-	1720.1	1720.1	-	-	-	-	-
 tomdoc-sh	ours	e077913900a6	0	same	-	-	1449.0	1720.1	0.84	0.66-1.06	-	-	-
+zfsnap	breenix	ce0fe6320e88	0	same	-	-	209.0	319.0	-	-	-	-	-
+zfsnap	debian	-	0	the reference	-	-	319.0	319.0	-	-	-	-	-
+zfsnap	ours	cb5c377aa887	0	same	-	-	220.0	319.0	0.69	0.63-0.82	-	-	-
+zookeeper	breenix	ce0fe6320e88	0	same	-	-	2090.7	2285.3	-	-	-	-	-
+zookeeper	debian	-	0	the reference	-	-	2285.3	2285.3	-	-	-	-	-
+zookeeper	ours	cb5c377aa887	0	same	-	-	2165.0	2285.3	0.95	0.94-0.95	-	-	-

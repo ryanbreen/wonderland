@@ -7,11 +7,12 @@ build tools. They have from 200 to 3,700 lines. Each runs several ways, one afte
     python3 userland/batteries/real-world/run.py whole --breenix SSH_CONFIG:HOST batteries/large-scripts
 
 They are forty of 213 that ran on January 2, 2027. Of all 213, **176 gave the same result in their first run**, at
-`bec69b45`, before anything was fixed for them: the same output, messages, exit statuses, screens, and files. COUNT_NOW
+`bec69b45`, before anything was fixed for them: the same output, messages, exit statuses, screens, and files. With the
+repairs, 193 do. Of the other 20, 9 show an order that nothing defines, and 11 something that ours does in its own way.
 `others.tsv` names the other 173, each with its project, commit, license, and result, and with the reason where the
 result is not the same. Scripts of projects with a license that asks more than a notice are only there.
 
-The forty are not a sample: they are those that exercise the most, and about one in five showed a fault that is now
+The forty are not a sample: they are those that exercise the most, and seven of them showed a fault that is now
 fixed. `results.tsv` has their first run here, with the repaired programs, and the last one since.
 
 ## How a script runs
