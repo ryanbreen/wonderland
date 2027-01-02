@@ -59,3 +59,24 @@ fn files_are_read_where_more_than_the_archive_depends_on_them() {
         assert!(kept && !state, "{option}: {text}");
     }
 }
+
+/// A socket is in no archive, and tar says so, also where a snapshot is kept.
+#[test]
+fn a_socket_is_named_with_a_snapshot_too() {
+    let dir = std::env::temp_dir().join(format!("tar-socket-{}", std::process::id()));
+    fs::create_dir_all(dir.join("d")).unwrap();
+    let socket = std::os::unix::net::UnixListener::bind(dir.join("d/s")).unwrap();
+    for options in [&["-cf", "a.tar"][..], &["-cf", "a.tar", "--listed-incremental=state"]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_tar"))
+            .current_dir(&dir)
+            .env("LC_ALL", "C")
+            .args(options)
+            .arg("d")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(String::from_utf8(out.stderr).unwrap(), "tar: d/s: socket ignored\n");
+    }
+    drop(socket);
+    fs::remove_dir_all(dir).unwrap();
+}

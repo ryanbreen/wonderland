@@ -445,6 +445,10 @@ impl Backup {
                         .is_some_and(|t| t.keep != selection::Keep::Marker || t.name() != leaf)
                         || [self.file, dest].contains(&Some(identity(&child)))
                         || child.st_mode & TYPE == SOCKET;
+                    if child.st_mode & TYPE == SOCKET && o.warn("file-ignored", true) {
+                        let shown = &crate::reporting::tar_name(&next)[..];
+                        io::stderr().write_all(&[b"tar: ", shown, b": socket ignored\n"].concat())?;
+                    }
                     let cross = o.selection.one_fs && child.st_dev != m.st_dev;
                     let code = if skipped {
                         b'N'

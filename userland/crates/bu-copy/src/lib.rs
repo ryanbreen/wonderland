@@ -1598,7 +1598,8 @@ impl Engine {
             (to, made)
         } else {
             if !m.is_file() && !stream(m) {
-                return Err(io::ErrorKind::Unsupported.into());
+                // The system refuses to open a socket, and says why.
+                return open(src).and(Err(io::ErrorKind::Unsupported.into()));
             }
             let replace = exists && replace;
             if !replace {

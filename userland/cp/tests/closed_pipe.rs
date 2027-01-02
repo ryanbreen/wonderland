@@ -103,3 +103,22 @@ fn no_directory_is_left_half_done() {
         }
     }
 }
+
+/// The system says why a socket cannot be opened, and the message has its name.
+#[test]
+fn a_socket_is_named() {
+    let dir = std::env::temp_dir().join(format!("cp-socket-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let socket = std::os::unix::net::UnixListener::bind(dir.join("s")).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_cp"))
+        .current_dir(&dir)
+        .env("LC_ALL", "C")
+        .args(["s", "t"])
+        .output()
+        .unwrap();
+    drop(socket);
+    fs::remove_dir_all(dir).unwrap();
+    let text = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text.starts_with("cp: cannot open 's' for reading: "), "{text}");
+}

@@ -24,7 +24,8 @@ The mode includes the access control list, acl(5): a list that the source lacks 
 taken from the copy, so nobody whom it names keeps access. Extended attributes are copied
 with xattr, all, and -a: a file system that refuses one makes cp fail with
 xattr, only gives a message with all, and goes unmentioned with -a. Use
---no-preserve=LIST to drop attributes. With --no-preserve=mode, new files and
+--no-preserve=LIST to drop attributes. A copy without the list of its source gives
+nobody more than each entry of that list does. With --no-preserve=mode, new files and
 directories get the default permissions instead of those of the source.
 .TP
 .B \-\-parents, \-x
