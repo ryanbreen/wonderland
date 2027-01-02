@@ -5,7 +5,7 @@ use crate::{
     descriptors::{warn, word, View},
     page::{hex_list, say},
 };
-use bu_diag::Reason;
+use bu_diag::file_error;
 
 /// Bits of wPortStatus and wPortChange, highest first, in the order that
 /// usbutils prints them. A SuperSpeed port has a link state in bits 5 to 8.
@@ -93,7 +93,7 @@ pub fn dump(view: &mut View, superspeed_plus: bool) {
             return warn(&format!(
                 "can't get hub descriptor, {} ({})",
                 libusb_name(&e),
-                e.text()
+                file_error(&e)
             ));
         }
     };
@@ -163,7 +163,7 @@ pub fn dump(view: &mut View, superspeed_plus: bool) {
                 let code = e.raw_os_error().unwrap_or(0);
                 return warn(&format!(
                     "cannot read port {port} status, {} ({code})",
-                    e.text()
+                    file_error(&e)
                 ));
             }
         };

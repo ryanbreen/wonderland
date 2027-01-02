@@ -52,7 +52,7 @@ fn redirect() -> io::Result<Option<OwnedFd>> {
         // The reference quotes the file name shell-style, so 'nohup.out'
         // takes ASCII apostrophes (coreutils 9.7 in the bcapture image, under a pty).
         message.push("appending output to ");
-        message.push(bu_quote::diagnostic(&path));
+        message.push(&*bu_quote::diagnostic(&path));
     } else if error {
         if input {
             message.push(" and ");

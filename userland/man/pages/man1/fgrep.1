@@ -53,6 +53,13 @@ Use NUL records with -z or end printed filenames with NUL using -Z.
 .B \-\-color[=WHEN], \-\-colour[=WHEN], \-\-line\-buffered
 Apply GREP_COLORS always, never or automatically. Use line buffering to
 flush each result.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_MESSAGES ", " LANG ", " LANGUAGE
+The first of LC_ALL, LC_MESSAGES, and LANG that is not empty names the language of messages and of
+\-\-help. LANGUAGE can then name several, as in de:fr, and they are tried in turn. Messages are in English
+in C, POSIX, C.UTF\-8, and English, and where no translation is installed. \-\-version and this page are
+always in English.
 .SH LIMITS
 The name of a locale that is not installed counts as UTF\-8.
 .PP

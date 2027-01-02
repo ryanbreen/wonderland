@@ -270,6 +270,12 @@ pub fn write(
         }
     };
     o.progress.own.set(plain || codec.is_some());
+    let lost = || match &file {
+        Some(file) => bu_io::goes_nowhere(file),
+        None => bu_io::goes_nowhere(io::stdout()),
+    };
+    let unseen = o.tar && codec.is_none() && !o.needs_data() && lost();
+    o.progress.lost.set(unseen);
     match codec {
         None => match file {
             Some(f) => produce(&mut standard::Sink::new(o, f)),

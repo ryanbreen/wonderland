@@ -33,6 +33,14 @@ impl std::fmt::Display for Name {
     }
 }
 
+impl Part for Name {
+    fn put(&self, out: &mut Message, form: bu_messages::Form) {
+        // What is no letter is in octal already, and `Options::always` does the same with what a
+        // terminal obeys.
+        raw(self.to_string()).put(out, form);
+    }
+}
+
 pub(super) fn entry<'a>(parent: &'a Option<File>, name: &'a OsStr) -> Entry<'a> {
     Entry {
         parent: parent.as_ref(),
@@ -122,7 +130,7 @@ fn identity(file: &File) -> Result<(u64, u64)> {
 }
 /// A link that nobody asked to replace.
 fn barred() -> io::Error {
-    io::Error::other("A symbolic link has this name, and only --unlink replaces it")
+    io::Error::other(tr!("A symbolic link has this name, and only --unlink replaces it"))
 }
 fn numbered(name: &OsStr, index: u64) -> OsString {
     let mut name = name.to_owned();
@@ -134,7 +142,7 @@ fn numbered(name: &OsStr, index: u64) -> OsString {
 pub(super) fn changed() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
-        "the file changed between two tries",
+        tr!("the file changed between two tries"),
     )
 }
 
@@ -495,15 +503,13 @@ impl Target {
                 Ok(file) => {
                     let meta = file.metadata()?;
                     if !meta.is_file() {
-                        return Err(io::Error::other("Not a regular file"));
+                        return Err(io::Error::other(tr!("Not a regular file")));
                     }
                     if meta.nlink() != 1 && !opt.unlink {
                         // Its links count too, so it has to be open to read.
                         let own = entry(&self.parent, &self.name).open_read_nofollow();
                         self.compare(opt, own.ok())?;
-                        return Err(io::Error::other(
-                            "The file has other names too, and only --unlink replaces it",
-                        ));
+                        return Err(io::Error::other(tr!("The file has other names too, and only --unlink replaces it")));
                     }
                     if !shares || !job.kept.holds(&file, self.nested)? {
                         self.file = Some(file);
@@ -642,7 +648,7 @@ impl Target {
         let file = entry(&self.parent, &self.whole()).open_read_nofollow()?;
         if let Some(saved) = &self.file {
             if identity(&file)? != identity(saved)? {
-                return Err(io::Error::other("local file changed"));
+                return Err(io::Error::other(tr!("local file changed")));
             }
         }
         Ok(file)
@@ -769,8 +775,8 @@ impl Target {
                 _ => (&self.dirs[..depth - 1], &*self.dirs[depth - 1]),
             };
             let place = opt.placed(dirs, name).to_string();
-            let place = place.trim_end_matches('/');
-            opt.note(format_args!("{place}: {}\n", bu_inet::reason(&e)));
+            let place = seen(place.trim_end_matches('/'));
+            opt.note(text!("%s: %s\n", place, bu_diag::reason(&e)));
             e
         };
         if !self.ready {
@@ -809,7 +815,7 @@ impl Target {
         let certain = opt.replaces() || self.fixed || opt.backups > 0;
         let certain = certain && self.suffix.is_empty();
         let own = |target: &Self| match certain && opt.in_the_way(&target.dirs, &target.name) {
-            true => Err(io::Error::other("This run writes a file of its own there")),
+            true => Err(io::Error::other(tr!("This run writes a file of its own there"))),
             false => Ok(()),
         };
         if self.ready && self.file.is_some() && stays {
@@ -870,15 +876,15 @@ impl Target {
     /// program writes goes through one.
     pub fn link(&mut self, job: &mut Job<'_>, url: &Url, to: &[u8]) -> Result<()> {
         let opt = job.opt;
-        let quoted = |name: &OsStr| bu_quote::locale(name).to_string();
+        let quoted = |name: &OsStr| bu_quote::marked(name);
         if opt.checks() || opt.delete || to.is_empty() {
             let name = quoted(self.shown(opt).as_ref());
-            opt.say(format_args!("Skipping symlink {name}.\n"));
+            opt.say(tr!("Skipping symlink %s.\n", name));
             return Ok(());
         }
         if opt.no_clobber && self.exists() {
             let name = quoted(self.shown(opt).as_ref());
-            opt.say(format_args!("File {name} already there; not retrieving.\n"));
+            opt.say(tr!("File %s already there; not retrieving.\n", name));
             return Ok(());
         }
         self.file = None;
@@ -897,22 +903,15 @@ impl Target {
         }
         if !same && opt.in_the_way(&self.dirs, &self.name) {
             let name = opt.placed(&self.dirs, &self.name);
-            opt.note(format_args!(
-                "{name}: no link takes the place of a file that this run writes\n\n"
-            ));
+            opt.note(tr!("%s: no link takes the place of a file that this run writes\n\n", name));
             return Err(told(3));
         }
         let name = quoted(opt.placed(&self.dirs, &self.name).as_ref());
-        let what = if same {
-            "Already have correct"
-        } else {
-            "Creating"
-        };
-        opt.say(format_args!("{what} symlink {name} -> {}\n", quoted(to)));
         if same {
-            opt.say(format_args!("\n"));
+            opt.say(tr!("Already have correct symlink %s -> %s\n\n", name, quoted(to)));
             return Ok(());
         }
+        opt.say(tr!("Creating symlink %s -> %s\n", name, quoted(to)));
         let place = entry(&self.parent, &self.name);
         let made = if rotates {
             let moved = self.rotate(job, &self.name, opt.backups.into());
@@ -929,7 +928,7 @@ impl Target {
             place.symlink(to)
         };
         made.map_err(|error| {
-            opt.note(format_args!("symlink: {}\n\n", bu_inet::reason(&error)));
+            opt.note(text!("symlink: %s\n\n", bu_diag::reason(&error)));
             told(3)
         })?;
         opt.say(format_args!("\n"));
@@ -950,9 +949,7 @@ impl Target {
         }
         let own = |index| job.opt.in_the_way(&self.dirs, &numbered(name, index));
         if (0..count).any(|index| there(index) && (own(index) || own(index + 1))) {
-            return Err(io::Error::other(
-                "This run writes to a file with the name of a backup",
-            ));
+            return Err(io::Error::other(tr!("This run writes to a file with the name of a backup")));
         }
         for index in (0..count).rev() {
             let (old, new) = (numbered(name, index), numbered(name, index + 1));
@@ -974,23 +971,20 @@ impl Target {
     pub fn begin(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
         let opt = job.opt;
         self.prepare(job, url, append).inspect_err(|e| {
-            let (name, reason) = (self.shown(opt), bu_inet::reason(e));
-            opt.note(format_args!("{name}: {reason}\n"));
+            let (name, reason) = (self.shown(opt), bu_diag::reason(e));
+            opt.note(text!("%s: %s\n", name, reason));
         })
     }
     /// Say that a write failed.
     pub fn unwritable(&self, opt: &Options, error: &io::Error) -> io::Error {
-        let name = bu_quote::locale(self.shown(opt));
+        let name = bu_quote::marked(self.shown(opt));
         opt.say(format_args!("\n"));
         if error.kind() == io::ErrorKind::InvalidData {
             // The server is at fault, not the output.
-            opt.note(format_args!("wget: {error}\n"));
+            opt.note(text!("wget: %s\n", bu_diag::reason(error)));
             return told(4);
         }
-        opt.note(format_args!(
-            "Cannot write to {name} ({}).\n",
-            bu_inet::reason(error)
-        ));
+        opt.note(tr!("Cannot write to %s (%s).\n", name, bu_diag::reason(error)));
         told(3)
     }
     fn prepare(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
@@ -1018,7 +1012,7 @@ impl Target {
         // The first part for --start-pos goes on with nothing that is here.
         if append && regular && (!first || job.opt.resume) {
             if file.seek(SeekFrom::End(0))? != place {
-                return Err(io::Error::other("partial file changed during transfer"));
+                return Err(io::Error::other(tr!("partial file changed during transfer")));
             }
         } else if regular {
             file.set_len(place)?;
@@ -1129,8 +1123,8 @@ impl Target {
             false => Ok(()),
         };
         if let Err(error) = set(file) {
-            let (name, reason) = (self.shown(job.opt), bu_inet::reason(&error));
-            job.opt.note(format_args!("utime({name}): {reason}\n"));
+            let (name, reason) = (self.shown(job.opt), bu_diag::reason(&error));
+            job.opt.note(text!("utime(%s): %s\n", name, reason));
         }
     }
 }

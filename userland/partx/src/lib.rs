@@ -471,7 +471,7 @@ struct Request {
     range: Option<(i64, i64)>,
 }
 
-fn fail(diag: &Diagnostics, disk: &OsStr, why: impl bu_diag::Reason) -> ExitCode {
+fn fail(diag: &Diagnostics, disk: &OsStr, why: impl bu_diag::Say) -> ExitCode {
     diag.plain_operand(disk, why)
 }
 

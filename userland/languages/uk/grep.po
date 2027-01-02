@@ -1,0 +1,209 @@
+# Ukrainian messages of Wonderland: grep.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: uk\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "%s: warning: recursive directory loop"
+msgstr "%s: увага: каталоги утворюють петлю"
+
+msgid "%s: exceeded PCRE's backtracking limit"
+msgstr "%s: перевищено межу повернень PCRE"
+
+msgid "%s: input file is also the output"
+msgstr "%s: вхідний файл є й вихідним"
+
+msgid "%s: binary file matches"
+msgstr "%s: двійковий файл збігається"
+
+msgid "(standard input)"
+msgstr "(стандартне введення)"
+
+msgid "Usage: %s [OPTION]... PATTERNS [FILE]..."
+msgstr "Використання: %s [ПАРАМЕТР]... ШАБЛОНИ [ФАЙЛ]..."
+
+msgid "invalid context length argument"
+msgstr "неправильна довжина контексту"
+
+msgid "conflicting matchers specified"
+msgstr "вказано несумісні види шаблонів"
+
+msgid "invalid max count"
+msgstr "неправильне найбільше число"
+
+msgid "warning: --unix-byte-offsets (-u) is obsolete"
+msgstr "увага: --unix-byte-offsets (-u) застарів"
+
+msgid "unknown binary-files type"
+msgstr "невідомий тип для двійкових файлів"
+
+msgid "unknown devices method"
+msgstr "невідомий спосіб для пристроїв"
+
+msgid "Search records from files or standard input (-). A match exits 0, no match exits 1, and trouble exits 2. With -q a match takes priority over trouble."
+msgstr "Шукає рядки у файлах або на стандартному введенні (-). Стан 0, якщо є збіг, 1, якщо немає, і 2 за помилки. З -q збіг важливіший за помилку."
+
+msgid "Basic (default), extended, literal or Perl patterns"
+msgstr "Прості (типово), розширені, буквальні шаблони або шаблони Perl"
+
+msgid "Add a pattern or newline-separated alternatives"
+msgstr "Додати шаблон або кілька, кожен у своєму рядку"
+
+msgid "Add patterns from FILE, one per line"
+msgstr "Додати шаблони з ФАЙЛУ, по одному в рядку"
+
+msgid "Fold case (--no-ignore-case cancels)"
+msgstr "Не розрізняти регістр (--no-ignore-case скасовує)"
+
+msgid "Select records that fail to match"
+msgstr "Вибирати рядки, які не збіглися"
+
+msgid "Require word boundaries or a whole record"
+msgstr "Вимагати меж слова або цілого рядка"
+
+msgid "Print the selected count for each file"
+msgstr "Показати кількість вибраних рядків кожного файлу"
+
+msgid "List files with or without selected records"
+msgstr "Показати файли з вибраними рядками або без них"
+
+msgid "Stop after NUM selections in each input"
+msgstr "Зупинитися після N вибраних рядків кожного введення"
+
+msgid "Print each nonempty match separately"
+msgstr "Показати окремо кожен непорожній збіг"
+
+msgid "Stop silently on success, or suppress file errors"
+msgstr "За успіху завершитися мовчки або не повідомляти про помилки файлів"
+
+msgid "Force or hide file names (--label=NAME names stdin)"
+msgstr "Показувати або ховати імена файлів (--label=ІМ'Я називає стандартне введення)"
+
+msgid "Show record numbers, byte positions, align with a tab"
+msgstr "Показати номери рядків або позиції байтів, вирівняти табуляцією"
+
+msgid "End file names or input and output records with NUL"
+msgstr "Завершувати NUL імена файлів або рядки введення й виведення"
+
+msgid "Include N following, preceding or surrounding records"
+msgstr "Показати N рядків після, до або навколо"
+
+msgid "Set or omit context divider"
+msgstr "Задати або прибрати роздільник контекстів"
+
+msgid "Use GREP_COLORS (always, never or auto)"
+msgstr "Використовувати GREP_COLORS (always, never або auto)"
+
+msgid "Flush each output record"
+msgstr "Виводити кожен рядок одразу"
+
+msgid "Treat binary files as text or skip their matches"
+msgstr "Вважати двійкові файли текстом або пропускати їхні збіги"
+
+msgid "binary, text or without-match"
+msgstr "binary, text або without-match"
+
+msgid "Use native byte input"
+msgstr "Читати байти так, як їх дає система"
+
+msgid "read or skip devices"
+msgstr "read або skip для пристроїв"
+
+msgid "read, skip or recurse into directories"
+msgstr "read, skip або recurse для каталогів"
+
+msgid "Descend, following operand links or all links"
+msgstr "Заходити вглиб, слідуючи за посиланнями з аргументів або за всіма"
+
+msgid "Filter names"
+msgstr "Відбирати за іменами"
+
+msgid "Read exclusion patterns"
+msgstr "Читати шаблони винятків"
+
+msgid "Show usage or release"
+msgstr "Показати використання або версію"
+
+msgid "warning: GREP_COLOR='%s' is deprecated; use GREP_COLORS='mt=%s'"
+msgstr "увага: GREP_COLOR='%s' застарів; використовуйте GREP_COLORS='mt=%s'"
+
+msgid "* at start of expression"
+msgstr "* на початку виразу"
+
+msgid "+ at start of expression"
+msgstr "+ на початку виразу"
+
+msgid "? at start of expression"
+msgstr "? на початку виразу"
+
+msgid "{...} at start of expression"
+msgstr "{...} на початку виразу"
+
+msgid "warning: %s"
+msgstr "увага: %s"
+
+msgid "the -P option only supports a single pattern"
+msgstr "параметр -P підтримує лише один шаблон"
+
+msgid "character class syntax is [[:space:]], not [:space:]"
+msgstr "клас символів пишеться [[:space:]], а не [:space:]"
+
+msgid "regular expression too big"
+msgstr "завеликий регулярний вираз"
+
+msgid "Unmatched ) or \\)"
+msgstr ") або \\) без пари"
+
+msgid "Unmatched ( or \\("
+msgstr "( або \\( без пари"
+
+msgid "Invalid regular expression"
+msgstr "Неправильний регулярний вираз"
+
+msgid "Unmatched [, [^, [:, [., or [="
+msgstr "[, [^, [:, [. або [= без пари"
+
+msgid "Trailing backslash"
+msgstr "Зворотна скісна риска в кінці"
+
+msgid "Invalid preceding regular expression"
+msgstr "Неправильний попередній регулярний вираз"
+
+msgid "Unmatched \\{"
+msgstr "\\{ без пари"
+
+msgid "Invalid content of \\{\\}"
+msgstr "Неправильний вміст \\{\\}"
+
+msgid "Invalid character class name"
+msgstr "Неправильне ім'я класу символів"
+
+msgid "Invalid range end"
+msgstr "Неправильний кінець діапазону"
+
+msgid "Invalid back reference"
+msgstr "Неправильне зворотне посилання"
+
+msgid "Invalid collation character"
+msgstr "Неправильний символ сортування"
+
+msgid "Regular expression too big"
+msgstr "Завеликий регулярний вираз"
+
+msgid "PATTERNS"
+msgstr "ШАБЛОНИ"
+
+msgid "PATTERN"
+msgstr "ШАБЛОН"
+
+msgid "NUM"
+msgstr "N"
+
+msgid "TYPE"
+msgstr "ВИД"
+
+msgid "ACTION"
+msgstr "ДІЯ"

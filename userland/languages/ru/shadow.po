@@ -1,0 +1,413 @@
+# Russian messages of Wonderland: useradd.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: ru\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "missing account cleanup status"
+msgstr "нет состояния очистки учётной записи"
+
+msgid "account cleanup failed"
+msgstr "очистка учётной записи не удалась"
+
+msgid "%s: options %s and %s conflict"
+msgstr "%s: параметры %s и %s несовместимы"
+
+msgid "options -D and a login conflict"
+msgstr "параметр -D и имя пользователя несовместимы"
+
+msgid "%s: invalid field '%s'"
+msgstr "%s: неверное поле «%s»"
+
+msgid "unsafe %s"
+msgstr "%s небезопасен"
+
+msgid "%s: -K requires KEY=VALUE"
+msgstr "%s: -K требует ИМЯ=ЗНАЧЕНИЕ"
+
+msgid "-K %s is not supported"
+msgstr "-K %s не поддерживается"
+
+msgid "configuration error - unknown item '%s' (notify administrator)"
+msgstr "ошибка настройки - неизвестный пункт «%s» (сообщите администратору)"
+
+msgid "invalid %s '%s'"
+msgstr "неверно %s: «%s»"
+
+msgid "configuration error - cannot parse %s value: '%s'"
+msgstr "ошибка настройки - непонятное значение %s: «%s»"
+
+msgid "ID reserved or already in use"
+msgstr "ID зарезервирован или уже используется"
+
+msgid "%s: Can't get unique UID (no more available UIDs)"
+msgstr "%s: Не удаётся найти свободный UID (свободных UID нет)"
+
+msgid "%s: Can't get unique GID (no more available GIDs)"
+msgstr "%s: Не удаётся найти свободный GID (свободных GID нет)"
+
+msgid "%s: invalid user ID '%s'"
+msgstr "%s: неверный ID пользователя «%s»"
+
+msgid "%s: invalid group ID '%s'"
+msgstr "%s: неверный ID группы «%s»"
+
+msgid "%s: invalid numeric argument '%s'"
+msgstr "%s: неверное число «%s»"
+
+msgid "%s: invalid comment '%s'"
+msgstr "%s: неверный комментарий «%s»"
+
+msgid "%s: invalid date '%s'"
+msgstr "%s: неверная дата «%s»"
+
+msgid "%s: Warning: missing or non-executable shell '%s'"
+msgstr "%s: Внимание: оболочки «%s» нет или её нельзя запустить"
+
+msgid "WARNING: --badname is deprecated and will be removed"
+msgstr "ВНИМАНИЕ: --badname устарел и будет удалён"
+
+msgid "%s: invalid user name '%s': use --badname to ignore"
+msgstr "%s: неверное имя пользователя «%s»: его допускает --badname"
+
+msgid "%s: invalid user name '%s'"
+msgstr "%s: неверное имя пользователя «%s»"
+
+msgid "%s: Can't get unique subordinate UID range"
+msgstr "%s: Не удаётся найти свободный диапазон подчинённых UID"
+
+msgid "%s: Can't get unique subordinate GID range"
+msgstr "%s: Не удаётся найти свободный диапазон подчинённых GID"
+
+msgid "%s: %s flag is only allowed with the %s flag"
+msgstr "%s: %s допускается только с %s"
+
+msgid "cannot create directory %s: %s"
+msgstr "не удаётся создать каталог %s: %s"
+
+msgid "warning: the home directory %s already exists."
+msgstr "внимание: домашний каталог %s уже существует."
+
+msgid "Not copying any file from skel directory into it."
+msgstr "Из каталога-образца в него ничего не копируется."
+
+msgid "the failed logins of the ID were not cleared: %s"
+msgstr "неудачные входы этого ID не сброшены: %s"
+
+msgid "%s: warning: %s"
+msgstr "%s: внимание: %s"
+
+msgid "%s: shadow passwords required for -e"
+msgstr "%s: для -e нужны теневые пароли"
+
+msgid "%s: shadow passwords required for -f"
+msgstr "%s: для -f нужны теневые пароли"
+
+msgid "%s: UID %lu is not unique"
+msgstr "%s: UID %lu не уникален"
+
+msgid "%s: can't create user"
+msgstr "%s: не удаётся создать пользователя"
+
+msgid "%s warning: %s's uid %d is greater than SYS_UID_MAX %d"
+msgstr "%1$s внимание: UID %3$d пользователя %2$s больше SYS_UID_MAX %4$d"
+
+msgid "%s warning: %s's uid %d outside of the UID_MIN %d and UID_MAX %d range."
+msgstr "%1$s внимание: UID %3$d пользователя %2$s вне диапазона от UID_MIN %4$d до UID_MAX %5$d."
+
+msgid "%s: group %s exists - if you want to add this user to that group, use -g."
+msgstr "%s: группа %s существует - чтобы добавить в неё пользователя, используйте -g."
+
+msgid "%s: can't create group"
+msgstr "%s: не удаётся создать группу"
+
+msgid "%s: can't create subordinate user IDs"
+msgstr "%s: не удаётся создать подчинённые ID пользователя"
+
+msgid "%s: can't create subordinate group IDs"
+msgstr "%s: не удаётся создать подчинённые ID группы"
+
+msgid "%s: Permission denied."
+msgstr "%s: Отказано в доступе."
+
+msgid "%s: cannot lock %s; try again later."
+msgstr "%s: не удаётся заблокировать %s; попробуйте позже."
+
+msgid "invalid number"
+msgstr "неверное число"
+
+msgid "invalid name"
+msgstr "неверное имя"
+
+msgid "%s: invalid group name '%s'"
+msgstr "%s: неверное имя группы «%s»"
+
+msgid "%s: invalid base directory '%s'"
+msgstr "%s: неверный базовый каталог «%s»"
+
+msgid "%s: invalid home directory '%s'"
+msgstr "%s: неверный домашний каталог «%s»"
+
+msgid "%s: invalid shell '%s'"
+msgstr "%s: неверная оболочка «%s»"
+
+msgid "invalid skeleton directory '%s'"
+msgstr "неверный каталог-образец «%s»"
+
+msgid "choose one root"
+msgstr "укажите один корневой каталог"
+
+msgid "%s: cannot access chroot directory %s: %s"
+msgstr "%s: нет доступа к каталогу chroot %s: %s"
+
+msgid "%s: -Z cannot be used with --prefix"
+msgstr "%s: -Z нельзя сочетать с --prefix"
+
+msgid "%s: -Z requires SELinux enabled kernel"
+msgstr "%s: для -Z нужно ядро с SELinux"
+
+msgid "Create an account, locked unless -p gives a password."
+msgstr "Создаёт учётную запись, заблокированную, если -p не даёт пароль."
+
+msgid "Create the home from the skeleton."
+msgstr "Создать домашний каталог по образцу."
+
+msgid "Set the login shell."
+msgstr "Задать оболочку входа."
+
+msgid "Set comma-separated supplementary groups."
+msgstr "Задать дополнительные группы через запятую."
+
+msgid "Select the user ID."
+msgstr "Выбрать ID пользователя."
+
+msgid "Set the home path."
+msgstr "Задать путь домашнего каталога."
+
+msgid "Allocate in the system ID range."
+msgstr "Взять ID из системного диапазона."
+
+msgid "Set the account comment."
+msgstr "Задать комментарий учётной записи."
+
+msgid "Select a primary group."
+msgstr "Выбрать основную группу."
+
+msgid "Set the expiry day or clear with -1."
+msgstr "Задать день окончания или убрать его с помощью -1."
+
+msgid "Leave the filesystem unchanged."
+msgstr "Не менять файловую систему."
+
+msgid "Edit a caller-owned offline database."
+msgstr "Изменять собственную базу вне системы."
+
+msgid "Create a same-named private group."
+msgstr "Создать личную группу с тем же именем."
+
+msgid "Resolve account paths under DIR."
+msgstr "Искать пути учётных записей в КАТ."
+
+msgid "Use the default group and create none."
+msgstr "Взять группу по умолчанию и не создавать новой."
+
+msgid "Accept a user ID that is in use, with -u."
+msgstr "Принять с -u ID пользователя, который уже используется."
+
+msgid "Set the password field."
+msgstr "Задать поле пароля."
+
+msgid "Set the days from password expiry to a locked account."
+msgstr "Задать число дней от истечения пароля до блокировки учётной записи."
+
+msgid "Put the home in DIR."
+msgstr "Поместить домашний каталог в КАТ."
+
+msgid "Take the files of a new home from DIR, with -m."
+msgstr "С -m брать файлы нового домашнего каталога из КАТ."
+
+msgid "Replace a setting of login.defs."
+msgstr "Заменить настройку из login.defs."
+
+msgid "Keep the count of failed logins of the user ID."
+msgstr "Сохранить счётчик неудачных входов ID пользователя."
+
+msgid "Give a system account subordinate IDs too."
+msgstr "Дать подчинённые ID и системной учётной записи."
+
+msgid "Print the defaults, or change them with -b, -e, -f, -g, and -s."
+msgstr "Показать значения по умолчанию или изменить их с -b, -e, -f, -g и -s."
+
+msgid "Refused: there is no SELinux."
+msgstr "Отвергается: SELinux нет."
+
+msgid "Accept a name that new accounts do not get."
+msgstr "Принять имя, какого новые учётные записи не получают."
+
+msgid "Print the program version."
+msgstr "Показать версию программы."
+
+msgid "Show usage."
+msgstr "Показать использование."
+
+msgid "%s, so the name or the ID can be another account's too"
+msgstr "%s, поэтому имя или ID может быть и у другой учётной записи"
+
+msgid "invalid root"
+msgstr "неверный корневой каталог"
+
+msgid "unsafe root directory"
+msgstr "небезопасный корневой каталог"
+
+msgid "%s has more than one entry of '%s', which %s can repair"
+msgstr "в %s больше одной записи «%s»; это может исправить %s"
+
+msgid "invalid field in the %s entry of '%s'"
+msgstr "неверное поле в записи %s для «%s»"
+
+msgid "%s: group '%s' does not exist"
+msgstr "%s: группа «%s» не существует"
+
+msgid "%s: user '%s' does not exist"
+msgstr "%s: пользователь «%s» не существует"
+
+msgid "%s: group '%s' already exists"
+msgstr "%s: группа «%s» уже существует"
+
+msgid "%s: user '%s' already exists"
+msgstr "%s: пользователь «%s» уже существует"
+
+msgid "%s takes the name out"
+msgstr "%s уберёт это имя"
+
+msgid "only gshadow has that group, and grpconv takes it out"
+msgstr "эта группа есть только в gshadow, и grpconv её уберёт"
+
+msgid "group '%s' still names '%s', and the account would get its rights; %s"
+msgstr "группа «%s» всё ещё называет «%s», и учётная запись получила бы её права; %s"
+
+msgid "missing original database"
+msgstr "нет исходной базы данных"
+
+msgid "account database changed"
+msgstr "база учётных записей изменилась"
+
+msgid "invalid home"
+msgstr "неверный домашний каталог"
+
+msgid "unsafe mail directory"
+msgstr "небезопасный каталог почты"
+
+msgid "the saved files are not those that the account journal lists"
+msgstr "сохранённые файлы не те, что перечислены в журнале учётных записей"
+
+msgid "cannot acquire %s: %s"
+msgstr "не удаётся получить %s: %s"
+
+msgid "cannot replace lock %s: %s"
+msgstr "не удаётся заменить блокировку %s: %s"
+
+msgid "lock %s is not a file"
+msgstr "блокировка %s не файл"
+
+msgid "existing lock file %s without a PID"
+msgstr "имеющийся файл блокировки %s без PID"
+
+msgid "existing lock file %s with an invalid PID '%s'"
+msgstr "имеющийся файл блокировки %s с неверным PID «%s»"
+
+msgid "lock %s already used by PID %lu"
+msgstr "блокировку %s уже использует PID %lu"
+
+msgid "%s changed in the meantime"
+msgstr "%s тем временем изменился"
+
+msgid "%s is not as it was written"
+msgstr "%s не такой, каким был записан"
+
+msgid "the old %s is not kept as %s: %s"
+msgstr "прежний %s не сохранён как %s: %s"
+
+msgid "a lock file of a lost edit is missing"
+msgstr "нет файла блокировки потерянной правки"
+
+msgid "%s changed after a lost edit"
+msgstr "%s изменился после потерянной правки"
+
+msgid "%s is not as it was restored"
+msgstr "%s не такой, каким был восстановлен"
+
+msgid "the saved copy of %s is missing"
+msgstr "нет сохранённой копии %s"
+
+msgid "%s is not the same as its saved copy"
+msgstr "%s отличается от своей сохранённой копии"
+
+msgid "the account journal does not have one state file"
+msgstr "в журнале учётных записей не один файл состояния"
+
+msgid "the account journal is not a directory"
+msgstr "журнал учётных записей не каталог"
+
+msgid "%s; the account journal is in %s"
+msgstr "%s; журнал учётных записей находится в %s"
+
+msgid "unsafe %s ownership, type, link count, or mode"
+msgstr "небезопасный владелец, тип, число ссылок или режим %s"
+
+msgid "root required"
+msgstr "нужны права root"
+
+msgid "password lock changed during open"
+msgstr "блокировка паролей изменилась при открытии"
+
+msgid "account database changed during open"
+msgstr "база учётных записей изменилась при открытии"
+
+msgid "failed to restore %s: %s"
+msgstr "не удалось восстановить %s: %s"
+
+msgid "invalid account file"
+msgstr "неверный файл учётных записей"
+
+msgid "cannot check processes: %s"
+msgstr "не удаётся проверить процессы: %s"
+
+msgid "skeleton nesting exceeds 64 directories"
+msgstr "вложенность образца больше 64 каталогов"
+
+msgid "unsafe skeleton directory"
+msgstr "небезопасный каталог-образец"
+
+msgid "unsafe skeleton entry"
+msgstr "небезопасная запись в образце"
+
+msgid "special files in a skeleton are refused"
+msgstr "особые файлы в образце не принимаются"
+
+msgid "no record of this in the auth log: %s"
+msgstr "об этом нет записи в журнале входов: %s"
+
+msgid "unsafe home parent"
+msgstr "небезопасный каталог над домашним"
+
+msgid "OPTIONS"
+msgstr "ПАРАМЕТРЫ"
+
+msgid "LOGIN"
+msgstr "ИМЯ"
+
+msgid "PATH"
+msgstr "ПУТЬ"
+
+msgid "DATE"
+msgstr "ДАТА"
+
+msgid "HASH"
+msgstr "ХЕШ"
+
+msgid "DAYS"
+msgstr "ДНИ"

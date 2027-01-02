@@ -186,10 +186,20 @@ impl Times {
 
     /// Those of the locale in these variables.
     pub fn of(get: &Variables, reader: Reader) -> Self {
-        match values(get, "LC_TIME", reader) {
-            Some(Values::Compiled(file)) => Self::compiled(&file),
-            Some(Values::Lines(data)) => Self::lines(&data).unwrap_or_else(|| C.clone()),
-            None | Some(Values::Unordered(_)) => C.clone(),
+        Self::read(get, reader).unwrap_or_else(|| C.clone())
+    }
+
+    /// Whether the locale in the environment has names of its own on this system. `current` gives those of
+    /// the C locale otherwise.
+    pub fn are_own() -> bool {
+        Self::read(&|key| env::var_os(key), Reader::Program).is_some()
+    }
+
+    fn read(get: &Variables, reader: Reader) -> Option<Self> {
+        match values(get, "LC_TIME", reader)? {
+            Values::Compiled(file) => Some(Self::compiled(&file)),
+            Values::Lines(data) => Self::lines(&data),
+            Values::Unordered(_) => None,
         }
     }
 

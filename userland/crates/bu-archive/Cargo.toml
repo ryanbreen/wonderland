@@ -15,6 +15,7 @@ xz = { path = "../../xz" }
 zstd = { path = "../../zstd" }
 bu-diag = { path = "../bu-diag" }
 bu-fmt = { path = "../bu-fmt" }
+bu-io = { path = "../bu-io" }
 bu-flate = { path = "../bu-flate" }
 bu-bzip2 = { path = "../bu-bzip2" }
 bu-crc = { path = "../bu-crc" }

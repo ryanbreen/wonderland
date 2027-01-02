@@ -7,6 +7,7 @@ use bu_opt::{Arg, Spec};
 use bu_quote::Style;
 use bu_time::{Timestamp, Zone};
 use std::{
+    cell::RefCell,
     ffi::OsStr,
     fs,
     io::{self, Write},
@@ -509,9 +510,28 @@ struct Format<'a> {
     zone: Zone,
     numbers: Numbers,
     quote: Option<Style>,
+    /// The last owner and the last group that had a name to look up, which most files share.
+    names: [RefCell<Option<Known>>; 2],
 }
 
+/// The number of a user or a group, and the name.
+type Known = (u32, Option<std::ffi::OsString>);
+
 impl Format<'_> {
+    /// The name that `find` has for a number, which is asked for a number in a row once.
+    fn name_of(
+        &self,
+        group: bool,
+        id: u32,
+        find: fn(u32) -> Option<std::ffi::OsString>,
+    ) -> Option<std::ffi::OsString> {
+        let mut known = self.names[usize::from(group)].borrow_mut();
+        match &*known {
+            Some((last, name)) if *last == id => name.clone(),
+            _ => known.insert((id, find(id))).1.clone(),
+        }
+    }
+
     fn render(&self, out: &mut impl Write, path: &Path, record: &Record) -> io::Result<bool> {
         let mut input = self
             .custom
@@ -601,8 +621,8 @@ impl Format<'_> {
                         unreachable!()
                     };
                     let text = match code {
-                        b'G' => bu_sys::group_name(m.gid()),
-                        b'U' => bu_sys::owner_name(m.uid()),
+                        b'G' => self.name_of(true, m.gid(), bu_sys::group_name),
+                        b'U' => self.name_of(false, m.uid(), bu_sys::owner_name),
                         _ => mount_name(path, m.is_symlink()),
                     }
                     .unwrap_or_else(|| {
@@ -627,7 +647,7 @@ impl Format<'_> {
                         } else if let Some(style) = self.quote {
                             style.quote_bytes(bytes)
                         } else {
-                            bu_quote::diagnostic(OsStr::from_bytes(bytes)).into_bytes()
+                            bu_quote::diagnostic(OsStr::from_bytes(bytes)).as_bytes().to_vec()
                         }
                     };
                     field.write_name(out, &quote(name))?;
@@ -696,6 +716,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         numbers: Numbers::current(),
         zone: Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc()),
         quote: None,
+        names: Default::default(),
     };
     for option in parsed.options {
         let value = option.value.and_then(|s| s.to_str()).unwrap_or_default();

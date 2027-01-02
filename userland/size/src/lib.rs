@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-use bu_elf::{cli::*, Elf, COMMON};
+use bu_elf::{cli::*, load::Parts, Elf, COMMON};
 use std::{ffi::OsString, io::Write, process::ExitCode};
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
@@ -104,7 +104,11 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
         header = false;
         Ok(())
     };
-    let report = ArchiveReport::None;
+    let parts = match a.has("common") {
+        true => Parts::Symbols,
+        false => Parts::Headers,
+    };
+    let report = (parts, ArchiveReport::None);
     objects(a, w, report, |elf: &Elf, name, archive, w| {
         let mut counts = [0u128; 3];
         let mut lines = vec![];

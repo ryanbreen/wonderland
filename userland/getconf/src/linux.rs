@@ -208,7 +208,7 @@ fn file(key: i32, path: &Path) -> io::Result<Value> {
 }
 
 /// The version in the text that the system's GNU C library carries about itself.
-fn version() -> Option<String> {
+pub fn version() -> Option<String> {
     let arch = std::env::consts::ARCH;
     let places = [
         format!("/lib/{arch}-linux-gnu"),

@@ -132,3 +132,28 @@ fn a_path_of_any_length() -> io::Result<()> {
     fs::remove_dir_all(&root)?;
     result
 }
+
+/// The name of a directory without the dots at its end, which only name it once more: `a/b` for
+/// `a/b/.` and `a/b/./`. A system can make the first, and not the others.
+pub fn before_dots(path: &Path) -> &Path {
+    let whole = path.as_os_str().as_bytes();
+    let bare = |bytes: &[u8]| bytes.iter().rposition(|&b| b != b'/').map_or(0, |at| at + 1);
+    let mut end = whole.len();
+    while let Some(before) = whole[..bare(&whole[..end])].strip_suffix(b"/.") {
+        end = bare(before);
+        if end == 0 {
+            return name(&whole[..1]);
+        }
+    }
+    name(&whole[..end])
+}
+
+#[test]
+fn dots_at_the_end_of_a_name() {
+    let changed = [("a/b/.", "a/b"), ("a//.//./", "a"), ("/.", "/"), ("//././", "/"), ("./.", ".")];
+    let same = [".", "a/", "a/..", "a/b.", "", "/"].map(|name| (name, name));
+    for (name, folder) in changed.into_iter().chain(same) {
+        let found = before_dots(Path::new(name));
+        assert_eq!(found.as_os_str(), folder, "{name}");
+    }
+}

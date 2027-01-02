@@ -127,7 +127,7 @@ struct Log {
 }
 impl Log {
     fn wrong(name: &str, why: io::Error) -> Failure {
-        format!("{name}: {}", ioerr(why)).into()
+        format!("{name}: {}", bu_diag::file_error(&why)).into()
     }
 }
 /// Where a log is below the root, and the name to use for it in a message.
@@ -348,7 +348,7 @@ fn numbers_of_users() {
 const LOGS: &[u8] = b"\nLast logs:\n\n";
 
 fn wrote(e: io::Error) -> String {
-    format!("write error: {}", ioerr(e))
+    format!("write error: {}", bu_diag::file_error(&e))
 }
 
 fn own_escapes(text: &[u8]) -> Vec<u8> {

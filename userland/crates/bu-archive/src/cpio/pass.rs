@@ -17,7 +17,8 @@ fn failed(name: &[u8], action: &str, e: &io::Error) -> io::Error {
 pub fn run(o: &Options) -> Result<()> {
     let target = &o.cpio.target;
     if o.parents {
-        fs::create_dir_all(path(target)).map_err(|e| failed(target, "mkdir", &e))?;
+        let folder = bu_walk::far::before_dots(path(target));
+        fs::create_dir_all(folder).map_err(|e| failed(target, "mkdir", &e))?;
     }
     let mut root = Root::new(path(target), o).map_err(|e| failed(target, "open", &e))?;
     root.prefix = [target, b"/".as_slice()].concat();

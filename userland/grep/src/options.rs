@@ -1,11 +1,13 @@
 use bu_bytes::{ByteSlice, Charset};
 use bu_color::When;
+use bu_messages::{text, tr, Message};
 use bu_opt::{Arg::*, Spec};
 use std::{
     ffi::{OsStr, OsString},
     io::Read,
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::Path,
+    sync::OnceLock,
 };
 
 pub const TABLE: &[Spec] = &[
@@ -130,7 +132,7 @@ pub struct Options {
     pub silent: bool,
     pub byte: bool,
     pub filename: Option<bool>,
-    pub label: OsString,
+    pub label: Option<OsString>,
     pub number: bool,
     pub tab: bool,
     pub null: bool,
@@ -150,6 +152,26 @@ pub struct Options {
     pub implicit: bool,
 }
 
+/// The name of a file as grep shows it. Standard input without --label has none, and its words are
+/// only looked up when they are needed.
+#[derive(Clone, Copy)]
+pub struct Name<'a>(pub Option<&'a OsStr>);
+impl<'a> Name<'a> {
+    pub fn text(self) -> &'a OsStr {
+        static INPUT: OnceLock<OsString> = OnceLock::new();
+        let input = || OsString::from_vec(tr!("(standard input)").into_bytes());
+        self.0.unwrap_or_else(|| INPUT.get_or_init(input))
+    }
+    pub fn as_bytes(self) -> &'a [u8] {
+        self.text().as_bytes()
+    }
+}
+
+/// What follows a message about wrong use.
+pub fn usage() -> Message {
+    text!("%s\n%s", tr!("Usage: %s [OPTION]... PATTERNS [FILE]...", "grep"), bu_diag::try_help("grep"))
+}
+
 fn lines(file: &OsStr) -> Result<Vec<Vec<u8>>, ParseError> {
     let mut s = Vec::new();
     bu_io::input(file)
@@ -163,13 +185,13 @@ fn lines(file: &OsStr) -> Result<Vec<Vec<u8>>, ParseError> {
 pub enum ParseError {
     File(OsString, std::io::Error),
     Usage,
-    Trouble(String),
+    Trouble(Message),
     Directory(OsString),
 }
 
-impl<T: Into<String>> From<T> for ParseError {
-    fn from(message: T) -> Self {
-        Self::Trouble(message.into())
+impl From<Message> for ParseError {
+    fn from(message: Message) -> Self {
+        Self::Trouble(message)
     }
 }
 
@@ -198,7 +220,6 @@ impl Options {
         let mut o = Self {
             charset: Charset::of_locale(),
             flush: std::io::IsTerminal::is_terminal(&std::io::stdout()),
-            label: "(standard input)".into(),
             delim: b'\n',
             separator: Some("--".into()),
             mode: match name {
@@ -208,9 +229,11 @@ impl Options {
             },
             ..Self::default()
         };
-        let parsed = bu_opt::getopt_long(TABLE, args).map_err(|e| {
-            format!("{e}\nUsage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.")
-        })?;
+        let (parsed, rest) = bu_opt::getopt(TABLE, args);
+        if let Err(e) = rest {
+            let shown = |word: &[u8], out: &mut Vec<u8>| out.extend_from_slice(word.diagnostic().to_string().as_bytes());
+            return Err(text!("%s\n%s", e.with_plain(shown), usage()).into());
+        }
         let mut supplied = false;
         // Another word for --color shows the help, once the other options are fine.
         let mut help = false;
@@ -239,10 +262,9 @@ impl Options {
                     .filter(|n| !n.0 || n.1 == 0)
                     .map(|n| n.1)
                     .ok_or_else(|| {
-                        format!(
-                            "{}: invalid context length argument",
-                            raw.as_bytes().diagnostic()
-                        )
+                        // The original writes the value as it is, and we what is no character in octal.
+                        let value = bu_messages::raw(raw.as_bytes().diagnostic().to_string());
+                        text!("%s: %s", value, tr!("invalid context length argument"))
                     })
             };
             match opt.name {
@@ -254,7 +276,7 @@ impl Options {
                         _ => 'G',
                     };
                     if o.mode != '\0' && o.mode != m {
-                        return Err("conflicting matchers specified".into());
+                        return Err(tr!("conflicting matchers specified").into());
                     }
                     o.mode = m;
                 }
@@ -276,7 +298,7 @@ impl Options {
                 "files-without-match" => o.list = Some(false),
                 "files-with-matches" => o.list = Some(true),
                 "max-count" => {
-                    let (negative, n) = count().ok_or("invalid max count")?;
+                    let (negative, n) = count().ok_or_else(|| tr!("invalid max count"))?;
                     o.max = (!negative || n == 0).then_some(n)
                 }
                 "only-matching" => o.only = true,
@@ -285,11 +307,11 @@ impl Options {
                 "byte-offset" => o.byte = true,
                 "with-filename" => o.filename = Some(true),
                 "no-filename" => o.filename = Some(false),
-                "label" => o.label = raw.to_owned(),
+                "label" => o.label = Some(raw.to_owned()),
                 "line-number" => o.number = true,
                 "initial-tab" => o.tab = true,
                 "unix-byte-offsets" => {
-                    bu_sys::eprintln!("grep: warning: --unix-byte-offsets (-u) is obsolete")
+                    text!("grep: %s", tr!("warning: --unix-byte-offsets (-u) is obsolete")).tell_line()
                 }
                 "null" => o.null = true,
                 "null-data" => o.delim = 0,
@@ -329,14 +351,14 @@ impl Options {
                         b"binary" => Binary::Detect,
                         b"text" => Binary::Text,
                         b"without-match" => Binary::Skip,
-                        _ => return Err("unknown binary-files type".into()),
+                        _ => return Err(tr!("unknown binary-files type").into()),
                     }
                 }
                 "devices" => {
                     o.devices = Some(match v {
                         b"read" => true,
                         b"skip" => false,
-                        _ => return Err("unknown devices method".into()),
+                        _ => return Err(tr!("unknown devices method").into()),
                     })
                 }
                 "directories" => {

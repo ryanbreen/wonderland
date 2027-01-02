@@ -3,6 +3,7 @@ use bu_elf::{
     cli::*,
     debug::{self, Request, Tool},
     layout::file,
+    load::Parts,
     names::{self, Names},
     string,
     versions::Versions,
@@ -177,7 +178,11 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
     } else {
         ArchiveReport::None
     };
-    objects(a, w, report, |e, path, archive, w| {
+    let parts = match a.only(&["syms", "symbols", "dyn-syms", "demangle", "wide"]) {
+        true => Parts::Symbols,
+        false => Parts::All,
+    };
+    objects(a, w, (parts, report), |e, path, archive, w| {
         if archive.is_some() || a.0.operands.len() > 1 {
             write!(w, "\nFile: ")?;
             if let Some((outer, _)) = archive {

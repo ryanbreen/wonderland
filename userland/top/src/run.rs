@@ -7,7 +7,7 @@ use super::{
     window::MESSAGE,
     Options,
 };
-use bu_diag::Reason;
+use bu_diag::file_error;
 use bu_proc::Proc;
 use bu_screen::{Decoder, Input, InputMode, Key, Screen, Terminal};
 use bu_sys::{
@@ -169,16 +169,16 @@ fn interactive(p: Proc, mut o: Options) -> io::Result<()> {
                         let path = path.as_os_str().as_encoded_bytes();
                         [b"Wrote configuration to '", path, b"'"].concat()
                     }
-                    Err(e) => format!("Failed to write the configuration, {}", e.text()).into(),
+                    Err(e) => format!("Failed to write the configuration, {}", file_error(&e)).into(),
                 }),
                 Action::Kill(pid, n) => allowed(&o, &frame, pid)
                     .and_then(|_| kill(pid as i32, n))
                     .err()
-                    .map(|e| format!("Failed signal pid '{pid}' with '{n}': {}", e.text()).into()),
+                    .map(|e| format!("Failed signal pid '{pid}' with '{n}': {}", file_error(&e)).into()),
                 Action::Nice(pid, n) => allowed(&o, &frame, pid)
                     .and_then(|_| setpriority(Scope::Process, pid, n))
                     .err()
-                    .map(|e| format!("Failed renice of PID {pid} to {n}: {}", e.text()).into()),
+                    .map(|e| format!("Failed renice of PID {pid} to {n}: {}", file_error(&e)).into()),
                 Action::Group(pid, n) => allowed(&o, &frame, pid)
                     .and_then(|_| {
                         // proc_pid_autogroup(5) takes a nice value.
@@ -189,7 +189,7 @@ fn interactive(p: Proc, mut o: Options) -> io::Result<()> {
                             .write_all(n.to_string().as_bytes())
                     })
                     .err()
-                    .map(|e| format!("autogroup open failed, {}", e.text()).into()),
+                    .map(|e| format!("autogroup open failed, {}", file_error(&e)).into()),
             };
             match said {
                 Some(text) => {

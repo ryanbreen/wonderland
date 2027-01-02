@@ -1,0 +1,320 @@
+# German messages of Wonderland: what all commands have in common, and the C library.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: de\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "write error"
+msgstr "Schreibfehler"
+
+msgid "Try '%s --help' for more information."
+msgstr "„%s --help“ zeigt weitere Informationen."
+
+msgid "invalid argument %s for %s"
+msgstr "ungültiges Argument %s für %s"
+
+msgid "ambiguous argument %s for %s"
+msgstr "mehrdeutiges Argument %s für %s"
+
+msgid "Valid arguments are:"
+msgstr "Gültige Argumente sind:"
+
+msgid "`"
+msgstr "„"
+
+msgid "'"
+msgstr "“"
+
+msgid "Operation not permitted"
+msgstr "Vorgang nicht erlaubt"
+
+msgid "No such file or directory"
+msgstr "Datei oder Verzeichnis nicht gefunden"
+
+msgid "No such process"
+msgstr "Prozess nicht gefunden"
+
+msgid "Interrupted system call"
+msgstr "Systemaufruf unterbrochen"
+
+msgid "Input/output error"
+msgstr "Ein-/Ausgabefehler"
+
+msgid "No such device or address"
+msgstr "Gerät oder Adresse nicht gefunden"
+
+msgid "Argument list too long"
+msgstr "Argumentliste zu lang"
+
+msgid "Exec format error"
+msgstr "Format der Programmdatei fehlerhaft"
+
+msgid "Bad file descriptor"
+msgstr "Dateideskriptor ungültig"
+
+msgid "No child processes"
+msgstr "Keine Kindprozesse"
+
+msgid "Resource temporarily unavailable"
+msgstr "Ressource zurzeit nicht verfügbar"
+
+msgid "Cannot allocate memory"
+msgstr "Speicher kann nicht belegt werden"
+
+msgid "Permission denied"
+msgstr "Keine Berechtigung"
+
+msgid "Bad address"
+msgstr "Ungültige Adresse"
+
+msgid "Block device required"
+msgstr "Blockgerät erforderlich"
+
+msgid "Device or resource busy"
+msgstr "Gerät oder Ressource belegt"
+
+msgid "File exists"
+msgstr "Datei existiert bereits"
+
+msgid "Invalid cross-device link"
+msgstr "Link über Gerätegrenzen ist ungültig"
+
+msgid "No such device"
+msgstr "Gerät nicht gefunden"
+
+msgid "Not a directory"
+msgstr "Ist kein Verzeichnis"
+
+msgid "Is a directory"
+msgstr "Ist ein Verzeichnis"
+
+msgid "Invalid argument"
+msgstr "Ungültiges Argument"
+
+msgid "Too many open files in system"
+msgstr "Zu viele offene Dateien im System"
+
+msgid "Too many open files"
+msgstr "Zu viele offene Dateien"
+
+msgid "Inappropriate ioctl for device"
+msgstr "Unpassender ioctl für das Gerät"
+
+msgid "Text file busy"
+msgstr "Programmdatei wird gerade benutzt"
+
+msgid "File too large"
+msgstr "Datei zu groß"
+
+msgid "No space left on device"
+msgstr "Kein Platz mehr auf dem Gerät"
+
+msgid "Illegal seek"
+msgstr "Positionieren nicht möglich"
+
+msgid "Read-only file system"
+msgstr "Dateisystem nur lesbar"
+
+msgid "Too many links"
+msgstr "Zu viele Links"
+
+msgid "Broken pipe"
+msgstr "Pipe ohne Leser"
+
+msgid "Numerical argument out of domain"
+msgstr "Zahlenargument außerhalb des Definitionsbereichs"
+
+msgid "Numerical result out of range"
+msgstr "Ergebnis außerhalb des Wertebereichs"
+
+msgid "Resource deadlock avoided"
+msgstr "Verklemmung von Ressourcen vermieden"
+
+msgid "File name too long"
+msgstr "Dateiname zu lang"
+
+msgid "No locks available"
+msgstr "Keine Sperren verfügbar"
+
+msgid "Function not implemented"
+msgstr "Funktion nicht vorhanden"
+
+msgid "Directory not empty"
+msgstr "Verzeichnis nicht leer"
+
+msgid "Too many levels of symbolic links"
+msgstr "Zu viele Ebenen symbolischer Links"
+
+msgid "Device not a stream"
+msgstr "Gerät ist kein Stream"
+
+msgid "Protocol error"
+msgstr "Protokollfehler"
+
+msgid "Value too large for defined data type"
+msgstr "Wert zu groß für den Datentyp"
+
+msgid "Invalid or incomplete multibyte or wide character"
+msgstr "Ungültiges oder unvollständiges Multibyte-Zeichen"
+
+msgid "Too many users"
+msgstr "Zu viele Benutzer"
+
+msgid "Socket operation on non-socket"
+msgstr "Socket-Vorgang an etwas, das kein Socket ist"
+
+msgid "Message too long"
+msgstr "Nachricht zu lang"
+
+msgid "Protocol not available"
+msgstr "Protokoll nicht verfügbar"
+
+msgid "Protocol not supported"
+msgstr "Protokoll nicht unterstützt"
+
+msgid "Socket type not supported"
+msgstr "Socket-Typ nicht unterstützt"
+
+msgid "Operation not supported"
+msgstr "Vorgang nicht unterstützt"
+
+msgid "Protocol family not supported"
+msgstr "Protokollfamilie nicht unterstützt"
+
+msgid "Address family not supported by protocol"
+msgstr "Adressfamilie vom Protokoll nicht unterstützt"
+
+msgid "Address already in use"
+msgstr "Adresse wird bereits verwendet"
+
+msgid "Cannot assign requested address"
+msgstr "Angeforderte Adresse kann nicht zugewiesen werden"
+
+msgid "Network is down"
+msgstr "Netzwerk ist abgeschaltet"
+
+msgid "Network is unreachable"
+msgstr "Netzwerk nicht erreichbar"
+
+msgid "Network dropped connection on reset"
+msgstr "Netzwerk hat die Verbindung beim Zurücksetzen getrennt"
+
+msgid "Connection reset by peer"
+msgstr "Verbindung von der Gegenstelle zurückgesetzt"
+
+msgid "No buffer space available"
+msgstr "Kein Pufferspeicher verfügbar"
+
+msgid "Transport endpoint is already connected"
+msgstr "Socket ist bereits verbunden"
+
+msgid "Transport endpoint is not connected"
+msgstr "Socket ist nicht verbunden"
+
+msgid "Connection timed out"
+msgstr "Zeitüberschreitung der Verbindung"
+
+msgid "Connection refused"
+msgstr "Verbindung abgelehnt"
+
+msgid "Host is down"
+msgstr "Rechner ist abgeschaltet"
+
+msgid "No route to host"
+msgstr "Keine Route zum Rechner"
+
+msgid "Operation already in progress"
+msgstr "Vorgang läuft bereits"
+
+msgid "Operation now in progress"
+msgstr "Vorgang läuft jetzt"
+
+msgid "Stale file handle"
+msgstr "Veralteter Dateiverweis"
+
+msgid "Disk quota exceeded"
+msgstr "Plattenkontingent überschritten"
+
+msgid "No medium found"
+msgstr "Kein Datenträger gefunden"
+
+msgid "Wrong medium type"
+msgstr "Falsche Art von Datenträger"
+
+msgid "Operation canceled"
+msgstr "Vorgang abgebrochen"
+
+msgid "Hangup"
+msgstr "Verbindung beendet"
+
+msgid "Interrupt"
+msgstr "Unterbrochen"
+
+msgid "Quit"
+msgstr "Verlassen"
+
+msgid "Illegal instruction"
+msgstr "Ungültiger Maschinenbefehl"
+
+msgid "Trace/breakpoint trap"
+msgstr "Haltepunkt erreicht"
+
+msgid "Aborted"
+msgstr "Abgebrochen"
+
+msgid "Bus error"
+msgstr "Busfehler"
+
+msgid "Floating point exception"
+msgstr "Gleitkommafehler"
+
+msgid "Killed"
+msgstr "Getötet"
+
+msgid "Segmentation fault"
+msgstr "Speicherzugriffsfehler"
+
+msgid "Alarm clock"
+msgstr "Wecker abgelaufen"
+
+msgid "Terminated"
+msgstr "Beendet"
+
+msgid "User defined signal 1"
+msgstr "Benutzersignal 1"
+
+msgid "User defined signal 2"
+msgstr "Benutzersignal 2"
+
+msgid "Stack fault"
+msgstr "Stapelfehler"
+
+msgid "CPU time limit exceeded"
+msgstr "CPU-Zeit überschritten"
+
+msgid "File size limit exceeded"
+msgstr "Dateigröße überschritten"
+
+msgid "Virtual timer expired"
+msgstr "Virtueller Zeitgeber abgelaufen"
+
+msgid "Profiling timer expired"
+msgstr "Profil-Zeitgeber abgelaufen"
+
+msgid "I/O possible"
+msgstr "Ein-/Ausgabe möglich"
+
+msgid "Power failure"
+msgstr "Stromausfall"
+
+msgid "Bad system call"
+msgstr "Ungültiger Systemaufruf"
+
+msgid "Unknown signal"
+msgstr "Unbekanntes Signal"
+
+msgid "POLL"
+msgstr "POLL"

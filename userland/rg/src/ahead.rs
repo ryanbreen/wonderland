@@ -11,12 +11,19 @@ use std::{
     sync::{Condvar, Mutex, MutexGuard, PoisonError},
 };
 
-/// As many bytes are a part. They fit into the cache of a core.
-pub const PART: usize = 1 << 19;
+/// What is the fastest for a file of more than LONG bytes, and for any other: as many threads,
+/// which take time to start and to wake, and as many bytes for a part, which fit into the cache of
+/// a core.
+const SHARES: [(usize, usize); 2] = [(8, 1 << 19), (4, 1 << 17)];
+const LONG: u64 = 1 << 28;
 /// No smaller file is worth the threads.
 pub const LEAST: u64 = 1 << 23;
-/// More threads do not read faster.
-const FILLERS: usize = 8;
+
+/// How many of at most MOST threads are for a file of this size, and how large its parts are.
+pub fn share(size: u64, most: usize) -> (usize, usize) {
+    let (threads, part) = SHARES[usize::from(size <= LONG)];
+    (threads.min(most), part)
+}
 
 /// What is to be known of the lines.
 #[derive(Debug, Clone, Copy)]
@@ -55,7 +62,10 @@ pub struct Part {
 
 impl Part {
     fn read(&mut self, file: &File, size: usize, at: u64) -> io::Result<()> {
-        self.data.resize(size, 0);
+        if self.data.len() != size {
+            // New memory is zero without a write to it.
+            self.data = vec![0; size];
+        }
         self.len = read_at(file, &mut self.data, at)?;
         Ok(())
     }
@@ -121,7 +131,7 @@ pub fn fill(file: &File, start: u64, threads: usize, buffer: &mut Vec<u8>) -> us
         return 0;
     }
     *buffer = vec![0; length];
-    let size = length.div_ceil(threads.min(FILLERS)).max(PART);
+    let size = length.div_ceil(share(length as u64, threads).0);
     let filled = std::thread::scope(|scope| {
         let parts = buffer.chunks_mut(size).enumerate().map(|(i, part)| {
             let full = part.len();
@@ -165,6 +175,9 @@ struct State {
     next: u64,
     taken: u64,
     stop: bool,
+    /// How many threads wait for room, and whether the one that takes the parts waits for one.
+    idle: usize,
+    waits: bool,
 }
 
 #[derive(Default)]
@@ -183,24 +196,38 @@ impl Queue {
         let mut state = self.lock();
         loop {
             while !state.stop && state.next >= state.taken + most {
+                state.idle += 1;
                 state = self.room.wait(state).unwrap_or_else(PoisonError::into_inner);
+                state.idle -= 1;
             }
             if state.stop {
                 return;
             }
-            let index = state.next;
-            state.next += 1;
-            let mut part = state.free.pop().unwrap_or_default();
-            drop(state);
-            let at = want.start + index * want.part as u64;
-            let done = part.read(file, want.part, at).map_err(|error| super::reason(&error));
-            let done = done.and_then(|()| part.search(finder.as_ref().map_err(Clone::clone)?, want));
-            state = self.lock();
-            state.done.insert(index, done.map(|()| part));
-            if index == state.taken {
-                self.ready.notify_one();
-            }
+            state = self.one(state, file, &finder, want);
         }
+    }
+
+    /// Read and search the next part.
+    fn one<'a>(
+        &'a self,
+        mut state: MutexGuard<'a, State>,
+        file: &File,
+        finder: &Result<Finder, String>,
+        want: Want,
+    ) -> MutexGuard<'a, State> {
+        let index = state.next;
+        state.next += 1;
+        let mut part = state.free.pop().unwrap_or_default();
+        drop(state);
+        let at = want.start + index * want.part as u64;
+        let done = part.read(file, want.part, at).map_err(|error| super::reason(&error));
+        let done = done.and_then(|()| part.search(finder.as_ref().map_err(Clone::clone)?, want));
+        state = self.lock();
+        state.done.insert(index, done.map(|()| part));
+        if index == state.taken && state.waits {
+            self.ready.notify_one();
+        }
+        state
     }
 
     fn stop(&self) {
@@ -219,25 +246,37 @@ pub fn search(
     mut take: impl FnMut(u64, &Part) -> Result<bool, String>,
 ) -> Result<Option<u64>, String> {
     let queue = Queue::default();
+    let most = threads as u64 * 2;
     std::thread::scope(|scope| {
-        let work = || queue.work(file, plan.finder(), want, threads as u64 * 2);
+        let work = || queue.work(file, plan.finder(), want, most);
         let start = |_: &usize| std::thread::Builder::new().spawn_scoped(scope, work).is_ok();
-        if (0..threads).take_while(start).count() == 0 {
+        if (1..threads).take_while(start).count() == 0 {
             return Ok(None);
         }
         let mut result = Ok(None);
         let mut given = 0;
+        let own = std::cell::OnceCell::new();
         for index in 0.. {
             let mut state = queue.lock();
             let part = loop {
                 if let Some(part) = state.done.remove(&index) {
                     break part;
                 }
+                if state.next < state.taken + most {
+                    // To read one is better than to wait for the others.
+                    state = queue.one(state, file, own.get_or_init(|| plan.finder()), want);
+                    continue;
+                }
+                state.waits = true;
                 state = queue.ready.wait(state).unwrap_or_else(PoisonError::into_inner);
+                state.waits = false;
             };
             state.taken = index + 1;
+            let idle = state.idle > 0;
             drop(state);
-            queue.room.notify_one();
+            if idle {
+                queue.room.notify_one();
+            }
             let more = part.and_then(|part| {
                 let more = take(index * want.part as u64, &part)?;
                 let last = part.len < want.part;

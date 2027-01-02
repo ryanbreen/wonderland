@@ -170,7 +170,7 @@ pub fn within(time: Duration, parent: &File, name: &OsStr) -> bool {
     Entry { parent: Some(parent), name }.status().is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
 }
 
-fn quote(p: &Path) -> String {
+fn quote(p: &Path) -> bu_quote::Quoted {
     bu_quote::diagnostic(p)
 }
 

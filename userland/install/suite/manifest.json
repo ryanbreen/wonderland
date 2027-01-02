@@ -419,6 +419,8 @@
     {"id": "compare-special-mode", "argv": ["-Cv", "-m", "4755", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "curly-directory", "argv": ["-d", "a"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu", "fixture": "input"},
     {"id": "target-under-file", "argv": ["-D", "-t", "a/b", "a"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu", "fixture": "input"},
+    {"id": "dot-at-end", "argv": ["-d", "-m", "700", "x/y/.", "z/./"], "source": "gnu", "fixture": "input", "env": {"LC_ALL": "C"}, "tree": ["x", "z"]},
+    {"id": "dot-at-end-of-target", "argv": ["-D", "-m", "644", "-t", "x/y/.", "a"], "source": "gnu", "fixture": "input", "env": {"LC_ALL": "C"}, "tree": ["x"]},
     {"id": "directory-of-another", "argv": ["-d", "/"], "source": "gnu"},
     {"id": "directory-at-dangling-link", "argv": ["-d", "dangling"], "source": "gnu", "fixture": "mixed"},
     {"id": "names-before-owner", "argv": ["-o", "nobody-here", "a", "a", "a"], "source": "gnu", "fixture": "mixed"},

@@ -1,12 +1,20 @@
 #![forbid(unsafe_code)]
 use bu_elf::{
     cli::*,
+    load::Parts,
+    lto::{self, Name},
     names::{self, Names},
     targets,
     versions::Versions,
     Elf, Section, Symbol, ABSOLUTE, COMMON, RESERVED,
 };
-use std::{borrow::Cow, ffi::OsString, io::Write, process::ExitCode};
+use std::{
+    borrow::Cow,
+    collections::HashSet,
+    ffi::OsString,
+    io::{ErrorKind, Write},
+    process::ExitCode,
+};
 
 const OPTIONS: &[Spec] = &[
     Spec::new("print-file-name", Some('A'), Arg::Flag),
@@ -42,6 +50,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("ifunc-chars", None, Arg::Required),
     Spec::short_value("compat", 'X'),
     Spec::new("target", None, Arg::Required),
+    Spec::new("plugin", None, Arg::Required),
 ];
 const HELP: &str = "Usage: nm [OPTIONS] [FILE ...]
 List the symbols of each FILE, or of a.out.
@@ -79,7 +88,7 @@ List the symbols of each FILE, or of a.out.
                               escape, hex, highlight, or invalid
       --target=NAME           name the object format
       --quiet                 do not report files without symbols
-  -e, -X VALUE                accepted, and ignored
+  -e, -X VALUE, --plugin=FILE accepted, and ignored
   @FILE                       read options from FILE
   -h, --help                  print this help
   -V, --version               print the version";
@@ -116,7 +125,8 @@ struct Row<'a> {
     name: Cow<'a, [u8]>,
     symbol: Symbol<'a>,
     class: u8,
-    /// The index in the symbol table. None marks a name for a PLT entry.
+    /// The index in the symbol table. None marks a name for a PLT entry, or one for
+    /// link-time optimization.
     index: Option<usize>,
 }
 
@@ -170,6 +180,9 @@ struct Listing<'a> {
     radix: u8,
 }
 
+/// The digits of a value that link-time optimization has yet to give.
+const OPTIMIZED: usize = 8;
+
 impl Listing<'_> {
     /// A number with at least `width` digits.
     fn number(&self, value: u64, width: usize) -> String {
@@ -178,6 +191,45 @@ impl Listing<'_> {
             b'o' => format!("{value:0width$o}"),
             _ => format!("{value:0width$x}"),
         }
+    }
+
+    /// The names for link-time optimization, which have neither a value nor a size yet.
+    fn optimized<'a>(&self, names: Vec<Name<'a>>) -> Vec<Row<'a>> {
+        let row = |n: Name<'a>| Row {
+            name: Cow::Borrowed(n.name),
+            class: n.class(),
+            symbol: Symbol {
+                name: n.name,
+                value: 0,
+                size: 0,
+                info: if n.weak() { 0x20 } else { 0x10 },
+                other: 0,
+                shndx: if n.defined() { ABSOLUTE } else { 0 },
+            },
+            index: None,
+        };
+        self.chosen(names.into_iter().map(row).collect())
+    }
+
+    /// What the machine code of such an object defines beyond that list, if the object has any.
+    fn beyond<'a>(
+        &self,
+        elf: &Elf<'a>,
+        table: &Section<'a>,
+        listed: &HashSet<&[u8]>,
+    ) -> Result<Vec<Row<'a>>> {
+        let symbols = elf.symbols(table).map_err(bad)?;
+        if symbols.iter().any(|s| lto::slim(s.name)) {
+            return Ok(Vec::new());
+        }
+        let mut rows = self.rows(elf, table)?;
+        rows.retain(|Row { symbol: s, .. }| {
+            s.bind() != 0
+                && s.shndx != 0
+                && !listed.contains(s.name)
+                && !lto::inner(elf.section_name(s.shndx))
+        });
+        Ok(rows)
     }
 
     fn rows<'a>(&self, elf: &Elf<'a>, table: &Section<'a>) -> Result<Vec<Row<'a>>> {
@@ -236,6 +288,12 @@ impl Listing<'_> {
                 });
             }
         }
+        Ok(self.chosen(rows))
+    }
+
+    /// The rows that the options ask for, in the order that they ask for.
+    fn chosen<'a>(&self, mut rows: Vec<Row<'a>>) -> Vec<Row<'a>> {
+        let a = self.a;
         rows.retain(|Row { symbol: s, .. }| {
             (!a.has("extern-only") || s.bind() != 0)
                 && (!a.has("no-weak") || s.bind() != 2)
@@ -249,7 +307,7 @@ impl Listing<'_> {
                 key(a).cmp(&key(b))
             });
         } else if a.has("no-sort") {
-            return Ok(rows);
+            return rows;
         } else if a.has("numeric-sort") {
             let key = |s: &Symbol| (s.shndx != 0, s.value);
             rows.sort_by(|a, b| (key(&a.symbol), &a.name).cmp(&(key(&b.symbol), &b.name)));
@@ -259,10 +317,16 @@ impl Listing<'_> {
         if a.has("reverse-sort") {
             rows.reverse()
         }
-        Ok(rows)
+        rows
     }
 
-    fn heading(&self, elf: &Elf, file: &[u8], archive: Option<&[u8]>, w: &mut dyn Write) -> Result {
+    fn heading(
+        &self,
+        width: usize,
+        file: &[u8],
+        archive: Option<&[u8]>,
+        w: &mut dyn Write,
+    ) -> Result {
         let path = match archive {
             Some(archive) => [archive, b"[", file, b"]"].concat(),
             None => file.to_vec(),
@@ -276,7 +340,6 @@ impl Listing<'_> {
                 };
                 write!(w, "\n\n{what} from ")?;
                 w.write_all(&path)?;
-                let width = elf.digits();
                 writeln!(
                     w,
                     ":\n\nName                  {:width$}Class        Type         {:width$} Line  Section\n",
@@ -301,10 +364,16 @@ impl Listing<'_> {
         }
     }
 
-    fn columns(&self, elf: &Elf, row: &Row, name: &[u8], w: &mut dyn Write) -> Result {
+    fn columns(
+        &self,
+        elf: &Elf,
+        digits: usize,
+        row: &Row,
+        name: &[u8],
+        w: &mut dyn Write,
+    ) -> Result {
         let s = &row.symbol;
         let class = row.class as char;
-        let digits = elf.digits();
         match self.format {
             Format::Just => w.write_all(name),
             Format::Posix => {
@@ -375,8 +444,13 @@ impl Listing<'_> {
         let a = self.a;
         let kind = if a.has("dynamic") { 11 } else { 2 };
         let table = elf.sections.iter().find(|s| s.kind == kind);
+        let optimized = elf.optimized().filter(|_| !a.has("dynamic"));
+        let digits = match optimized {
+            Some(_) => OPTIMIZED,
+            None => elf.digits(),
+        };
         if table.is_some() || self.format != Format::Sysv {
-            self.heading(elf, file, archive, w)?;
+            self.heading(digits, file, archive, w)?;
         }
         let Some(table) = table else {
             if !a.has("quiet") {
@@ -398,7 +472,26 @@ impl Listing<'_> {
             elf,
             debug: bu_dwarf::Debug::parse(!elf.layout.little, |name| d.get(name)),
         });
-        for row in self.rows(elf, table)? {
+        let mut trouble = Ok(());
+        let rows = match optimized {
+            Some(names) => {
+                let listed = names
+                    .iter()
+                    .filter(|n| n.defined())
+                    .map(|n| n.name)
+                    .collect();
+                let more = self.beyond(elf, table, &listed);
+                let mut rows = self.optimized(names);
+                // A damaged table of the machine code takes nothing from the list of the compiler.
+                match more {
+                    Ok(more) => rows.extend(more),
+                    Err(e) => trouble = Err(e),
+                }
+                self.chosen(rows)
+            }
+            None => self.rows(elf, table)?,
+        };
+        for row in rows {
             if a.has("print-file-name") {
                 if let Some(path) = archive {
                     w.write_all(path)?;
@@ -429,7 +522,7 @@ impl Listing<'_> {
                     v.suffix(&mut name, false)
                 }
             }
-            self.columns(elf, &row, &name, w)?;
+            self.columns(elf, digits, &row, &name, w)?;
             if let Some((path, line)) = lines.as_ref().and_then(|l| l.find(&row)) {
                 write!(w, "\t")?;
                 w.write_all(&path)?;
@@ -437,7 +530,7 @@ impl Listing<'_> {
             }
             writeln!(w)?;
         }
-        Ok(())
+        trouble
     }
 }
 
@@ -508,8 +601,17 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
         heading: format == Format::Bsd && a.0.operands.len() > 1,
         index: a.has("print-armap"),
     };
-    objects(a, w, report, |elf, file, archive, w| {
-        listing.file(elf, file, archive.map(|(path, _)| path), w)
+    let more = a.has("line-numbers") || a.has("synthetic");
+    let parts = if more { Parts::All } else { Parts::Symbols };
+    objects(a, w, (parts, report), |elf, file, archive, w| {
+        match listing.file(elf, file, archive.as_ref().map(|(path, _)| *path), w) {
+            // The other members of an archive are listed all the same.
+            Err(e) if archive.is_some() && e.kind() == ErrorKind::InvalidData => {
+                w.flush()?;
+                tell(&[b"nm: ", file, b": ", e.to_string().as_bytes()].concat())
+            }
+            done => done,
+        }
     })
 }
 

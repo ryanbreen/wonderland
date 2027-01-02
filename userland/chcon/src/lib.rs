@@ -128,7 +128,7 @@ fn usage(err: &mut dyn Write, reason: impl std::fmt::Display) -> u8 {
     1
 }
 
-fn shown(path: &Path) -> String {
+fn shown(path: &Path) -> bu_quote::Quoted {
     diagnostic(path.as_os_str())
 }
 
@@ -293,7 +293,7 @@ pub fn run(args: &[OsString], labels: &mut dyn Labels, out: &mut dyn Write, err:
                 return 0;
             }
             "version" => {
-                let _ = writeln!(out, "{}", bu_diag::version_line(NAME, env!("CARGO_PKG_VERSION")));
+                let _ = writeln!(out, "{}", bu_diag::version_text(NAME, env!("CARGO_PKG_VERSION")));
                 return 0;
             }
             "dereference" => dereference = Some(true),

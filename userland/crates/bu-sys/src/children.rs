@@ -11,7 +11,8 @@ pub struct Child {
     /// The bits of the mode that say the kind, or 0 if the file system leaves
     /// that out.
     pub kind: u32,
-    inode: u64,
+    /// The number of the file, or of the one below it where something is mounted there.
+    pub inode: u64,
 }
 
 /// As many files are found without a search by their number.

@@ -52,14 +52,7 @@ impl Part<'_> {
         !self.gone
     }
     pub fn debugging(&self) -> bool {
-        let n = &self.name;
-        self.flags & ALLOC == 0
-            && (n.starts_with(b".debug")
-                || n.starts_with(b".zdebug")
-                || n.starts_with(b".stab")
-                || n.starts_with(b".gnu.debuglto_.debug_")
-                || n.starts_with(b".gnu.linkonce.wi.")
-                || n == b".gdb_index")
+        crate::load::debugging(&self.name, self.flags)
     }
     fn dwo(&self) -> bool {
         self.name.ends_with(b".dwo")

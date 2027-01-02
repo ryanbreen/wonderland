@@ -137,7 +137,7 @@ fn own_entry(root: Option<&Path>, login: Option<&[u8]>, missing: Kind) -> Result
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             return Err(Kind::Status(15).with(NO_SHADOW));
         }
-        read => read.map_err(|e| format!("cannot open /etc/shadow: {}", ioerr(e)))?,
+        read => read.map_err(|e| format!("cannot open /etc/shadow: {}", bu_diag::file_error(&e)))?,
     };
     Ok(rows(&passwords).into_iter().find(|row| row.len() == 9 && row[0] == user[0]))
 }
@@ -191,7 +191,7 @@ pub fn expiry(args: &Args) -> Result<()> {
                     passwd.arg("-R").arg(root).arg(path(&row[0]));
                 }
                 let error = passwd.exec();
-                return Err(format!("/usr/bin/passwd: {}", ioerr(error)).into());
+                return Err(format!("/usr/bin/passwd: {}", bu_diag::file_error(&error)).into());
             }
             if !told {
                 // The status says enough.
@@ -278,7 +278,7 @@ fn field_value(day: bool, value: &[u8]) -> Result<Vec<u8>> {
     Ok(match value {
         _ if day => edit::expiry(value)?,
         b"-1" => Vec::new(),
-        _ => edit::typed("numeric argument", value)?.to_string().into_bytes(),
+        _ => edit::typed(edit::bad_number, value)?.to_string().into_bytes(),
     })
 }
 fn empty(user: &[u8]) -> Row {

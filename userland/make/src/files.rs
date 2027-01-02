@@ -104,6 +104,8 @@ pub enum Status {
 pub struct Flags {
     /// A rule has it as its target.
     pub target: bool,
+    /// An implicit rule was found for it on the way to another file, so later ones can count on it.
+    pub chained: bool,
     /// The makefile names it, so it cannot be an intermediate file by itself.
     pub mentioned: bool,
     /// It does so in more than a static pattern rule.

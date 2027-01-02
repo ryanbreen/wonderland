@@ -385,6 +385,7 @@ version = "0.1.0"
 name = "bu-accounts"
 version = "0.1.0"
 dependencies = [
+ "bu-messages",
  "bu-sys",
  "bu-syslog",
 ]
@@ -449,6 +450,7 @@ dependencies = [
  "bu-flate",
  "bu-fmt",
  "bu-hash",
+ "bu-io",
  "bu-locale",
  "bu-lzw",
  "bu-mac",
@@ -549,6 +551,7 @@ dependencies = [
 name = "bu-choice"
 version = "0.1.0"
 dependencies = [
+ "bu-messages",
  "bu-quote",
 ]
 
@@ -599,6 +602,7 @@ dependencies = [
  "bu-acl",
  "bu-choice",
  "bu-diag",
+ "bu-messages",
  "bu-quote",
  "bu-sys",
  "bu-walk",
@@ -662,6 +666,7 @@ version = "0.1.0"
 dependencies = [
  "bu-bytes",
  "bu-io",
+ "bu-messages",
  "bu-quote",
  "bu-sys",
 ]
@@ -907,6 +912,7 @@ name = "bu-human"
 version = "0.1.0"
 dependencies = [
  "bu-fmt",
+ "bu-messages",
  "bu-nls",
  "bu-quote",
 ]
@@ -1042,6 +1048,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-languages"
+version = "0.1.0"
+dependencies = [
+ "bu-locale",
+ "bu-messages",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-ldap"
 version = "0.1.0"
 dependencies = [
@@ -1158,6 +1173,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-messages"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-locale",
+ "bu-nls",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-minix"
 version = "0.1.0"
 
@@ -1216,6 +1241,7 @@ name = "bu-opt"
 version = "0.1.0"
 dependencies = [
  "bu-bytes",
+ "bu-messages",
 ]
 
 [[package]]
@@ -1377,6 +1403,7 @@ version = "0.1.0"
 dependencies = [
  "bu-bytes",
  "bu-locale",
+ "bu-messages",
 ]
 
 [[package]]
@@ -1385,6 +1412,7 @@ version = "0.1.0"
 dependencies = [
  "bu-bytes",
  "bu-locale",
+ "bu-messages",
  "bu-sys",
 ]
 
@@ -1492,8 +1520,10 @@ name = "bu-shadow"
 version = "0.1.0"
 dependencies = [
  "bu-accounts",
+ "bu-bytes",
  "bu-crypt",
  "bu-diag",
+ "bu-messages",
  "bu-mount",
  "bu-nls",
  "bu-opt",
@@ -2168,6 +2198,7 @@ dependencies = [
  "bu-choice",
  "bu-copy",
  "bu-diag",
+ "bu-messages",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -3240,6 +3271,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-locale",
+ "bu-messages",
  "bu-opt",
  "bu-sys",
  "locale",
@@ -3351,10 +3383,12 @@ name = "grep"
 version = "0.1.5"
 dependencies = [
  "bu-bytes",
+ "bu-choice",
  "bu-color",
  "bu-diag",
  "bu-io",
  "bu-locale",
+ "bu-messages",
  "bu-nls",
  "bu-opt",
  "bu-pcre",
@@ -4001,6 +4035,7 @@ dependencies = [
  "bu-diag",
  "bu-elf",
  "bu-sys",
+ "getconf",
 ]
 
 [[package]]
@@ -4008,6 +4043,7 @@ name = "less"
 version = "0.1.5"
 dependencies = [
  "bu-pager",
+ "bu-sys",
 ]
 
 [[package]]
@@ -4236,6 +4272,7 @@ dependencies = [
  "bu-diag",
  "bu-human",
  "bu-locale",
+ "bu-messages",
  "bu-nls",
  "bu-opt",
  "bu-quote",
@@ -4542,6 +4579,8 @@ version = "0.1.1"
 dependencies = [
  "bu-bytes",
  "bu-glob",
+ "bu-messages",
+ "bu-nls",
  "bu-sys",
  "bu-time",
 ]
@@ -7676,6 +7715,7 @@ dependencies = [
  "bu-http",
  "bu-inet",
  "bu-locale",
+ "bu-messages",
  "bu-ntlm",
  "bu-pcre",
  "bu-quote",

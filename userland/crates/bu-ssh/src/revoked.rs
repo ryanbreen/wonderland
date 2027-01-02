@@ -150,6 +150,11 @@ fn certificates<'a>(mut part: Fields<'a>, each: &mut dyn FnMut(Entry<'a>)) -> Re
         }
     }
     part.string()?;
+    // Measured: no list can name the number 0, which a certificate without a number has.
+    let serials = |first, last| match first {
+        0 => Err(Error::Wrong("the serial number 0")),
+        _ => Ok(Entry::Serials(authority, first, last)),
+    };
     while !part.0.is_empty() {
         let kind = part.byte()?;
         let mut own = Fields(part.string()?);
@@ -157,7 +162,7 @@ fn certificates<'a>(mut part: Fields<'a>, each: &mut dyn FnMut(Entry<'a>)) -> Re
             SERIALS => {
                 while !own.0.is_empty() {
                     let serial = own.long()?;
-                    each(Entry::Serials(authority, serial, serial));
+                    each(serials(serial, serial)?);
                 }
             }
             RANGE => {
@@ -165,7 +170,7 @@ fn certificates<'a>(mut part: Fields<'a>, each: &mut dyn FnMut(Entry<'a>)) -> Re
                 if first > last {
                     return Err(Error::Wrong("a range that ends before it begins"));
                 }
-                each(Entry::Serials(authority, first, last));
+                each(serials(first, last)?);
             }
             // A number whose bits stand for the serials from the first one on.
             BITS => {
@@ -182,7 +187,7 @@ fn certificates<'a>(mut part: Fields<'a>, each: &mut dyn FnMut(Entry<'a>)) -> Re
                         }
                         (false, Some(from)) => {
                             let last = serial.map_or(u64::MAX, |serial| serial - 1);
-                            each(Entry::Serials(authority, from, last));
+                            each(serials(from, last)?);
                             begun = None;
                         }
                         _ => {}
@@ -497,6 +502,14 @@ mod tests {
         }
         let range = |first: u64, last: u64| [first.to_be_bytes(), last.to_be_bytes()].concat();
         assert!(certificates(RANGE, &range(5, 5)) && !certificates(RANGE, &range(6, 5)));
+        // No list names the number 0, in whatever form.
+        assert!(!certificates(RANGE, &range(0, 5)) && !certificates(SERIALS, &range(5, 0)));
+        let bits = |number: &[u8]| {
+            let mut out = 0u64.to_be_bytes().to_vec();
+            out.string(number);
+            certificates(BITS, &out)
+        };
+        assert!(bits(b"\x02") && !bits(b"\x01"));
         // A text without a line revokes nothing. One that is a part of the mark is no such text.
         for text in ["", "\n", "# one\n\n# two\n"] {
             assert_eq!(holds(text.as_bytes(), &key, None), Ok(false));

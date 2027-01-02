@@ -226,7 +226,7 @@ impl<'a> Tree<'a> {
         if self.options.no_indent {
             return Ok(());
         }
-        write!(out, "{:1$}", "", depth * 2)
+        bu_io::pad(&mut { out }, b' ', depth * 2)
     }
 
     /// One line of text or HTML, and those below it.
@@ -466,9 +466,13 @@ impl<'a> Tree<'a> {
     fn json(&mut self, out: &mut dyn Write, node: Node, contents: Contents) -> io::Result<()> {
         let depth = self.open.len() + 1;
         self.pad(out, depth)?;
-        write!(out, "{{\"type\":\"{}\"", self.kind(&node))?;
+        for part in ["{\"type\":\"", self.kind(&node), "\""] {
+            out.write_all(part.as_bytes())?;
+        }
         for (name, value, number) in self.pairs(&node) {
-            write!(out, ",\"{name}\":")?;
+            for part in [",\"", name, "\":"] {
+                out.write_all(part.as_bytes())?;
+            }
             if number {
                 out.write_all(&value)?;
             } else {

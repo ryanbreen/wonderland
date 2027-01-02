@@ -1,9 +1,16 @@
 //! Words, patterns, and names in the texts of a makefile.
+use bu_messages::{raw, Message};
 use std::{
     collections::HashMap,
     hash::{BuildHasherDefault, Hasher},
     rc::Rc,
 };
+
+/// A name or a text of a makefile, or of the command line, in a message.
+pub fn seen(text: impl AsRef<[u8]>) -> Message {
+    // The original writes all of them as they are, and a recipe writes what it likes to the same terminal.
+    raw(text)
+}
 
 /// A text that many share.
 pub type Str = Rc<[u8]>;
@@ -167,12 +174,18 @@ pub fn replace_words(text: &[u8], pattern: &Pattern, to: &Pattern, out: &mut Vec
             let end = tail.iter().position(|&byte| is_space(byte)).unwrap_or(tail.len());
             let (word, tail) = tail.split_at(end);
             out.extend_from_slice(gap);
-            if word == pattern.before {
-                to.fill(b"%", out);
-            } else {
-                out.extend_from_slice(word);
+            // The pattern can have blanks of its own.
+            let behind = rest[blanks..].strip_prefix(&pattern.before[..]);
+            match behind.filter(|behind| behind.first().is_none_or(|&byte| is_space(byte))) {
+                Some(behind) => {
+                    to.fill(b"%", out);
+                    rest = behind;
+                }
+                None => {
+                    out.extend_from_slice(word);
+                    rest = tail;
+                }
             }
-            rest = tail;
         }
         if text.is_empty() && pattern.before.is_empty() {
             to.fill(b"%", out);
@@ -287,12 +300,17 @@ pub fn collapse_references(line: &[u8]) -> std::borrow::Cow<'_, [u8]> {
 /// Drop what a `#` begins outside of references. A backslash in front of it keeps it, and
 /// quotes other backslashes there.
 pub fn without_comment(text: &[u8]) -> std::borrow::Cow<'_, [u8]> {
-    if bu_bytes::find_byte(text, b'#').is_none() {
+    before(text, b"#")
+}
+
+/// What stands before the first of these bytes outside of references, where a backslash keeps one.
+pub fn before<'a>(text: &'a [u8], stops: &[u8]) -> std::borrow::Cow<'a, [u8]> {
+    if !text.iter().any(|byte| stops.contains(byte)) {
         return text.into();
     }
     let mut out = Vec::with_capacity(text.len());
     let mut from = 0;
-    while let Some(at) = find_outside(&text[from..], |_, byte| byte == b'#') {
+    while let Some(at) = find_outside(&text[from..], |_, byte| stops.contains(&byte)) {
         let at = from + at;
         let slashes = slashes_before(&text[from..at], at - from);
         out.extend_from_slice(&text[from..at - slashes]);
@@ -300,7 +318,7 @@ pub fn without_comment(text: &[u8]) -> std::borrow::Cow<'_, [u8]> {
         if slashes % 2 == 0 {
             return out.into();
         }
-        out.push(b'#');
+        out.push(text[at]);
         from = at + 1;
     }
     out.extend_from_slice(&text[from..]);

@@ -28,7 +28,7 @@ pub enum Align {
 }
 impl Align {
     pub fn read(word: &OsStr) -> std::result::Result<Self, String> {
-        let name = bu_choice::choose("--align", word, &[&["none"], &["cylinder"], &["minimal"], &["optimal"]])?;
+        let name = bu_choice::choose("--align", word, &[&["none"], &["cylinder"], &["minimal"], &["optimal"]]).map_err(|why| why.lossy())?;
         Ok(match name {
             "none" => Self::None,
             "cylinder" => Self::Cylinder,

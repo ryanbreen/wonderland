@@ -62,11 +62,13 @@ pub mod edit;
 pub mod functions;
 pub mod kinds;
 pub mod layout;
+pub mod load;
 pub mod names;
 mod screen;
 mod tables;
 pub mod targets;
 pub mod versions;
+pub use bu_ar::lto;
 pub use layout::Layout;
 use layout::{file, program, section};
 pub use tables::*;
@@ -242,6 +244,12 @@ impl<'a> Elf<'a> {
             }
         }
         Ok(symbols)
+    }
+    /// The names that an unlinked object has for link-time optimization, if it has any.
+    pub fn optimized(&self) -> Option<Vec<bu_ar::lto::Name<'a>>> {
+        let sections = self.sections.iter().filter(|s| bu_ar::lto::holds(s.name));
+        let sections: Vec<_> = sections.map(|s| (s.name, s.data)).collect();
+        bu_ar::lto::names(&sections).filter(|_| self.kind == 1)
     }
     /// One symbol of a table, by its index.
     fn symbol(&self, s: &Section<'a>, index: usize) -> Result<Symbol<'a>> {

@@ -173,6 +173,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         .filter_map(std::env::var_os)
         .find(|v| !v.is_empty())
         .is_none_or(|v| v == "C" || v == "POSIX");
+    let mut buffer = vec![0u8; 128 * 1024];
     let result = bu_diag::stdout(|out| {
         let mut print = |counts: [u128; 5], label: Option<&OsStr>| -> io::Result<()> {
             let mut sep = "";
@@ -208,7 +209,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let (values, error) = match file {
                 Ok(mut f) => {
                     let passed = if bytes_only { pass(&mut f) } else { 0 };
-                    let (mut counts, error) = count(f, single_byte, show);
+                    let (mut counts, error) = count(f, single_byte, show, &mut buffer);
                     counts[3] += u128::from(passed);
                     (counts, error)
                 }
@@ -225,7 +226,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
             if let Some(e) = error {
                 let label = if implicit {
-                    "'standard input'".to_owned()
+                    "'standard input'".into()
                 } else {
                     bu_diag::input_name(name)
                 };
@@ -403,6 +404,7 @@ fn count(
     mut input: impl Read,
     single_byte: bool,
     show: [bool; 5],
+    buf: &mut [u8],
 ) -> ([u128; 5], Option<io::Error>) {
     let mut counter = Counter {
         lines: 0,
@@ -415,7 +417,6 @@ fn count(
         show,
     };
     let mut total = 0u64;
-    let mut buf = vec![0u8; 128 * 1024];
     let mut carry = 0;
     let mut error = None;
     // Newlines and bytes are the same in every encoding.

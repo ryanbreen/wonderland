@@ -1,0 +1,413 @@
+# Korean messages of Wonderland: useradd.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: ko\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "missing account cleanup status"
+msgstr "계정 정리의 상태가 없음"
+
+msgid "account cleanup failed"
+msgstr "계정 정리 실패"
+
+msgid "%s: options %s and %s conflict"
+msgstr "%s: 옵션 %s 및 %s 함께 쓸 수 없음"
+
+msgid "options -D and a login conflict"
+msgstr "옵션 -D와 사용자 이름은 함께 쓸 수 없음"
+
+msgid "%s: invalid field '%s'"
+msgstr "%s: 필드 ‘%s’ 잘못됨"
+
+msgid "unsafe %s"
+msgstr "%s 안전하지 않음"
+
+msgid "%s: -K requires KEY=VALUE"
+msgstr "%s: -K에는 이름=값 이 필요함"
+
+msgid "-K %s is not supported"
+msgstr "-K %s 지원하지 않음"
+
+msgid "configuration error - unknown item '%s' (notify administrator)"
+msgstr "설정 오류 - 알 수 없는 항목 ‘%s’ (관리자에게 알리십시오)"
+
+msgid "invalid %s '%s'"
+msgstr "%s 잘못됨: ‘%s’"
+
+msgid "configuration error - cannot parse %s value: '%s'"
+msgstr "설정 오류 - %s 값을 해석할 수 없음: ‘%s’"
+
+msgid "ID reserved or already in use"
+msgstr "ID가 예약되었거나 이미 사용 중임"
+
+msgid "%s: Can't get unique UID (no more available UIDs)"
+msgstr "%s: 고유한 UID를 찾을 수 없음 (남은 UID 없음)"
+
+msgid "%s: Can't get unique GID (no more available GIDs)"
+msgstr "%s: 고유한 GID를 찾을 수 없음 (남은 GID 없음)"
+
+msgid "%s: invalid user ID '%s'"
+msgstr "%s: 사용자 ID ‘%s’ 잘못됨"
+
+msgid "%s: invalid group ID '%s'"
+msgstr "%s: 그룹 ID ‘%s’ 잘못됨"
+
+msgid "%s: invalid numeric argument '%s'"
+msgstr "%s: 숫자 ‘%s’ 잘못됨"
+
+msgid "%s: invalid comment '%s'"
+msgstr "%s: 설명 ‘%s’ 잘못됨"
+
+msgid "%s: invalid date '%s'"
+msgstr "%s: 날짜 ‘%s’ 잘못됨"
+
+msgid "%s: Warning: missing or non-executable shell '%s'"
+msgstr "%s: 경고: 셸 ‘%s’ 없거나 실행할 수 없음"
+
+msgid "WARNING: --badname is deprecated and will be removed"
+msgstr "경고: --badname은 곧 없어짐"
+
+msgid "%s: invalid user name '%s': use --badname to ignore"
+msgstr "%s: 사용자 이름 ‘%s’ 잘못됨: --badname을 쓰면 허용됨"
+
+msgid "%s: invalid user name '%s'"
+msgstr "%s: 사용자 이름 ‘%s’ 잘못됨"
+
+msgid "%s: Can't get unique subordinate UID range"
+msgstr "%s: 고유한 하위 UID 범위를 찾을 수 없음"
+
+msgid "%s: Can't get unique subordinate GID range"
+msgstr "%s: 고유한 하위 GID 범위를 찾을 수 없음"
+
+msgid "%s: %s flag is only allowed with the %s flag"
+msgstr "%s: %s 옵션은 %s 옵션과만 쓸 수 있음"
+
+msgid "cannot create directory %s: %s"
+msgstr "디렉터리 %s 만들 수 없음: %s"
+
+msgid "warning: the home directory %s already exists."
+msgstr "경고: 홈 디렉터리 %s 이미 있음."
+
+msgid "Not copying any file from skel directory into it."
+msgstr "견본 디렉터리에서 파일을 복사하지 않음."
+
+msgid "the failed logins of the ID were not cleared: %s"
+msgstr "ID의 로그인 실패 횟수를 되돌리지 못함: %s"
+
+msgid "%s: warning: %s"
+msgstr "%s: 경고: %s"
+
+msgid "%s: shadow passwords required for -e"
+msgstr "%s: -e에는 섀도 암호가 필요함"
+
+msgid "%s: shadow passwords required for -f"
+msgstr "%s: -f에는 섀도 암호가 필요함"
+
+msgid "%s: UID %lu is not unique"
+msgstr "%s: UID %lu 고유하지 않음"
+
+msgid "%s: can't create user"
+msgstr "%s: 사용자를 만들 수 없음"
+
+msgid "%s warning: %s's uid %d is greater than SYS_UID_MAX %d"
+msgstr "%1$s 경고: %2$s의 UID %3$d: SYS_UID_MAX %4$d보다 큼"
+
+msgid "%s warning: %s's uid %d outside of the UID_MIN %d and UID_MAX %d range."
+msgstr "%1$s 경고: %2$s의 UID %3$d: UID_MIN %4$d ~ UID_MAX %5$d 범위를 벗어남."
+
+msgid "%s: group %s exists - if you want to add this user to that group, use -g."
+msgstr "%s: 그룹 %s 있음 - 사용자를 그 그룹에 넣으려면 -g를 쓰십시오."
+
+msgid "%s: can't create group"
+msgstr "%s: 그룹을 만들 수 없음"
+
+msgid "%s: can't create subordinate user IDs"
+msgstr "%s: 하위 사용자 ID를 만들 수 없음"
+
+msgid "%s: can't create subordinate group IDs"
+msgstr "%s: 하위 그룹 ID를 만들 수 없음"
+
+msgid "%s: Permission denied."
+msgstr "%s: 접근이 거부됨."
+
+msgid "%s: cannot lock %s; try again later."
+msgstr "%s: %s 잠글 수 없음. 나중에 다시 시도하십시오."
+
+msgid "invalid number"
+msgstr "숫자가 잘못됨"
+
+msgid "invalid name"
+msgstr "이름이 잘못됨"
+
+msgid "%s: invalid group name '%s'"
+msgstr "%s: 그룹 이름 ‘%s’ 잘못됨"
+
+msgid "%s: invalid base directory '%s'"
+msgstr "%s: 기준 디렉터리 ‘%s’ 잘못됨"
+
+msgid "%s: invalid home directory '%s'"
+msgstr "%s: 홈 디렉터리 ‘%s’ 잘못됨"
+
+msgid "%s: invalid shell '%s'"
+msgstr "%s: 셸 ‘%s’ 잘못됨"
+
+msgid "invalid skeleton directory '%s'"
+msgstr "견본 디렉터리 ‘%s’ 잘못됨"
+
+msgid "choose one root"
+msgstr "루트 디렉터리를 하나만 주십시오"
+
+msgid "%s: cannot access chroot directory %s: %s"
+msgstr "%s: chroot 디렉터리 %s에 접근할 수 없음: %s"
+
+msgid "%s: -Z cannot be used with --prefix"
+msgstr "%s: -Z는 --prefix와 함께 쓸 수 없음"
+
+msgid "%s: -Z requires SELinux enabled kernel"
+msgstr "%s: -Z에는 SELinux가 있는 커널이 필요함"
+
+msgid "Create an account, locked unless -p gives a password."
+msgstr "계정을 만듭니다. -p로 암호를 주지 않으면 잠깁니다."
+
+msgid "Create the home from the skeleton."
+msgstr "견본에서 홈 디렉터리를 만듦."
+
+msgid "Set the login shell."
+msgstr "로그인 셸을 설정."
+
+msgid "Set comma-separated supplementary groups."
+msgstr "보조 그룹을 쉼표로 나누어 설정."
+
+msgid "Select the user ID."
+msgstr "사용자 ID를 고름."
+
+msgid "Set the home path."
+msgstr "홈 디렉터리의 경로를 설정."
+
+msgid "Allocate in the system ID range."
+msgstr "ID를 시스템 범위에서 가져옴."
+
+msgid "Set the account comment."
+msgstr "계정 설명을 설정."
+
+msgid "Select a primary group."
+msgstr "주 그룹을 고름."
+
+msgid "Set the expiry day or clear with -1."
+msgstr "만료일을 설정하거나 -1로 없앰."
+
+msgid "Leave the filesystem unchanged."
+msgstr "파일 시스템을 바꾸지 않음."
+
+msgid "Edit a caller-owned offline database."
+msgstr "쓰이지 않는 자체 데이터베이스를 편집."
+
+msgid "Create a same-named private group."
+msgstr "같은 이름의 개인 그룹을 만듦."
+
+msgid "Resolve account paths under DIR."
+msgstr "계정 경로를 ‘DIR’ 아래에서 찾음."
+
+msgid "Use the default group and create none."
+msgstr "기본 그룹을 쓰고 만들지 않음."
+
+msgid "Accept a user ID that is in use, with -u."
+msgstr "-u에서 이미 쓰이는 사용자 ID도 받아들임."
+
+msgid "Set the password field."
+msgstr "암호 필드를 설정."
+
+msgid "Set the days from password expiry to a locked account."
+msgstr "암호가 만료된 뒤 계정이 잠길 때까지의 날 수를 설정."
+
+msgid "Put the home in DIR."
+msgstr "홈 디렉터리를 ‘DIR’ 안에 둠."
+
+msgid "Take the files of a new home from DIR, with -m."
+msgstr "-m에서 새 홈 디렉터리의 파일을 ‘DIR’에서 가져옴."
+
+msgid "Replace a setting of login.defs."
+msgstr "login.defs의 설정 하나를 바꿈."
+
+msgid "Keep the count of failed logins of the user ID."
+msgstr "사용자 ID의 로그인 실패 횟수를 남겨 둠."
+
+msgid "Give a system account subordinate IDs too."
+msgstr "시스템 계정에도 하위 ID를 줌."
+
+msgid "Print the defaults, or change them with -b, -e, -f, -g, and -s."
+msgstr "기본값을 표시하거나 -b, -e, -f, -g, -s로 바꿈."
+
+msgid "Refused: there is no SELinux."
+msgstr "거부됨: SELinux 없음."
+
+msgid "Accept a name that new accounts do not get."
+msgstr "새 계정이 받지 않는 이름을 받아들임."
+
+msgid "Print the program version."
+msgstr "프로그램 버전을 표시."
+
+msgid "Show usage."
+msgstr "사용법을 표시."
+
+msgid "%s, so the name or the ID can be another account's too"
+msgstr "%s, 그래서 그 이름이나 ID를 다른 계정도 가졌을 수 있음"
+
+msgid "invalid root"
+msgstr "루트 디렉터리가 잘못됨"
+
+msgid "unsafe root directory"
+msgstr "루트 디렉터리가 안전하지 않음"
+
+msgid "%s has more than one entry of '%s', which %s can repair"
+msgstr "%s에 ‘%s’ 항목이 여럿임. %s 명령이 고칠 수 있음"
+
+msgid "invalid field in the %s entry of '%s'"
+msgstr "%s의 항목 ‘%s’에 잘못된 필드가 있음"
+
+msgid "%s: group '%s' does not exist"
+msgstr "%s: 그룹 ‘%s’ 없음"
+
+msgid "%s: user '%s' does not exist"
+msgstr "%s: 사용자 ‘%s’ 없음"
+
+msgid "%s: group '%s' already exists"
+msgstr "%s: 그룹 ‘%s’ 이미 있음"
+
+msgid "%s: user '%s' already exists"
+msgstr "%s: 사용자 ‘%s’ 이미 있음"
+
+msgid "%s takes the name out"
+msgstr "%s 명령이 그 이름을 없앰"
+
+msgid "only gshadow has that group, and grpconv takes it out"
+msgstr "그 그룹은 gshadow에만 있으며 grpconv가 그것을 없앰"
+
+msgid "group '%s' still names '%s', and the account would get its rights; %s"
+msgstr "그룹 ‘%s’에 아직 ‘%s’ 이름이 있어 계정이 그 권한을 얻게 됨. %s"
+
+msgid "missing original database"
+msgstr "원래 데이터베이스가 없음"
+
+msgid "account database changed"
+msgstr "계정 데이터베이스가 바뀜"
+
+msgid "invalid home"
+msgstr "홈 디렉터리가 잘못됨"
+
+msgid "unsafe mail directory"
+msgstr "메일 디렉터리가 안전하지 않음"
+
+msgid "the saved files are not those that the account journal lists"
+msgstr "저장한 파일이 계정 기록의 목록과 다름"
+
+msgid "cannot acquire %s: %s"
+msgstr "%s 가져올 수 없음: %s"
+
+msgid "cannot replace lock %s: %s"
+msgstr "잠금 %s 바꿀 수 없음: %s"
+
+msgid "lock %s is not a file"
+msgstr "잠금 %s 파일이 아님"
+
+msgid "existing lock file %s without a PID"
+msgstr "있는 잠금 파일 %s에 PID가 없음"
+
+msgid "existing lock file %s with an invalid PID '%s'"
+msgstr "있는 잠금 파일 %s의 PID ‘%s’ 잘못됨"
+
+msgid "lock %s already used by PID %lu"
+msgstr "잠금 %s 이미 PID %lu 프로세스가 사용 중임"
+
+msgid "%s changed in the meantime"
+msgstr "%s 그사이에 바뀜"
+
+msgid "%s is not as it was written"
+msgstr "%s 쓴 것과 다름"
+
+msgid "the old %s is not kept as %s: %s"
+msgstr "이전 %s 파일이 %s(으)로 저장되지 않음: %s"
+
+msgid "a lock file of a lost edit is missing"
+msgstr "잃어버린 편집의 잠금 파일이 없음"
+
+msgid "%s changed after a lost edit"
+msgstr "%s 잃어버린 편집 뒤에 바뀜"
+
+msgid "%s is not as it was restored"
+msgstr "%s 되돌린 것과 다름"
+
+msgid "the saved copy of %s is missing"
+msgstr "%s의 저장한 복사본이 없음"
+
+msgid "%s is not the same as its saved copy"
+msgstr "%s 저장한 복사본과 다름"
+
+msgid "the account journal does not have one state file"
+msgstr "계정 기록에 상태 파일이 정확히 하나가 아님"
+
+msgid "the account journal is not a directory"
+msgstr "계정 기록이 디렉터리가 아님"
+
+msgid "%s; the account journal is in %s"
+msgstr "%s. 계정 기록은 %s에 있음"
+
+msgid "unsafe %s ownership, type, link count, or mode"
+msgstr "%s의 소유자, 종류, 링크 수, 또는 모드가 안전하지 않음"
+
+msgid "root required"
+msgstr "root 권한이 필요함"
+
+msgid "password lock changed during open"
+msgstr "여는 동안 암호 잠금이 바뀜"
+
+msgid "account database changed during open"
+msgstr "여는 동안 계정 데이터베이스가 바뀜"
+
+msgid "failed to restore %s: %s"
+msgstr "%s 되돌리지 못함: %s"
+
+msgid "invalid account file"
+msgstr "계정 파일이 잘못됨"
+
+msgid "cannot check processes: %s"
+msgstr "프로세스를 확인할 수 없음: %s"
+
+msgid "skeleton nesting exceeds 64 directories"
+msgstr "견본이 디렉터리 64단계보다 깊음"
+
+msgid "unsafe skeleton directory"
+msgstr "견본 디렉터리가 안전하지 않음"
+
+msgid "unsafe skeleton entry"
+msgstr "견본에 안전하지 않은 항목이 있음"
+
+msgid "special files in a skeleton are refused"
+msgstr "견본의 특수 파일을 거부함"
+
+msgid "no record of this in the auth log: %s"
+msgstr "인증 로그에 이 기록이 없음: %s"
+
+msgid "unsafe home parent"
+msgstr "상위 홈 디렉터리가 안전하지 않음"
+
+msgid "OPTIONS"
+msgstr "옵션"
+
+msgid "LOGIN"
+msgstr "계정"
+
+msgid "PATH"
+msgstr "경로"
+
+msgid "DATE"
+msgstr "날짜"
+
+msgid "HASH"
+msgstr "해시"
+
+msgid "DAYS"
+msgstr "일수"

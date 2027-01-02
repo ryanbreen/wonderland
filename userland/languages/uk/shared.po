@@ -1,0 +1,320 @@
+# Ukrainian messages of Wonderland: what all commands have in common, and the C library.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: uk\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "write error"
+msgstr "помилка запису"
+
+msgid "Try '%s --help' for more information."
+msgstr "«%s --help» показує докладніші відомості."
+
+msgid "invalid argument %s for %s"
+msgstr "неправильний аргумент %s для %s"
+
+msgid "ambiguous argument %s for %s"
+msgstr "неоднозначний аргумент %s для %s"
+
+msgid "Valid arguments are:"
+msgstr "Можливі аргументи:"
+
+msgid "`"
+msgstr "«"
+
+msgid "'"
+msgstr "»"
+
+msgid "Operation not permitted"
+msgstr "Дію не дозволено"
+
+msgid "No such file or directory"
+msgstr "Немає такого файлу або каталогу"
+
+msgid "No such process"
+msgstr "Немає такого процесу"
+
+msgid "Interrupted system call"
+msgstr "Системний виклик перервано"
+
+msgid "Input/output error"
+msgstr "Помилка введення-виведення"
+
+msgid "No such device or address"
+msgstr "Немає такого пристрою або адреси"
+
+msgid "Argument list too long"
+msgstr "Занадто довгий список аргументів"
+
+msgid "Exec format error"
+msgstr "Неправильний формат виконуваного файлу"
+
+msgid "Bad file descriptor"
+msgstr "Неправильний дескриптор файлу"
+
+msgid "No child processes"
+msgstr "Немає дочірніх процесів"
+
+msgid "Resource temporarily unavailable"
+msgstr "Ресурс тимчасово недоступний"
+
+msgid "Cannot allocate memory"
+msgstr "Не вдається виділити пам'ять"
+
+msgid "Permission denied"
+msgstr "Відмовлено в доступі"
+
+msgid "Bad address"
+msgstr "Неправильна адреса"
+
+msgid "Block device required"
+msgstr "Потрібен блоковий пристрій"
+
+msgid "Device or resource busy"
+msgstr "Пристрій або ресурс зайнято"
+
+msgid "File exists"
+msgstr "Файл уже існує"
+
+msgid "Invalid cross-device link"
+msgstr "Неправильне посилання між пристроями"
+
+msgid "No such device"
+msgstr "Немає такого пристрою"
+
+msgid "Not a directory"
+msgstr "Це не каталог"
+
+msgid "Is a directory"
+msgstr "Це каталог"
+
+msgid "Invalid argument"
+msgstr "Неправильний аргумент"
+
+msgid "Too many open files in system"
+msgstr "Забагато відкритих файлів у системі"
+
+msgid "Too many open files"
+msgstr "Забагато відкритих файлів"
+
+msgid "Inappropriate ioctl for device"
+msgstr "ioctl не підходить для пристрою"
+
+msgid "Text file busy"
+msgstr "Файл програми зайнято"
+
+msgid "File too large"
+msgstr "Файл завеликий"
+
+msgid "No space left on device"
+msgstr "На пристрої немає місця"
+
+msgid "Illegal seek"
+msgstr "Зсув у файлі неможливий"
+
+msgid "Read-only file system"
+msgstr "Файлова система лише для читання"
+
+msgid "Too many links"
+msgstr "Забагато посилань"
+
+msgid "Broken pipe"
+msgstr "Канал без читача"
+
+msgid "Numerical argument out of domain"
+msgstr "Числовий аргумент поза областю визначення"
+
+msgid "Numerical result out of range"
+msgstr "Числовий результат поза діапазоном"
+
+msgid "Resource deadlock avoided"
+msgstr "Взаємному блокуванню запобігли"
+
+msgid "File name too long"
+msgstr "Занадто довге ім'я файлу"
+
+msgid "No locks available"
+msgstr "Немає доступних блокувань"
+
+msgid "Function not implemented"
+msgstr "Функції немає"
+
+msgid "Directory not empty"
+msgstr "Каталог не порожній"
+
+msgid "Too many levels of symbolic links"
+msgstr "Забагато рівнів символьних посилань"
+
+msgid "Device not a stream"
+msgstr "Пристрій не є потоком"
+
+msgid "Protocol error"
+msgstr "Помилка протоколу"
+
+msgid "Value too large for defined data type"
+msgstr "Значення завелике для типу даних"
+
+msgid "Invalid or incomplete multibyte or wide character"
+msgstr "Неправильний або неповний багатобайтовий символ"
+
+msgid "Too many users"
+msgstr "Забагато користувачів"
+
+msgid "Socket operation on non-socket"
+msgstr "Дія сокета не з сокетом"
+
+msgid "Message too long"
+msgstr "Занадто довге повідомлення"
+
+msgid "Protocol not available"
+msgstr "Протокол недоступний"
+
+msgid "Protocol not supported"
+msgstr "Протокол не підтримується"
+
+msgid "Socket type not supported"
+msgstr "Тип сокета не підтримується"
+
+msgid "Operation not supported"
+msgstr "Дія не підтримується"
+
+msgid "Protocol family not supported"
+msgstr "Сімейство протоколів не підтримується"
+
+msgid "Address family not supported by protocol"
+msgstr "Сімейство адрес не підтримується протоколом"
+
+msgid "Address already in use"
+msgstr "Адреса вже використовується"
+
+msgid "Cannot assign requested address"
+msgstr "Не вдається призначити потрібну адресу"
+
+msgid "Network is down"
+msgstr "Мережу вимкнено"
+
+msgid "Network is unreachable"
+msgstr "Мережа недоступна"
+
+msgid "Network dropped connection on reset"
+msgstr "Мережа розірвала з'єднання під час скидання"
+
+msgid "Connection reset by peer"
+msgstr "З'єднання скинуто іншою стороною"
+
+msgid "No buffer space available"
+msgstr "Немає місця в буферах"
+
+msgid "Transport endpoint is already connected"
+msgstr "Сокет уже з'єднано"
+
+msgid "Transport endpoint is not connected"
+msgstr "Сокет не з'єднано"
+
+msgid "Connection timed out"
+msgstr "Час очікування з'єднання минув"
+
+msgid "Connection refused"
+msgstr "У з'єднанні відмовлено"
+
+msgid "Host is down"
+msgstr "Вузол вимкнено"
+
+msgid "No route to host"
+msgstr "Немає маршруту до вузла"
+
+msgid "Operation already in progress"
+msgstr "Дія вже виконується"
+
+msgid "Operation now in progress"
+msgstr "Дія зараз виконується"
+
+msgid "Stale file handle"
+msgstr "Застаріле посилання на файл"
+
+msgid "Disk quota exceeded"
+msgstr "Перевищено дискову квоту"
+
+msgid "No medium found"
+msgstr "Носія не знайдено"
+
+msgid "Wrong medium type"
+msgstr "Неправильний тип носія"
+
+msgid "Operation canceled"
+msgstr "Дію скасовано"
+
+msgid "Hangup"
+msgstr "Розрив лінії"
+
+msgid "Interrupt"
+msgstr "Переривання"
+
+msgid "Quit"
+msgstr "Вихід"
+
+msgid "Illegal instruction"
+msgstr "Недопустима інструкція"
+
+msgid "Trace/breakpoint trap"
+msgstr "Точка зупину"
+
+msgid "Aborted"
+msgstr "Аварійне завершення"
+
+msgid "Bus error"
+msgstr "Помилка шини"
+
+msgid "Floating point exception"
+msgstr "Помилка обчислень з рухомою комою"
+
+msgid "Killed"
+msgstr "Убито"
+
+msgid "Segmentation fault"
+msgstr "Помилка сегментації"
+
+msgid "Alarm clock"
+msgstr "Будильник"
+
+msgid "Terminated"
+msgstr "Завершено"
+
+msgid "User defined signal 1"
+msgstr "Сигнал користувача 1"
+
+msgid "User defined signal 2"
+msgstr "Сигнал користувача 2"
+
+msgid "Stack fault"
+msgstr "Помилка стека"
+
+msgid "CPU time limit exceeded"
+msgstr "Перевищено час процесора"
+
+msgid "File size limit exceeded"
+msgstr "Перевищено розмір файлу"
+
+msgid "Virtual timer expired"
+msgstr "Час віртуального таймера минув"
+
+msgid "Profiling timer expired"
+msgstr "Час таймера профілювання минув"
+
+msgid "I/O possible"
+msgstr "Можливе введення-виведення"
+
+msgid "Power failure"
+msgstr "Збій живлення"
+
+msgid "Bad system call"
+msgstr "Неправильний системний виклик"
+
+msgid "Unknown signal"
+msgstr "Невідомий сигнал"
+
+msgid "POLL"
+msgstr "POLL"

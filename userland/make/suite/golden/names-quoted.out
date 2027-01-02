@@ -1,0 +1,26 @@
+== 
+first one:::
+== all
+made near
+made far
+made out/b
+x.o:x.c:out/b:
+made out/c
+y.o:y.c:out/c:
+made c\|d
+z.o:z.c y.c:c\|d:
+make: *** No rule to make target 'a\|b', needed by 'all'.  Stop.
+== y.o
+made out/c
+y.o:y.c:out/c:
+== semi
+made p;q
+made r\;s
+semi:p;q r\;s::
+== slash
+made a\
+made b\ c
+slash:a\ b\ c::
+== sign
+made a\#b
+sign:a\#b::

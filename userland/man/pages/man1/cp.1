@@ -94,6 +94,13 @@ directories around it their attributes, copies nothing more, and ends.
 .B \-\-debug
 Report each operation as -v does, say which files were skipped, and add how the contents
 were copied. With --debug this cp copies with plain reads and writes, so that line always says no.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_MESSAGES ", " LANG ", " LANGUAGE
+The first of LC_ALL, LC_MESSAGES, and LANG that is not empty names the language of messages and of
+\-\-help. LANGUAGE can then name several, as in de:fr, and they are tried in turn. Messages are in English
+in C, POSIX, C.UTF\-8, and English, and where no translation is installed. \-\-version and this page are
+always in English.
 .SH LIMITS
 A directory cannot be copied into itself: everything but the new copy is
 copied, and then cp reports the problem and ends with status 1. If the

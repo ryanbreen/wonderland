@@ -1,0 +1,12 @@
+
+
+Symbols from optimized.o:
+
+Name                  Value   Class        Type         Size     Line  Section
+
+elsewhere           |        |   U  |                  |        |     |
+other               |        |   U  |                  |        |     |
+code                |00000000|   T  |                  |        |     |
+data                |00000000|   D  |                  |        |     |
+loose               |00000000|   W  |                  |        |     |
+zero                |00000000|   B  |                  |        |     |

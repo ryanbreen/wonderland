@@ -44,8 +44,8 @@ sort stops with status two. The budget counts the text, the
 keys of -V and of keys with -d, -f, or -i, the weights of text in the order of a
 language, and 44 bytes for each record. Records
 beyond it go to temporary runs. Without -S, the budget is 12% of the memory of
-the machine for regular files, which limit it by their size, and 8 MiB when an
-input is anything else. With less memory than that, sort writes temporary runs
+the machine, and up to 25% on Linux and Breenix while twice as much is free. Sort takes only what
+its input needs of it. With less memory than that, sort writes temporary runs
 sooner.
 .TP
 .B \-y[N]

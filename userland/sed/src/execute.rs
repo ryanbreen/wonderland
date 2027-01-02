@@ -272,7 +272,7 @@ pub fn run(
                 }
                 Action::Simple('d' | 'D') => {
                     if matches!(cmd.action, Action::Simple('D')) {
-                        if let Some(i) = space.text[start..].iter().position(|&b| b == sep) {
+                        if let Some(i) = bu_regex::find_byte(&space.text[start..], sep) {
                             start += i + 1;
                             pc = 0;
                             if config.debug {
@@ -329,7 +329,7 @@ pub fn run(
                 }
                 Action::Number('l', width) => out.print(
                     &Record::new(ByteString(
-                        replace::list(&space.text, width.unwrap_or(config.width), sep).into_bytes(),
+                        replace::list(&space.text, width.unwrap_or(config.width), sep),
                     )),
                     false,
                 )?,

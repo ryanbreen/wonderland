@@ -1,0 +1,27 @@
+== before
+other b.o from b.F
+mod m.mod
+q b.q
+== after
+mod m.mod
+q b.q
+own b.o from b.F m.mod
+own c.o from c.F m.mod
+== three jobs
+mod m.mod
+q b.q
+own b.o from b.F m.mod
+== its own
+y b.y
+r b.r
+own b.p
+rm b.y
+== words
+  Trying implicit prerequisite 'b.F'.
+  Trying rule prerequisite 'm.mod'.
+  Trying implicit prerequisite 'b.F'.
+  Trying rule prerequisite 'm.mod'.
+   Trying implicit prerequisite 'm.src'.
+  Trying implicit prerequisite 'b.F'.
+  Trying rule prerequisite 'm.mod'.
+  'm.mod' ought to exist.

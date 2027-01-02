@@ -172,7 +172,7 @@ use std::{
     os::unix::ffi::OsStrExt,
     path::Path,
 };
-fn quote(p: &Path) -> String {
+fn quote(p: &Path) -> bu_quote::Quoted {
     bu_quote::diagnostic(p)
 }
 fn confirm(question: String) -> bool {

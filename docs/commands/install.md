@@ -4,7 +4,7 @@
 
 Copy files with selected permissions and ownership.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 48 of its [50 test cases](../../userland/install/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 48 of its [52 test cases](../../userland/install/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -50,6 +50,11 @@ Install a file with mode 755 unless another mode is given. In directory mode eve
 
 - **`--debug`**\
   Report each operation as `-v` does, and add how the contents were copied. With `--debug` install copies with plain reads and writes, so that line always says no.
+
+## Environment
+
+- **`LC_ALL`**, **`LC_MESSAGES`**, **`LANG`**, **`LANGUAGE`**\
+  The first of `LC_ALL`, `LC_MESSAGES`, and LANG that is not empty names the language of messages and of `--help`. LANGUAGE can then name several, as in de:fr, and they are tried in turn. Messages are in English in C, POSIX, C.UTF-8, and English, and where no translation is installed. `--version` and this page are always in English.
 
 ## Limits
 

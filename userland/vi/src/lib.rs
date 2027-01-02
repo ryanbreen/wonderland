@@ -834,7 +834,11 @@ fn wait_with_jobs(
 fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
     let mut previous = Vec::<Vec<u8>>::new();
     let mut ring = false;
-    let mut drawn_at = None;
+    let mut drawn = false;
+    // Since when there is something that is not drawn yet.
+    let mut behind = None;
+    // Whether that is the text, and not only the line that is being typed.
+    let mut stale = false;
     let mut unkept = false;
     let mut started = false;
     // Where the cursor was drawn, if nothing but a timer had its turn since.
@@ -865,13 +869,18 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             _ => None,
         };
         // With more keys to come, a few screens a second are enough.
-        let recent = drawn_at.is_some_and(|at: Instant| at.elapsed() < SHOWN_FOR);
+        let late = behind.is_some_and(|since: Instant| since.elapsed() >= SHOWN_FOR);
         let mut early = None;
-        if recent && parts.screen.is_some() && !parts.decoder.in_paste() {
+        if drawn && !late && parts.screen.is_some() && !parts.decoder.in_paste() {
             let input = console.input(parts, Duration::ZERO, vi.key_patience())?;
             early = Some(input).filter(|input| *input != Input::Timeout);
         }
-        let skips = matches!(early, Some(Input::Key(_))) && vi.skip_frame();
+        let asks = vi.asking.is_some();
+        // The text shows before a line that is typed over it.
+        let waits = !(asks && stale);
+        let skips = waits && matches!(&early, Some(Input::Key(key)) if vi.skip_frame(key));
+        stale = skips && !asks;
+        behind = skips.then(|| behind.unwrap_or_else(Instant::now));
         if early.is_none() && parts.screen.is_some() && !parts.decoder.in_paste() {
             let mut said = Vec::new();
             if !std::mem::replace(&mut started, true) {
@@ -897,7 +906,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             }
         }
         if let Some(active) = parts.screen.as_mut().filter(|_| !skips) {
-            drawn_at = Some(Instant::now());
+            drawn = true;
             let (rows, cols) = parts.tty.size();
             bu_lines::begin_work();
             let before = vi.screen;

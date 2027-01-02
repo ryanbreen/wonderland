@@ -125,7 +125,52 @@ fn read_name(input: &mut impl BufRead, name: &mut Vec<u8>, prefix: &mut usize) -
 enum Pattern<'a> {
     Regex(Box<Regex>),
     Glob(&'a [u8]),
-    Text(Vec<Unit>),
+    Text(Text<'a>),
+}
+
+/// A pattern without special characters, which a name has somewhere.
+struct Text<'a> {
+    units: Vec<Unit>,
+    /// The same as bytes, if those are in a name just where the characters are.
+    bytes: Option<&'a [u8]>,
+}
+
+impl<'a> Text<'a> {
+    fn new(text: &'a [u8], fold: bool) -> Self {
+        let bytes = match fold {
+            true => text.is_ascii(),
+            // No valid character starts within another one.
+            false => std::str::from_utf8(text).is_ok(),
+        };
+        Self {
+            units: units(text, fold),
+            bytes: bytes.then_some(text),
+        }
+    }
+    fn is_in(&self, name: &[u8], fold: bool) -> bool {
+        match self.bytes {
+            _ if self.units.is_empty() => true,
+            Some(text) if !fold => has(name, text),
+            Some(text) if name.is_ascii() => name
+                .windows(text.len())
+                .any(|part| part.eq_ignore_ascii_case(text)),
+            _ => units(name, fold)
+                .windows(self.units.len())
+                .any(|part| part == self.units),
+        }
+    }
+}
+
+/// Whether a text is in a name. It is not empty.
+fn has(mut name: &[u8], text: &[u8]) -> bool {
+    while let Some(at) = bu_bytes::find_byte(name, text[0]) {
+        name = &name[at..];
+        if name.starts_with(text) {
+            return true;
+        }
+        name = &name[1..];
+    }
+    false
 }
 
 fn units(text: &[u8], fold: bool) -> Vec<Unit> {
@@ -144,7 +189,7 @@ impl Pattern<'_> {
                 .is_match_bytes(path)
                 .map_err(|_| io::Error::other("regex match failed"))?,
             Self::Glob(s) => bu_walk::matches_bytes(s, path, fold),
-            Self::Text(s) => s.is_empty() || units(path, fold).windows(s.len()).any(|w| w == s),
+            Self::Text(text) => text.is_in(path, fold),
         })
     }
 }
@@ -284,7 +329,7 @@ fn run(p: Parsed) -> io::Result<u8> {
         } else if s.iter().any(|c| b"*?[\\".contains(c)) {
             Pattern::Glob(s)
         } else {
-            Pattern::Text(units(s, fold))
+            Pattern::Text(Text::new(s, fold))
         })
     }
     let mut out = io::BufWriter::new(bu_diag::FilterOutput);

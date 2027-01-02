@@ -64,7 +64,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => {}
         }
     }
-    let mut outputs: Vec<(String, Box<dyn Write>)> =
+    let mut outputs: Vec<(bu_diag::Quoted, Box<dyn Write>)> =
         vec![("'standard output'".into(), Box::new(bu_sys::Stdout))];
     let mut status = ExitCode::SUCCESS;
     for file in files {

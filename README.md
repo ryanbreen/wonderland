@@ -386,6 +386,10 @@ Some of these commands are big programs in their own right:
   FreeBSD, that takes [one more file](#build). **`iconv`** converts Japanese, Chinese, and
   Korean character sets, such as Shift_JIS, GB18030, Big5, and EUC-KR, and the sets of older
   systems, such as EBCDIC, the code pages of DOS, and those of the Macintosh.
+- **`ls`**, **`cp`**, **`mv`**, **`install`**, **`grep`**, **`make`**, **`wget`**, and **`useradd`** speak the
+  language of your locale: German, Spanish, French, Italian, Brazilian Portuguese, Dutch, Polish, Russian,
+  Ukrainian, Turkish, Japanese, Korean, and simplified or traditional Chinese. The other commands are being brought
+  over, and [docs/translations.md](docs/translations.md) says how, and how to correct a word.
 - **`sort`** sorts large inputs in several threads. Their number does not change the output.
 - **`man`** and **`groff`** format pages, mdoc pages included, with tables, equations, and
   pictures, by a roff formatter written here. They write for a terminal, PostScript, PDF, and
@@ -601,6 +605,9 @@ To use it without installing it, set `WONDERLAND_ORDERS` to its path. On Breenix
 `/usr/share/wonderland/orders`. Linux uses the tables of its own locales. The page
 [`sort(1)`](docs/commands/sort.md) says how the two orders differ.
 
+DIR also gets a folder `languages`, where the commands beside it find
+[their translations](docs/translations.md#install-the-languages).
+
 On macOS, `ar`, `nm`, `objcopy`, `objdump`, `ranlib`, `readelf`, `size`, and `strip` are
 left out too, unless you add `--object-tools`. They handle ELF files. Apple's linker rejects
 the archives they write, and they cannot read macOS object files, so with DIR first in PATH
@@ -736,13 +743,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 22,113 cases. bcapture records the 19,929 marked
-`"source":"gnu"`, and the 2,184 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 21,421 rows, for 645 commands: 21,279 name a pinned reference
+The suites' manifests hold 22,136 cases. bcapture records the 19,947 marked
+`"source":"gnu"`, and the 2,189 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 21,439 rows, for 645 commands: 21,297 name a pinned reference
 program (1,401 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 728 of 22,113
-cases have no ORACLE row (728 of the 2,184 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 733 of 22,136
+cases have no ORACLE row (733 of the 2,189 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

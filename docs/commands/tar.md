@@ -4,7 +4,7 @@
 
 Create, edit, compare, list, or extract archives.
 
-Compared with **GNU tar 1.35**, the version in Debian 13, in 432 of its [448 test cases](../../userland/tar/suite).
+Compared with **GNU tar 1.35**, the version in Debian 13, in 432 of its [449 test cases](../../userland/tar/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -82,7 +82,7 @@ Choose one operation. Creation walks directories recursively. Listing and extrac
 ## Options
 
 - **`-f FILE`**, **`--file=FILE`**\
-  Read or write FILE. A name with a colon before any slash means an archive on another host, which is unsupported.
+  Read or write FILE. A name with a colon before any slash means an archive on another host, which is unsupported. An uncompressed new archive that goes to `/dev/null` counts its files without opening them, as GNU tar does. Write to a pipe instead to find out whether all of them can be read. With `-g`, `--remove-files`, `--sparse`, or `--atime-preserve=replace`, the files are read there too, so that one that cannot be read is neither counted as saved nor removed. GNU tar reads none of them there either.
 
 - **`--rmt-command=PROGRAM`**, **`--rsh-command=PROGRAM`**\
   Name the programs that would reach an archive on another host. They have no effect on local archives.

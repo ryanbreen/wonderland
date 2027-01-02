@@ -1334,7 +1334,7 @@ impl Generator<'_> {
         let mut flags = item::LOCAL;
         match old.or(found.map(|found| &found.look)) {
             Some(old) => {
-                let path = found.map_or(&here, |found| &found.path);
+                let path = found.map_or(&here[..], |found| &found.path);
                 flags |= self.place.differs(path, file, extra, old) & !(item::SIZE | item::ATIME) | item::CONTENT;
                 // A new link has another time, even if it is not to be set.
                 if !o.times || file.is_link() && o.omit_link_times || !self.place.same_time(file.time, file.nanos, old) {
@@ -1469,7 +1469,7 @@ impl Generator<'_> {
             }
         }
         let mut flags = item::DATA;
-        let like = own.map(|own| (&here, own)).or(found.map(|found| (&found.path, &found.look)));
+        let like = own.map(|own| (&here[..], own)).or(found.map(|found| (&found.path[..], &found.look)));
         match like {
             Some((path, look)) => {
                 flags |= self.place.differs(path, file, extra, look);
@@ -1807,7 +1807,7 @@ impl Generator<'_> {
         // Where the first one waits, the others wait too.
         let kept = if self.later.contains_key(&first) { self.place.waiting(&to) } else { None };
         if let Some(kept) = &kept {
-            to.clone_from(kept);
+            to = kept.clone().into();
         }
         let there = self.place.look(&to).ok().flatten();
         if let (Some(old), Some(there)) = (&look, &there) {

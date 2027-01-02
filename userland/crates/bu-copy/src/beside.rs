@@ -67,7 +67,7 @@ impl Engine {
         const EROFS: i32 = 30;
         if new.removes && matches!(e.raw_os_error(), Some(EACCES | EROFS)) {
             new.closed.set(true);
-            return failed(e, || format!("cannot remove {}", self.shown(dst)));
+            return failed(e, || failure::remove(self.shown(dst)));
         }
         e
     }
@@ -85,7 +85,7 @@ impl Engine {
             true => self.at(&new.path).rename(&self.at(dst)).map_err(|e| {
                 new.closed.set(new.removes);
                 match new.removes {
-                    true => failed(e, || format!("cannot remove {}", self.shown(dst))),
+                    true => failed(e, || failure::remove(self.shown(dst))),
                     false => refused(e),
                 }
             }),

@@ -1,1 +1,2 @@
 chroot (Wonderland) {version:chroot}
+It works like chroot (GNU coreutils) 9.7, and is no part of GNU.

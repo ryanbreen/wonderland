@@ -1,0 +1,1385 @@
+# Russian messages of Wonderland: wget.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: ru\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "Password for user %s: "
+msgstr "Пароль пользователя %s: "
+
+msgid "Password: "
+msgstr "Пароль: "
+
+msgid "Username for '%s%s': "
+msgstr "Имя пользователя для «%s%s»: "
+
+msgid "Password for '%s%s@%s': "
+msgstr "Пароль для «%s%s@%s»: "
+
+msgid "Error spawning %s: %d"
+msgstr "Ошибка запуска %s: %d"
+
+msgid "Error reading response from command \"%s %s\": %s"
+msgstr "Ошибка чтения ответа команды \"%s %s\": %s"
+
+msgid "Converting links in %s... "
+msgstr "Преобразование ссылок в %s... "
+
+msgid "nothing to do.\n"
+msgstr "делать нечего.\n"
+
+msgid "Error in server response. Closing.\n"
+msgstr "Ошибка в ответе сервера. Закрытие.\n"
+
+msgid "Server does not like implicit FTPS connections.\n"
+msgstr "Сервер не хочет неявных соединений FTPS.\n"
+
+msgid "Logging in as %s ... "
+msgstr "Вход под именем %s ... "
+
+msgid "The server refuses login.\n"
+msgstr "Сервер отказывает во входе.\n"
+
+msgid "Login incorrect.\n"
+msgstr "Неверные данные для входа.\n"
+
+msgid "Logged in!\n"
+msgstr "Вход выполнен!\n"
+
+msgid "done.    "
+msgstr "готово.    "
+
+msgid "done.\n"
+msgstr "готово.\n"
+
+msgid "Unknown type `%c', closing control connection.\n"
+msgstr "Неизвестный тип «%c», управляющее соединение закрывается.\n"
+
+msgid "done.  "
+msgstr "готово.  "
+
+msgid "Resuming SSL session in data connection.\n"
+msgstr "Сеанс SSL возобновляется в соединении данных.\n"
+
+msgid "Server does not support AUTH TLS. Falling back to FTP.\n"
+msgstr "Сервер не поддерживает AUTH TLS. Возврат к FTP.\n"
+
+msgid "Server does not support AUTH TLS.\n"
+msgstr "Сервер не поддерживает AUTH TLS.\n"
+
+msgid " done.\n"
+msgstr " готово.\n"
+
+msgid "Server did not accept the 'PBSZ 0' command.\n"
+msgstr "Сервер не принял команду «PBSZ 0».\n"
+
+msgid "Server did not accept the 'PROT %c' command.\n"
+msgstr "Сервер не принял команду «PROT %c».\n"
+
+msgid "Error in server response, closing control connection.\n"
+msgstr "Ошибка в ответе сервера, управляющее соединение закрывается.\n"
+
+msgid "Control connection closed.\n"
+msgstr "Управляющее соединение закрыто.\n"
+
+msgid "%s: invalid FTP operand\n"
+msgstr "%s: неверный аргумент FTP\n"
+
+msgid "Write failed, closing control connection.\n"
+msgstr "Ошибка записи, управляющее соединение закрывается.\n"
+
+msgid "==> CWD not required.\n"
+msgstr "==> CWD не требуется.\n"
+
+msgid "==> CWD not needed.\n"
+msgstr "==> CWD не нужен.\n"
+
+msgid "No such directory %s.\n\n"
+msgstr "Нет каталога %s.\n\n"
+
+msgid "Invalid PORT.\n"
+msgstr "Неверный PORT.\n"
+
+msgid "Cannot initiate %s transfer.\n"
+msgstr "Не удаётся начать передачу %s.\n"
+
+msgid "Cannot parse %s response.\n"
+msgstr "Непонятный ответ на %s.\n"
+
+msgid "couldn't connect to %s port %d: %s\n"
+msgstr "нет соединения с %s, порт %d: %s\n"
+
+msgid "(try:%2d)"
+msgstr "(попытка:%2d)"
+
+msgid "The TLS connection was non-properly terminated."
+msgstr "Соединение TLS завершилось неправильно."
+
+msgid "%s (%s) - Data connection: %s; "
+msgstr "%s (%s) - Соединение данных: %s; "
+
+msgid "Data transfer aborted.\n"
+msgstr "Передача данных прервана.\n"
+
+msgid "Removed %s.\n"
+msgstr "Удалено: %s.\n"
+
+msgid "%s: the listing is too long\n"
+msgstr "%s: список слишком длинный\n"
+
+msgid "Unsupported listing type, trying Unix listing parser.\n"
+msgstr "Неизвестный вид списка, пробуется разбор как для Unix.\n"
+
+msgid "No such file or directory %s.\n\n"
+msgstr "Нет файла или каталога %s.\n\n"
+
+msgid "%s (%s) - written to stdout [%s]\n\n"
+msgstr "%s (%s) - записано в стандартный вывод [%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s]\n\n"
+msgstr "%s (%s) - %s сохранён [%s]\n\n"
+
+msgid "Wrote HTML-ized index to %s [%s].\n"
+msgstr "Указатель в HTML записан в %s [%s].\n"
+
+msgid "%s: the server lists files in an unknown form\n"
+msgstr "%s: сервер выдаёт список файлов в неизвестном виде\n"
+
+msgid "No matches on pattern %s.\n"
+msgstr "Ничего не подходит под шаблон %s.\n"
+
+msgid "Skipping directory %s.\n"
+msgstr "Каталог %s пропущен.\n"
+
+msgid "%s: unknown/unsupported file type.\n"
+msgstr "%s: неизвестный или неподдерживаемый тип файла.\n"
+
+msgid "Not descending to %s as it is excluded/not-included.\n"
+msgstr "Без захода в %s: он исключён или не включён.\n"
+
+msgid "Rejecting %s (Invalid Entry).\n"
+msgstr "Отвергнут %s (неверная запись).\n"
+
+msgid "Rejecting %s.\n"
+msgstr "Отвергнут %s.\n"
+
+msgid "%s is excluded/not-included through regex.\n"
+msgstr "%s исключён или не включён регулярным выражением.\n"
+
+msgid "File %s already there; not retrieving.\n"
+msgstr "Файл %s уже есть; не загружается.\n"
+
+msgid "Remote file no newer than local file %s -- not retrieving.\n"
+msgstr "Файл на сервере не новее местного файла %s -- не загружается.\n"
+
+msgid "Remote file is newer than local file %s -- retrieving.\n\n"
+msgstr "Файл на сервере новее местного файла %s -- загружается.\n\n"
+
+msgid "The sizes do not match (local %s) -- retrieving.\n\n"
+msgstr "Размеры не совпадают (местный %s) -- загружается.\n\n"
+
+msgid "Failed to set permissions for %s.\n"
+msgstr "Не удалось задать права доступа %s.\n"
+
+msgid "Removing %s.\n"
+msgstr "Удаляется %s.\n"
+
+msgid "No such file %s.\n\n"
+msgstr "Нет файла %s.\n\n"
+
+msgid "done.\n\n"
+msgstr "готово.\n\n"
+
+msgid "No such file %s.\n"
+msgstr "Нет файла %s.\n"
+
+msgid "File %s exists.\n"
+msgstr "Файл %s существует.\n"
+
+msgid "File has already been retrieved.\n"
+msgstr "Файл уже загружен.\n"
+
+msgid "done.    \n"
+msgstr "готово.    \n"
+
+msgid "\nREST failed, starting from scratch.\n\n"
+msgstr "\nREST не удался, загрузка с начала.\n\n"
+
+msgid ", %s remaining"
+msgstr ", осталось %s"
+
+msgid " (unauthoritative)\n"
+msgstr " (неточно)\n"
+
+msgid "Length: "
+msgstr "Длина: "
+
+msgid "Will not apply HSTS. The HSTS database must be a regular and non-world-writable file.\nERROR: could not open HSTS store at '%s'. HSTS will be disabled.\n"
+msgstr "HSTS не применяется. База HSTS должна быть обычным файлом, в который могут писать не все.\nОШИБКА: не удалось открыть базу HSTS «%s». HSTS отключается.\n"
+
+msgid "Cannot write to %s (%s).\n"
+msgstr "Не удаётся записать в %s (%s).\n"
+
+msgid "Giving up.\n\n"
+msgstr "Отказ от попыток.\n\n"
+
+msgid "Retrying.\n\n"
+msgstr "Новая попытка.\n\n"
+
+msgid "nofollow attribute found in %s. Will not follow any links on this page\n"
+msgstr "в %s найден атрибут nofollow. Ссылки с этой страницы не загружаются\n"
+
+msgid "Loading robots.txt; please ignore errors.\n"
+msgstr "Загрузка robots.txt; на ошибки можно не обращать внимания.\n"
+
+msgid "Removing %s since it should be rejected.\n"
+msgstr "%s удаляется, так как должен быть отвергнут.\n"
+
+msgid "%s: Cannot resolve incomplete link %s.\n"
+msgstr "%s: Не удаётся дополнить неполную ссылку %s.\n"
+
+msgid "%s: Invalid URL %s: %s\n"
+msgstr "%s: Неверный URL %s: %s\n"
+
+msgid "No URLs found in %s.\n"
+msgstr "В %s не найдено ни одного URL.\n"
+
+msgid "-k or -r can be used together with -O only if outputting to a regular file."
+msgstr "-k или -r можно сочетать с -O, только если вывод идёт в обычный файл."
+
+msgid "Cannot open cookies file %s: %s\n"
+msgstr "Не удаётся открыть файл куки %s: %s\n"
+
+msgid "Error closing %s: %s\n"
+msgstr "Ошибка закрытия %s: %s\n"
+
+msgid "Converted links in %d files in %s seconds.\n"
+msgstr "Ссылки преобразованы; файлов: %d, секунд: %s.\n"
+
+msgid "Found no broken links.\n\n"
+msgstr "Битых ссылок не найдено.\n\n"
+
+msgid "Found %d broken link.\n\n"
+msgid_plural "Found %d broken links.\n\n"
+msgstr[0] "Найдена %d битая ссылка.\n\n"
+msgstr[1] "Найдено %d битые ссылки.\n\n"
+msgstr[2] "Найдено %d битых ссылок.\n\n"
+
+msgid "FINISHED --%s--\nTotal wall clock time: %s\nDownloaded: %d files, %s in %s (%s)\n"
+msgstr "ЗАВЕРШЕНО --%s--\nВсего прошло времени: %s\nЗагружено файлов: %d, %s за %s (%s)\n"
+
+msgid "Download quota of %s EXCEEDED!\n"
+msgstr "Квота загрузки %s ПРЕВЫШЕНА!\n"
+
+msgid "Continuing in background, pid %d.\n"
+msgstr "Работа продолжается в фоне, PID %d.\n"
+
+msgid "Output will be written to %s.\n"
+msgstr "Вывод будет записан в %s.\n"
+
+msgid "Skipping key with wrong size (%d/32): %s\n"
+msgstr "Пропущен ключ неверного размера (%d/32): %s\n"
+
+msgid "ERROR: Cannot open directory %s.\n"
+msgstr "ОШИБКА: Не удаётся открыть каталог %s.\n"
+
+msgid "Loaded CA certificate '%s'\n"
+msgstr "Загружен сертификат CA «%s»\n"
+
+msgid "ERROR: Failed to open cert %s: (%d).\n"
+msgstr "ОШИБКА: Не удалось открыть сертификат %s: (%d).\n"
+
+msgid "cannot use the certificate in %s"
+msgstr "сертификат в %s использовать нельзя"
+
+msgid "cannot use the private key in %s"
+msgstr "закрытый ключ в %s использовать нельзя"
+
+msgid "the private key in %s has a password"
+msgstr "закрытый ключ в %s защищён паролем"
+
+msgid "the private key belongs to another certificate"
+msgstr "закрытый ключ относится к другому сертификату"
+
+msgid "ERROR: Failed to load CRL file '%s': (%d)\nDisabling SSL due to encountered errors.\n"
+msgstr "ОШИБКА: Не удалось загрузить файл CRL «%s»: (%d)\nSSL отключается из-за ошибок.\n"
+
+msgid "Loaded CRL file '%s'\n"
+msgstr "Загружен файл CRL «%s»\n"
+
+msgid "Unable to establish SSL connection.\n"
+msgstr "Не удаётся установить соединение SSL.\n"
+
+msgid "No or insufficient priorities were set."
+msgstr "Приоритеты не заданы или их недостаточно."
+
+msgid "GnuTLS: %s"
+msgstr "GnuTLS: %s"
+
+msgid "--ciphers wants a check that is not supported"
+msgstr "--ciphers требует проверки, которая не поддерживается"
+
+msgid "The request is invalid."
+msgstr "Запрос неверен."
+
+msgid "An algorithm that is not enabled was negotiated."
+msgstr "Согласован алгоритм, который не включён."
+
+msgid "One of the involved algorithms has insufficient security level."
+msgstr "Один из алгоритмов недостаточно надёжен."
+
+msgid "GnuTLS: A TLS fatal alert has been received.\n"
+msgstr "GnuTLS: Получено фатальное предупреждение TLS.\n"
+
+msgid "received alert [%d]: %s"
+msgstr "получено предупреждение [%d]: %s"
+
+msgid "A packet with illegal or unsupported version was received."
+msgstr "Получен пакет недопустимой или неподдерживаемой версии."
+
+msgid "An unexpected TLS packet was received."
+msgstr "Получен неожиданный пакет TLS."
+
+msgid "The public key does not match pinned public key!\n"
+msgstr "Открытый ключ не совпадает с закреплённым!\n"
+
+msgid "WARNING"
+msgstr "ВНИМАНИЕ"
+
+msgid "ERROR"
+msgstr "ОШИБКА"
+
+msgid "%s: The certificate of %s is not trusted.\n"
+msgstr "%s: Сертификат %s не заслуживает доверия.\n"
+
+msgid "%s: The certificate of %s has been revoked.\n"
+msgstr "%s: Сертификат %s отозван.\n"
+
+msgid "%s: The certificate of %s doesn't have a known issuer.\n"
+msgstr "%s: У сертификата %s неизвестный издатель.\n"
+
+msgid "%s: The certificate of %s is not yet activated.\n"
+msgstr "%s: Сертификат %s ещё не действует.\n"
+
+msgid "The certificate has not yet been activated\n"
+msgstr "Сертификат ещё не действует\n"
+
+msgid "%s: The certificate of %s has expired.\n"
+msgstr "%s: Срок действия сертификата %s истёк.\n"
+
+msgid "The certificate has expired\n"
+msgstr "Срок действия сертификата истёк\n"
+
+msgid "The certificate's owner does not match hostname %s\n"
+msgstr "Владелец сертификата не соответствует узлу %s\n"
+
+msgid "Close notify"
+msgstr "Уведомление о закрытии"
+
+msgid "Unexpected message"
+msgstr "Неожиданное сообщение"
+
+msgid "Bad record MAC"
+msgstr "Неверный MAC записи"
+
+msgid "Decryption failed"
+msgstr "Не удалось расшифровать"
+
+msgid "Record overflow"
+msgstr "Слишком длинная запись"
+
+msgid "Decompression failed"
+msgstr "Не удалось распаковать"
+
+msgid "Handshake failed"
+msgstr "Не удалось согласование"
+
+msgid "No certificate (SSL 3.0)"
+msgstr "Нет сертификата (SSL 3.0)"
+
+msgid "Certificate is bad"
+msgstr "Сертификат плохой"
+
+msgid "Certificate is not supported"
+msgstr "Сертификат не поддерживается"
+
+msgid "Certificate was revoked"
+msgstr "Сертификат отозван"
+
+msgid "Certificate is expired"
+msgstr "Срок действия сертификата истёк"
+
+msgid "Unknown certificate"
+msgstr "Неизвестный сертификат"
+
+msgid "Illegal parameter"
+msgstr "Недопустимый параметр"
+
+msgid "CA is unknown"
+msgstr "CA неизвестен"
+
+msgid "Access was denied"
+msgstr "Доступ запрещён"
+
+msgid "Decode error"
+msgstr "Ошибка декодирования"
+
+msgid "Decrypt error"
+msgstr "Ошибка расшифровки"
+
+msgid "Export restriction"
+msgstr "Экспортное ограничение"
+
+msgid "Error in protocol version"
+msgstr "Ошибка версии протокола"
+
+msgid "Insufficient security"
+msgstr "Недостаточная надёжность"
+
+msgid "Internal error"
+msgstr "Внутренняя ошибка"
+
+msgid "Inappropriate fallback"
+msgstr "Неуместный откат версии"
+
+msgid "User canceled"
+msgstr "Отменено пользователем"
+
+msgid "No renegotiation is allowed"
+msgstr "Повторное согласование не разрешено"
+
+msgid "An extension was expected but was not seen"
+msgstr "Нет ожидаемого расширения"
+
+msgid "An unsupported extension was sent"
+msgstr "Прислано неподдерживаемое расширение"
+
+msgid "Could not retrieve the specified certificate"
+msgstr "Не удалось получить указанный сертификат"
+
+msgid "The server name sent was not recognized"
+msgstr "Присланное имя сервера неизвестно"
+
+msgid "The SRP/PSK username is missing or not known"
+msgstr "Имя пользователя SRP/PSK отсутствует или неизвестно"
+
+msgid "Certificate is required"
+msgstr "Требуется сертификат"
+
+msgid "No supported application protocol could be negotiated"
+msgstr "Нет общего прикладного протокола"
+
+msgid "(unknown)"
+msgstr "(неизвестно)"
+
+msgid "Resolving %s... "
+msgstr "Поиск адреса %s... "
+
+msgid "failed: %s.\n"
+msgstr "не удалось: %s.\n"
+
+msgid "%s: unable to resolve host address %s\n"
+msgstr "%s: не удаётся найти адрес узла %s\n"
+
+msgid "No IPv4/IPv6 addresses for host"
+msgstr "У узла нет адресов IPv4/IPv6"
+
+msgid "%s: unable to resolve bind address %s\n"
+msgstr "%s: не удаётся найти свой адрес %s\n"
+
+msgid "Connecting to %s:%d... "
+msgstr "Соединение с %s:%d... "
+
+msgid "Connecting to %s|%s|:%d... "
+msgstr "Соединение с %s|%s|:%d... "
+
+msgid "connected.\n"
+msgstr "соединение установлено.\n"
+
+msgid "no answer yet.\n"
+msgstr "ответа пока нет.\n"
+
+msgid "Error parsing proxy URL %s: %s.\n"
+msgstr "Непонятный URL прокси %s: %s.\n"
+
+msgid "Error in proxy URL %s: Must be HTTP.\n"
+msgstr "Ошибка в URL прокси %s: Должен быть HTTP.\n"
+
+msgid "Reusing existing connection to %s:%d.\n"
+msgstr "Повторно используется соединение с %s:%d.\n"
+
+msgid "Proxy tunneling failed: %s"
+msgstr "Туннель через прокси не удался: %s"
+
+msgid "Failed writing HTTP request: %s.\n"
+msgstr "Не удалось записать запрос HTTP: %s.\n"
+
+msgid "%s request sent, awaiting response... "
+msgstr "Запрос %s отправлен, ожидание ответа... "
+
+msgid "No data received.\n"
+msgstr "Данные не получены.\n"
+
+msgid "Read error (%s) in headers.\n"
+msgstr "Ошибка чтения (%s) в заголовках.\n"
+
+msgid "Malformed header.\n"
+msgstr "Неправильный заголовок.\n"
+
+msgid "%s ERROR %d: %s.\n"
+msgstr "%s ОШИБКА %d: %s.\n"
+
+msgid "Malformed status line"
+msgstr "Неправильная строка состояния"
+
+msgid "%s received.\n"
+msgstr "Получен %s.\n"
+
+msgid "%s, so the log stays here.\n"
+msgstr "%s, поэтому журнал остаётся здесь.\n"
+
+msgid "Redirecting output to %s.\n"
+msgstr "Вывод теперь идёт в %s.\n"
+
+msgid "Warning: wildcards not supported in HTTP.\n"
+msgstr "Внимание: подстановочные знаки в HTTP не поддерживаются.\n"
+
+msgid "The destination name is too long (%d), reducing to %d\n"
+msgstr "Целевое имя слишком длинное (%d), сокращается до %d\n"
+
+msgid "%s: %s:%d: unknown token \"%s\"\n"
+msgstr "%s: %s:%d: неизвестное слово \"%s\"\n"
+
+msgid "Usage: %s [OPTION]... [URL]...\n"
+msgstr "Использование: %s [ПАРАМЕТР]... [URL]...\n"
+
+msgid "Try `%s --help' for more options.\n"
+msgstr "«%s --help» показывает другие параметры.\n"
+
+msgid "%s: %s: Invalid boolean %s; use `on' or `off'.\n"
+msgstr "%s: %s: Неверное значение %s; используйте «on» или «off».\n"
+
+msgid "%s: %s: Negative time period %s\n"
+msgstr "%s: %s: Отрицательное время %s\n"
+
+msgid "%s: %s: Invalid time period %s\n"
+msgstr "%s: %s: Неверное время %s\n"
+
+msgid "%s: %s: Invalid byte value %s\n"
+msgstr "%s: %s: Неверное число байтов %s\n"
+
+msgid "%s: %s: Invalid number %s.\n"
+msgstr "%s: %s: Неверное число %s.\n"
+
+msgid "%s: %s: Invalid value %s.\n"
+msgstr "%s: %s: Неверное значение %s.\n"
+
+msgid "%s: %s: Invalid encoding %s.\n"
+msgstr "%s: %s: Неверная кодировка %s.\n"
+
+msgid "%s: %s: Invalid %s; use `on', `off' or `quiet'.\n"
+msgstr "%s: %s: Неверно: %s; используйте «on», «off» или «quiet».\n"
+
+msgid "%s: %s: Invalid header %s.\n"
+msgstr "%s: %s: Неверный заголовок %s.\n"
+
+msgid "Invalid dot style specification %s; leaving unchanged."
+msgstr "Неверный стиль точек %s; остаётся прежний."
+
+msgid "%s: %s: Invalid progress type %s.\n"
+msgstr "%s: %s: Неверный вид индикатора %s.\n"
+
+msgid "%s: %s: Invalid restriction %s,\n    use [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii].\n"
+msgstr "%s: %s: Неверное ограничение %s,\n    используйте [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii].\n"
+
+msgid "%s: %s: Invalid WARC header %s.\n"
+msgstr "%s: %s: Неверный заголовок WARC %s.\n"
+
+msgid "%s: Syntax error in %s at line %d.\n"
+msgstr "%s: Ошибка синтаксиса в %s, строка %d.\n"
+
+msgid "%s: Unknown command %s in %s at line %d.\n"
+msgstr "%s: Неизвестная команда %s в %s, строка %d.\n"
+
+msgid "%s: Error in %s at line %d.\n"
+msgstr "%s: Ошибка в %s, строка %d.\n"
+
+msgid "Exiting due to error in %s\n"
+msgstr "Выход из-за ошибки в %s\n"
+
+msgid "%s: WGETRC points to %s, which couldn't be accessed because of error: %s.\n"
+msgstr "%s: WGETRC указывает на %s, к которому нет доступа из-за ошибки: %s.\n"
+
+msgid "Can't be verbose and quiet at the same time.\n"
+msgstr "Нельзя быть сразу подробным и молчаливым.\n"
+
+msgid "Cannot specify both -k or --convert-file-only and -O if multiple URLs are given, or in combination\nwith -p or -r. See the manual for details.\n\n"
+msgstr "-k и --convert-file-only нельзя сочетать с -O, если указано несколько URL, а также\nвместе с -p или -r. Подробности в руководстве.\n\n"
+
+msgid "You cannot specify both --post-data and --post-file.\n"
+msgstr "Нельзя указать сразу --post-data и --post-file.\n"
+
+msgid "You cannot use --post-data or --post-file along with --method. --method expects data through --body-data and --body-file options\n"
+msgstr "--post-data и --post-file нельзя сочетать с --method. --method ждёт данные от --body-data или --body-file\n"
+
+msgid "You must specify a method through --method=HTTPMethod to use with --body-data or --body-file.\n"
+msgstr "Для --body-data или --body-file нужно указать метод: --method=МетодHTTP.\n"
+
+msgid "You cannot specify both --body-data and --body-file.\n"
+msgstr "Нельзя указать сразу --body-data и --body-file.\n"
+
+msgid "BODY data file %s missing: %s\n"
+msgstr "Нет файла BODY %s: %s\n"
+
+msgid "%s: illegal option -- `-n%c'\n"
+msgstr "%s: недопустимый параметр -- «-n%c»\n"
+
+msgid "use-askpass requires a string or either environment variable WGET_ASKPASS or SSH_ASKPASS to be set.\n"
+msgstr "use-askpass требует значения или переменной окружения WGET_ASKPASS или SSH_ASKPASS.\n"
+
+msgid "%s: missing URL\n"
+msgstr "%s: не указан URL\n"
+
+msgid "Both --no-clobber and --convert-links were specified, only --convert-links will be used."
+msgstr "Указаны --no-clobber и --convert-links, действует только --convert-links."
+
+msgid "Both --no-clobber and --convert-file-only were specified, only --convert-file-only will be used."
+msgstr "Указаны --no-clobber и --convert-file-only, действует только --convert-file-only."
+
+msgid "Can't timestamp and not clobber old files at the same time.\n"
+msgstr "Нельзя сразу сравнивать время и сохранять старые файлы.\n"
+
+msgid "Cannot specify both --inet4-only and --inet6-only.\n"
+msgstr "Нельзя указать сразу --inet4-only и --inet6-only.\n"
+
+msgid "WARC output does not work with --no-clobber, --no-clobber will be disabled."
+msgstr "Запись WARC не работает с --no-clobber, --no-clobber отключается."
+
+msgid "WARC output does not work with timestamping, timestamping will be disabled."
+msgstr "Запись WARC не работает со сравнением времени, оно отключается."
+
+msgid "WARC output does not work with --spider.\n"
+msgstr "Запись WARC не работает с --spider.\n"
+
+msgid "WARC output does not work with --continue or --start-pos, they will be disabled."
+msgstr "Запись WARC не работает с --continue и --start-pos, они отключаются."
+
+msgid "Cannot specify both --ask-password and --password.\n"
+msgstr "Нельзя указать сразу --ask-password и --password.\n"
+
+msgid "WARNING: No username set with --ask-password. This is usually not what you want."
+msgstr "ВНИМАНИЕ: --ask-password без имени пользователя. Обычно это не то, что нужно."
+
+msgid "%s: Invalid --execute command %s\n"
+msgstr "%s: Неверная команда --execute %s\n"
+
+msgid "WARNING: combining -O with -r or -p will mean that all downloaded content\nwill be placed in the single file you specified.\n\n"
+msgstr "ВНИМАНИЕ: -O вместе с -r или -p означает, что всё загруженное\nпопадёт в один указанный файл.\n\n"
+
+msgid "WARNING: timestamping does nothing in combination with -O. See the manual\nfor details.\n\n"
+msgstr "ВНИМАНИЕ: сравнение времени вместе с -O ничего не даёт. Подробности\nв руководстве.\n\n"
+
+msgid "Invalid regular expression %s, %s\n"
+msgstr "Неверное регулярное выражение %s, %s\n"
+
+msgid "Specifying both --start-pos and --continue is not recommended; --continue will be disabled.\n"
+msgstr "--start-pos вместе с --continue не рекомендуется; --continue отключается.\n"
+
+msgid "Retrieve files over HTTP, HTTPS, FTP, or FTPS."
+msgstr "Загружает файлы по HTTP, HTTPS, FTP или FTPS."
+
+msgid "Starting and messages:"
+msgstr "Запуск и сообщения:"
+
+msgid "go on without the terminal"
+msgstr "продолжать без терминала"
+
+msgid "take LINE as one of a settings file"
+msgstr "принять СТРОКУ как строку файла настроек"
+
+msgid "read FILE in place of ~/.wgetrc"
+msgstr "читать ФАЙЛ вместо ~/.wgetrc"
+
+msgid "read no settings file"
+msgstr "не читать файлы настроек"
+
+msgid "write messages to FILE"
+msgstr "писать сообщения в ФАЙЛ"
+
+msgid "add them to the end of FILE"
+msgstr "дописывать их в конец ФАЙЛА"
+
+msgid "also write requests, replies, and decisions"
+msgstr "писать и запросы, ответы и решения"
+
+msgid "silence progress and diagnostics"
+msgstr "не показывать ход работы и сообщения"
+
+msgid "write all messages, as without -q and -nv"
+msgstr "писать все сообщения, как без -q и -nv"
+
+msgid "print one line for each file"
+msgstr "выводить по одной строке на файл"
+
+msgid "show dots or a bar (dot:mega, bar:force)"
+msgstr "показывать точки или полосу (dot:mega, bar:force)"
+
+msgid "show the progress even with -q or -nv"
+msgstr "показывать ход работы и с -q или -nv"
+
+msgid "give speeds in bits"
+msgstr "указывать скорость в битах"
+
+msgid "read one URL per line (- for stdin)"
+msgstr "читать по одному URL в строке (- это стандартный ввод)"
+
+msgid "read the input file as HTML"
+msgstr "читать входной файл как HTML"
+
+msgid "start the links of the input file from URL"
+msgstr "считать ссылки входного файла от URL"
+
+msgid "print the version, or this text"
+msgstr "показать версию или этот текст"
+
+msgid "Files:"
+msgstr "Файлы:"
+
+msgid "combine downloads in FILE (- for stdout)"
+msgstr "собирать загруженное в ФАЙЛ (- это стандартный вывод)"
+
+msgid "save files below DIR"
+msgstr "сохранять файлы в КАТ"
+
+msgid "resume a partial file"
+msgstr "продолжить неполный файл"
+
+msgid "leave out the first SIZE bytes"
+msgstr "пропустить первые РАЗМЕР байтов"
+
+msgid "skip files that exist"
+msgstr "пропускать имеющиеся файлы"
+
+msgid "rotate N copies of a file that exists"
+msgstr "хранить N копий имеющегося файла"
+
+msgid "remove a file before writing it again"
+msgstr "удалять файл перед новой записью"
+
+msgid "skip unchanged files"
+msgstr "пропускать неизменившиеся файлы"
+
+msgid "compare times by a request of their own"
+msgstr "сравнивать время отдельным запросом"
+
+msgid "leave new files with the current time"
+msgstr "оставлять новым файлам текущее время"
+
+msgid "make no directories"
+msgstr "не создавать каталогов"
+
+msgid "make them without -r too"
+msgstr "создавать их и без -r"
+
+msgid "make none for the host"
+msgstr "не создавать каталога для узла"
+
+msgid "leave out the first N of the others"
+msgstr "пропустить первые N из остальных"
+
+msgid "start them with the name of the protocol"
+msgstr "начинать их с имени протокола"
+
+msgid "call the page of a directory NAME"
+msgstr "называть страницу каталога ИМЯ"
+
+msgid "end names of pages in .html or .css"
+msgstr "оканчивать имена страниц на .html или .css"
+
+msgid "limit names to unix, vms, windows, ascii, lowercase, uppercase, or nocontrol"
+msgstr "ограничить имена: unix, vms, windows, ascii, lowercase, uppercase или nocontrol"
+
+msgid "take the file name that the server gives"
+msgstr "брать имя файла, которое даёт сервер"
+
+msgid "take the file name that a redirect ends at"
+msgstr "брать имя файла, к которому ведёт перенаправление"
+
+msgid "read arguments and name files in this encoding"
+msgstr "читать аргументы и называть файлы в этой кодировке"
+
+msgid "read links of servers in this encoding"
+msgstr "читать ссылки серверов в этой кодировке"
+
+msgid "leave names and links outside ASCII alone"
+msgstr "не трогать имена и ссылки вне ASCII"
+
+msgid "note the URL in the attributes of the file"
+msgstr "записывать URL в атрибуты файла"
+
+msgid "Connections:"
+msgstr "Соединения:"
+
+msgid "try each file N times (0 or inf for no limit)"
+msgstr "пробовать каждый файл N раз (0 или inf: без предела)"
+
+msgid "wait up to TIME before another try"
+msgstr "ждать до ВРЕМЯ перед новой попыткой"
+
+msgid "try again after those errors too"
+msgstr "пробовать снова и после этих ошибок"
+
+msgid "try again after these HTTP statuses"
+msgstr "пробовать снова после этих состояний HTTP"
+
+msgid "limit each connection and each read to TIME"
+msgstr "ограничить ВРЕМЕНЕМ каждое соединение и чтение"
+
+msgid "limit one of them"
+msgstr "ограничить одно из них"
+
+msgid "pause between files (--random-wait varies it)"
+msgstr "ждать между файлами (--random-wait меняет это)"
+
+msgid "receive at most SIZE bytes a second"
+msgstr "принимать не более РАЗМЕР байтов в секунду"
+
+msgid "stop -r and -i once SIZE bytes have arrived"
+msgstr "остановить -r и -i, когда получено РАЗМЕР байтов"
+
+msgid "connect only to IPv4 addresses"
+msgstr "соединяться только с адресами IPv4"
+
+msgid "connect only to IPv6 addresses"
+msgstr "соединяться только с адресами IPv6"
+
+msgid "try addresses of KIND first (IPv4, IPv6, or none)"
+msgstr "сначала пробовать адреса ВИДА (IPv4, IPv6 или none)"
+
+msgid "connect from this address of the machine"
+msgstr "соединяться с этого адреса машины"
+
+msgid "look a name up again for each connection"
+msgstr "искать имя заново для каждого соединения"
+
+msgid "ignore the proxies of the environment"
+msgstr "не использовать прокси из окружения"
+
+msgid "log in to the proxy"
+msgstr "входить на прокси"
+
+msgid "log in to HTTP and FTP servers as NAME"
+msgstr "входить на серверы HTTP и FTP под именем ИМЯ"
+
+msgid "log in with WORD"
+msgstr "входить с паролем СЛОВО"
+
+msgid "ask for the password"
+msgstr "спросить пароль"
+
+msgid "let PROGRAM ask for the name and the password"
+msgstr "пусть ПРОГРАММА спросит имя и пароль"
+
+msgid "leave ~/.netrc alone"
+msgstr "не трогать ~/.netrc"
+
+msgid "HTTP:"
+msgstr "HTTP:"
+
+msgid "use NAME instead of --user for HTTP"
+msgstr "для HTTP использовать ИМЯ вместо --user"
+
+msgid "use WORD instead of --password for HTTP"
+msgstr "для HTTP использовать СЛОВО вместо --password"
+
+msgid "send the login before the server asks"
+msgstr "отправлять данные входа до вопроса сервера"
+
+msgid "send TEXT as a field of each HTTP request"
+msgstr "отправлять ТЕКСТ как заголовок каждого запроса HTTP"
+
+msgid "identify as NAME (--referer=URL names a page)"
+msgstr "называть себя ИМЯ (--referer=URL называет страницу)"
+
+msgid "ask caches for a new copy"
+msgstr "просить у кешей новую копию"
+
+msgid "accept gzip (auto, gzip, or none)"
+msgstr "принимать gzip (auto, gzip или none)"
+
+msgid "follow at most N redirects"
+msgstr "следовать не более чем N перенаправлениям"
+
+msgid "open a connection for each request"
+msgstr "открывать соединение для каждого запроса"
+
+msgid "read each file to the end of its connection"
+msgstr "читать каждый файл до конца его соединения"
+
+msgid "show server replies"
+msgstr "показывать ответы сервера"
+
+msgid "save the header of the reply before the file"
+msgstr "сохранять заголовок ответа перед файлом"
+
+msgid "save what comes with an error status"
+msgstr "сохранять то, что пришло с ошибкой"
+
+msgid "neither send nor take cookies"
+msgstr "не отправлять и не принимать куки"
+
+msgid "start with the cookies in FILE"
+msgstr "начать с куки из ФАЙЛА"
+
+msgid "write the cookies to FILE at the end"
+msgstr "в конце записать куки в ФАЙЛ"
+
+msgid "write those of the session too"
+msgstr "записать и куки сеанса"
+
+msgid "send DATA with POST to each HTTP URL"
+msgstr "отправлять ДАННЫЕ методом POST на каждый URL HTTP"
+
+msgid "send the contents of FILE with POST instead"
+msgstr "отправлять вместо этого содержимое ФАЙЛА методом POST"
+
+msgid "send VERB, with --body-data or --body-file"
+msgstr "отправлять ГЛАГОЛ, с --body-data или --body-file"
+
+msgid "check availability without saving files"
+msgstr "проверять доступность, не сохраняя файлов"
+
+msgid "HTTPS:"
+msgstr "HTTPS:"
+
+msgid "take only this version of TLS (TLSv1_3, or auto)"
+msgstr "только эта версия TLS (TLSv1_3 или auto)"
+
+msgid "follow only links with HTTPS"
+msgstr "следовать только ссылкам с HTTPS"
+
+msgid "disable TLS identity checks (unsafe)"
+msgstr "отключить проверку подлинности TLS (небезопасно)"
+
+msgid "trust the authorities in FILE"
+msgstr "доверять центрам из ФАЙЛА"
+
+msgid "trust the authorities in the files of DIR"
+msgstr "доверять центрам из файлов в КАТ"
+
+msgid "refuse the certificates that a list in FILE has"
+msgstr "отвергать сертификаты из списка в ФАЙЛЕ"
+
+msgid "show the server the certificate in FILE"
+msgstr "показывать серверу сертификат из ФАЙЛА"
+
+msgid "prove it with the key in FILE"
+msgstr "подтверждать его ключом из ФАЙЛА"
+
+msgid "PEM or DER"
+msgstr "PEM или DER"
+
+msgid "accept only a server with this key, a file or sha256//HASH"
+msgstr "принимать только сервер с этим ключом, файл или sha256//ХЕШ"
+
+msgid "take only the ciphers of this GnuTLS string"
+msgstr "только шифры из этой строки GnuTLS"
+
+msgid "forget which hosts ask for HTTPS"
+msgstr "забыть, какие узлы требуют HTTPS"
+
+msgid "keep them in FILE, not ~/.wget-hsts"
+msgstr "хранить их в ФАЙЛЕ, а не в ~/.wget-hsts"
+
+msgid "FTP:"
+msgstr "FTP:"
+
+msgid "use NAME instead of --user for FTP"
+msgstr "для FTP использовать ИМЯ вместо --user"
+
+msgid "use WORD instead of --password for FTP"
+msgstr "для FTP использовать СЛОВО вместо --password"
+
+msgid "let the server open the data connection"
+msgstr "позволить серверу открыть соединение данных"
+
+msgid "take * and ? in a file name as they are"
+msgstr "понимать * и ? в имени файла буквально"
+
+msgid "keep the listings of directories"
+msgstr "сохранять списки каталогов"
+
+msgid "give files the permissions that they have there"
+msgstr "давать файлам те права, что у них там"
+
+msgid "get the files that links lead to"
+msgstr "загружать файлы, на которые ведут ссылки"
+
+msgid "begin with TLS for an ftps URL (port 990)"
+msgstr "начинать с TLS для URL ftps (порт 990)"
+
+msgid "start a new TLS session for each data connection"
+msgstr "начинать новый сеанс TLS для каждого соединения данных"
+
+msgid "have TLS for the commands only"
+msgstr "использовать TLS только для команд"
+
+msgid "go on without TLS if the server has none (unsafe)"
+msgstr "продолжать без TLS, если у сервера его нет (небезопасно)"
+
+msgid "Archives:"
+msgstr "Архивы:"
+
+msgid "also write what came and went to NAME.warc.gz"
+msgstr "писать и всё переданное и полученное в ИМЯ.warc.gz"
+
+msgid "add TEXT to the record that describes it"
+msgstr "добавить ТЕКСТ в описывающую запись"
+
+msgid "begin another file after SIZE bytes"
+msgstr "начинать новый файл после РАЗМЕР байтов"
+
+msgid "write an index to NAME.cdx"
+msgstr "записать указатель в ИМЯ.cdx"
+
+msgid "store nothing again that the index FILE has"
+msgstr "не сохранять снова то, что есть в указателе ФАЙЛ"
+
+msgid "write NAME.warc without gzip"
+msgstr "писать ИМЯ.warc без gzip"
+
+msgid "leave out the digests, or the messages"
+msgstr "не писать хеши или сообщения"
+
+msgid "keep what arrives in DIR until it is complete"
+msgstr "держать полученное в КАТ, пока оно не станет полным"
+
+msgid "Recursive downloads:"
+msgstr "Рекурсивная загрузка:"
+
+msgid "follow links to depth five"
+msgstr "следовать ссылкам до глубины пять"
+
+msgid "follow links to DEPTH (0 or inf for no limit)"
+msgstr "следовать ссылкам до ГЛУБИНА (0 или inf: без предела)"
+
+msgid "fetch the images and style sheets of a page"
+msgstr "загружать изображения и таблицы стилей страницы"
+
+msgid "recurse without a depth limit and timestamp files"
+msgstr "идти вглубь без предела и сравнивать время"
+
+msgid "remove each file once it is read"
+msgstr "удалять каждый файл после чтения"
+
+msgid "make saved pages link to saved files"
+msgstr "направлять сохранённые страницы на сохранённые файлы"
+
+msgid "change only the name in a link"
+msgstr "менять в ссылке только имя"
+
+msgid "keep converted files as FILE.orig"
+msgstr "оставлять преобразованные файлы как ФАЙЛ.orig"
+
+msgid "save only files with these suffixes or patterns"
+msgstr "сохранять только файлы с этими окончаниями или шаблонами"
+
+msgid "save none with these"
+msgstr "не сохранять файлы с этими"
+
+msgid "take only, or never, URLs that match"
+msgstr "брать только или никогда URL, которые подходят"
+
+msgid "posix or pcre"
+msgstr "posix или pcre"
+
+msgid "follow links only into these directories"
+msgstr "следовать только в эти каталоги"
+
+msgid "follow none into these"
+msgstr "не следовать в эти"
+
+msgid "follow links only to these domains"
+msgstr "следовать только в эти домены"
+
+msgid "follow none to these"
+msgstr "не следовать в эти"
+
+msgid "follow links to other hosts"
+msgstr "следовать на другие узлы"
+
+msgid "follow relative links only"
+msgstr "следовать только относительным ссылкам"
+
+msgid "stay under the starting directory"
+msgstr "оставаться ниже начального каталога"
+
+msgid "follow links to FTP servers"
+msgstr "следовать на серверы FTP"
+
+msgid "take only, or never, links of these elements"
+msgstr "брать только или никогда ссылки этих элементов"
+
+msgid "compare names without their case"
+msgstr "не различать регистр в именах"
+
+msgid "end a comment of HTML as SGML does"
+msgstr "заканчивать комментарий HTML как в SGML"
+
+msgid "write why links were left out to FILE"
+msgstr "писать в ФАЙЛ, почему ссылки пропущены"
+
+msgid "[ skipping %sK ]"
+msgstr "[ пропуск %sK ]"
+
+msgid "    in "
+msgstr "    за "
+
+msgid "    eta %s"
+msgstr "    ещё %s"
+
+msgid "not enough memory to follow more links"
+msgstr "не хватает памяти, чтобы следовать другим ссылкам"
+
+msgid "A symbolic link has this name, and only --unlink replaces it"
+msgstr "Это имя у символьной ссылки, и заменяет её только --unlink"
+
+msgid "the file changed between two tries"
+msgstr "файл изменился между двумя попытками"
+
+msgid "Not a regular file"
+msgstr "Не обычный файл"
+
+msgid "The file has other names too, and only --unlink replaces it"
+msgstr "У файла есть и другие имена, и заменяет его только --unlink"
+
+msgid "local file changed"
+msgstr "местный файл изменился"
+
+msgid "This run writes a file of its own there"
+msgstr "Этот запуск пишет туда свой файл"
+
+msgid "Skipping symlink %s.\n"
+msgstr "Символьная ссылка %s пропущена.\n"
+
+msgid "%s: no link takes the place of a file that this run writes\n\n"
+msgstr "%s: ссылка не заменит файл, который пишет этот запуск\n\n"
+
+msgid "Already have correct symlink %s -> %s\n\n"
+msgstr "Верная символьная ссылка %s -> %s уже есть\n\n"
+
+msgid "Creating symlink %s -> %s\n"
+msgstr "Создаётся символьная ссылка %s -> %s\n"
+
+msgid "This run writes to a file with the name of a backup"
+msgstr "Этот запуск пишет в файл с именем резервной копии"
+
+msgid "partial file changed during transfer"
+msgstr "неполный файл изменился во время передачи"
+
+msgid "Could not read CDX file %s for deduplication.\n"
+msgstr "Не удалось прочитать файл CDX %s для поиска повторов.\n"
+
+msgid "CDX file does not list original urls. (Missing column 'a'.)\n"
+msgstr "В файле CDX нет исходных URL. (Нет столбца «a».)\n"
+
+msgid "CDX file does not list checksums. (Missing column 'k'.)\n"
+msgstr "В файле CDX нет контрольных сумм. (Нет столбца «k».)\n"
+
+msgid "CDX file does not list record ids. (Missing column 'u'.)\n"
+msgstr "В файле CDX нет ID записей. (Нет столбца «u».)\n"
+
+msgid "Loaded %d record from CDX.\n\n"
+msgid_plural "Loaded %d records from CDX.\n\n"
+msgstr[0] "Из CDX загружена %d запись.\n\n"
+msgstr[1] "Из CDX загружено %d записи.\n\n"
+msgstr[2] "Из CDX загружено %d записей.\n\n"
+
+msgid "Digests are disabled; WARC deduplication will not find duplicate records.\n"
+msgstr "Хеши отключены; повторные записи WARC не будут найдены.\n"
+
+msgid "Could not open temporary WARC file: %s.\n"
+msgstr "Не удалось открыть временный файл WARC: %s.\n"
+
+msgid "Could not open WARC file.\n"
+msgstr "Не удалось открыть файл WARC.\n"
+
+msgid "Could not open CDX file for output.\n"
+msgstr "Не удалось открыть файл CDX для записи.\n"
+
+msgid "Opening WARC file %s.\n\n"
+msgstr "Открывается файл WARC %s.\n\n"
+
+msgid "Error opening WARC file %s.\n"
+msgstr "Ошибка открытия файла WARC %s.\n"
+
+msgid "Found exact match in CDX file. Saving revisit record to WARC.\n"
+msgstr "Точное совпадение в файле CDX. В WARC сохраняется ссылка.\n"
+
+msgid "Prepended http:// to '%s'"
+msgstr "К «%s» спереди добавлено http://"
+
+msgid "Unsupported scheme"
+msgstr "Схема не поддерживается"
+
+msgid "Scheme missing"
+msgstr "Нет схемы"
+
+msgid "Unterminated IPv6 numeric address"
+msgstr "Незаконченный числовой адрес IPv6"
+
+msgid "Invalid IPv6 numeric address"
+msgstr "Неверный числовой адрес IPv6"
+
+msgid "Invalid host name"
+msgstr "Неверное имя узла"
+
+msgid "Bad port number"
+msgstr "Неверный номер порта"
+
+msgid "Cookie coming from %s attempted to set domain to %s\n"
+msgstr "Куки от %s пыталась задать домен %s\n"
+
+msgid "Authentication selected: %s\n"
+msgstr "Выбранная проверка подлинности: %s\n"
+
+msgid "the server refused the login"
+msgstr "сервер отказал во входе"
+
+msgid "Unknown authentication scheme.\n"
+msgstr "Неизвестный способ проверки подлинности.\n"
+
+msgid "Username/Password Authentication Failed.\n"
+msgstr "Проверка имени и пароля не удалась.\n"
+
+msgid "File %s already there; not retrieving.\n\n"
+msgstr "Файл %s уже есть; не загружается.\n\n"
+
+msgid "URL transformed to HTTPS due to an HSTS policy\n"
+msgstr "URL изменён на HTTPS по правилу HSTS\n"
+
+msgid "Spider mode enabled. Check if remote file exists.\n"
+msgstr "Режим паука. Проверяется, есть ли файл на сервере.\n"
+
+msgid "File %s not modified on server. Omitting download.\n\n"
+msgstr "Файл %s на сервере не изменился. Не загружается.\n\n"
+
+msgid "Location: %s%s\n"
+msgstr "Адрес: %s%s\n"
+
+msgid "unspecified"
+msgstr "не указано"
+
+msgid " [following]"
+msgstr " [переход]"
+
+msgid "ERROR: Redirection (%d) without location.\n"
+msgstr "ОШИБКА: Перенаправление (%d) без адреса.\n"
+
+msgid "%d redirections exceeded.\n"
+msgstr "Превышено число перенаправлений: %d.\n"
+
+msgid "Remote file does not exist -- broken link!!!\n"
+msgstr "Файла на сервере нет -- битая ссылка!!!\n"
+
+msgid "(no description)"
+msgstr "(без описания)"
+
+msgid "Remote file exists and could contain links to other resources -- retrieving.\n\n"
+msgstr "Файл на сервере есть и может содержать ссылки на другое -- загружается.\n\n"
+
+msgid "Remote file exists but does not contain any link -- not retrieving.\n\n"
+msgstr "Файл на сервере есть, но ссылок в нём нет -- не загружается.\n\n"
+
+msgid "Remote file exists and could contain further links,\nbut recursion is disabled -- not retrieving.\n\n"
+msgstr "Файл на сервере есть и может содержать другие ссылки,\nно рекурсия отключена -- не загружается.\n\n"
+
+msgid "Remote file exists.\n\n"
+msgstr "Файл на сервере есть.\n\n"
+
+msgid "Last-modified header missing -- time-stamps turned off.\n"
+msgstr "Нет заголовка Last-Modified -- отметки времени отключены.\n"
+
+msgid "Remote file is newer, retrieving.\n\n"
+msgstr "Файл на сервере новее, загружается.\n\n"
+
+msgid "Server file no newer than local file %s -- not retrieving.\n\n"
+msgstr "Файл на сервере не новее местного файла %s -- не загружается.\n\n"
+
+msgid "\n    The file is already fully retrieved; nothing to do.\n\n"
+msgstr "\n    Файл уже загружен полностью; делать нечего.\n\n"
+
+msgid "ignored"
+msgstr "пропущено"
+
+msgid "invalid partial content length"
+msgstr "неверная длина части содержимого"
+
+msgid "Server ignored If-Modified-Since header for file %s.\nYou might want to add --no-if-modified-since option.\n\n"
+msgstr "Сервер не учёл заголовок If-Modified-Since для файла %s.\nМожет помочь параметр --no-if-modified-since.\n\n"
+
+msgid "Last-modified header invalid -- time-stamp ignored.\n"
+msgstr "Неверный заголовок Last-Modified -- отметка времени пропущена.\n"
+
+msgid "Saving to: %s\n"
+msgstr "Сохранение в: %s\n"
+
+msgid "%s (%s) - Connection closed at byte %s. "
+msgstr "%s (%s) - Соединение закрыто на байте %s. "
+
+msgid "%s (%s) - Read error at byte %s/%s (%s). "
+msgstr "%s (%s) - Ошибка чтения на байте %s/%s (%s). "
+
+msgid "%s (%s) - Read error at byte %s (%s)."
+msgstr "%s (%s) - Ошибка чтения на байте %s (%s)."
+
+msgid "%s (%s) - The server sent only a part, up to byte %d/%s. "
+msgstr "%s (%s) - Сервер прислал только часть, до байта %d/%s. "
+
+msgid "%s (%s) - written to stdout %s[%s/%s]\n\n"
+msgstr "%s (%s) - записано в стандартный вывод %s[%s/%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s/%s]\n\n"
+msgstr "%s (%s) - %s сохранён [%s/%s]\n\n"
+
+msgid "cannot read links back from a combined output file"
+msgstr "нельзя прочитать ссылки обратно из общего выходного файла"
+
+msgid "the part is longer than the server said"
+msgstr "часть длиннее, чем сказал сервер"
+
+msgid "LINE"
+msgstr "СТРОКА"
+
+msgid "SIZE"
+msgstr "РАЗМЕР"
+
+msgid "TIME"
+msgstr "ВРЕМЯ"
+
+msgid "KIND"
+msgstr "ВИД"
+
+msgid "ADDRESS"
+msgstr "АДРЕС"
+
+msgid "WORD"
+msgstr "СЛОВО"
+
+msgid "DATA"
+msgstr "ДАННЫЕ"
+
+msgid "VERB"
+msgstr "ГЛАГОЛ"
+
+msgid "KEY"
+msgstr "КЛЮЧ"
+
+msgid "STRING"
+msgstr "СТРОКА"
+
+msgid "DEPTH"
+msgstr "ГЛУБИНА"
