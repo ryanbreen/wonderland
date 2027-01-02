@@ -7,7 +7,9 @@ fn folder(label: &str, names: &[&str]) -> (PathBuf, bool) {
     for name in names {
         fs::write(dir.join(name), name).unwrap();
     }
-    let blind = dir.with_file_name(dir.file_name().unwrap().to_ascii_uppercase()).exists();
+    let blind = dir
+        .with_file_name(dir.file_name().unwrap().to_ascii_uppercase())
+        .exists();
     (dir, blind)
 }
 
@@ -20,7 +22,10 @@ fn a_key_is_as_coarse_as_any_disk() {
     let text = |name: &str| fs::read_to_string(format!("{data}{name}")).unwrap();
     let code = |code: &str| u32::from_str_radix(code, 16).unwrap();
     let spelled = |codes: &str| -> String {
-        codes.split_whitespace().filter_map(|c| char::from_u32(code(c))).collect()
+        codes
+            .split_whitespace()
+            .filter_map(|c| char::from_u32(code(c)))
+            .collect()
     };
     let mut forms = 0;
     for row in text("UnicodeData.txt").lines() {
@@ -71,7 +76,17 @@ fn a_key_is_as_coarse_as_any_disk() {
 #[test]
 fn a_short_name_is_one_that_fat_makes() {
     let short = ["LONGNA~1.TXT", "A~12", "longna~1.t"];
-    let long = ["f.~1~", "LONGNAM~1.TXT", "~", "a~", "1", "A~1.HTML", "", ".~1", "a~b.c"];
+    let long = [
+        "f.~1~",
+        "LONGNAM~1.TXT",
+        "~",
+        "a~",
+        "1",
+        "A~1.HTML",
+        "",
+        ".~1",
+        "a~b.c",
+    ];
     assert!(short.iter().all(|name| is_short(name.as_ref())));
     assert!(!long.iter().any(|name| is_short(name.as_ref())));
 }
@@ -105,7 +120,10 @@ fn a_list_tells_names_apart() {
             let name = OsStr::new(name);
             listed.entry(key(name)).or_default().push(name.to_owned());
         }
-        Names { listed: Some(Ok(listed)), ..Names::default() }
+        Names {
+            listed: Some(Ok(listed)),
+            ..Names::default()
+        }
     };
     let find = |names: &mut Names, name: &str| names.find(nowhere, name.as_ref()).unwrap();
     // `old` was there, and `File` is new.
@@ -137,7 +155,9 @@ fn an_error_is_no_answer() {
     let mut names = Names::default();
     names.made("File".as_ref(), Kind::Operand, false);
     let long = "/".to_owned() + &"x".repeat(5000) + "/file";
-    assert!(names.find(Folder::of(Path::new(&long)), "file".as_ref()).is_err());
+    assert!(names
+        .find(Folder::of(Path::new(&long)), "file".as_ref())
+        .is_err());
 }
 
 #[test]

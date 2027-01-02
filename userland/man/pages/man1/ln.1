@@ -41,7 +41,8 @@ An unknown CONTROL is an error before any link is made. The original makes the l
 does not exist, and then fails.
 .PP
 With -b, a second source of the same name moves the new link of the first over the backup of
-the old file, as in the original. Numbered backups keep all of them.
+the old file, as in the original. Numbered backups keep all of them. Where the file system takes
+two names for one, such as Case and case, the second source is refused instead, as in cp(1).
 .PP
 A backup never takes the place of the file that the new link leads to, or of a link on the way
 there: ln -s -b f~ f is refused, and both files stay.

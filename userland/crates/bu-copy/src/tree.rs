@@ -148,7 +148,10 @@ impl Engine {
         moving: bool,
     ) -> io::Result<()> {
         let old = lookup(dst).map_err(cannot("stat", &self.name(dst)))?;
-        if old.as_ref().is_some_and(|there| self.respells(src, dst, m, there)) {
+        if old
+            .as_ref()
+            .is_some_and(|there| self.respells(src, dst, m, there))
+        {
             return Ok(());
         }
         if old.as_ref().map(id) == Some(id(m)) && !self.onto_itself(m) {
@@ -317,8 +320,7 @@ impl Engine {
                             {
                                 return Err(just_created(path, &out));
                             }
-                            let mut taken =
-                                self.check_backup(path, &out, &m, old, &saved, true)?;
+                            let mut taken = self.check_backup(path, &out, &m, old, &saved, true)?;
                             // The backup of last time does not come back, so
                             // find an unreadable source now.
                             fs::read_dir(path).map_err(cannot("access", path))?;

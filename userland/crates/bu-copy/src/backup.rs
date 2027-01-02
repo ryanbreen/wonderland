@@ -165,7 +165,17 @@ impl Backup {
                 _ => e,
             });
         }
-        move_new(&from, &to)
+        match move_new(&from, &to) {
+            // FAT drivers can find a name by another spelling in one call and not in the next, and
+            // trying again would not end.
+            Err(e)
+                if e.kind() == io::ErrorKind::NotFound && status(&from)?.is_some()
+                    || e.kind() == io::ErrorKind::AlreadyExists && status(&to)?.is_none() =>
+            {
+                Err(io::ErrorKind::Unsupported.into())
+            }
+            moved => moved,
+        }
     }
 
     /// Whether the backup `saved` of `path` takes the place of an earlier one. A numbered

@@ -53,7 +53,9 @@ fn key(name: &str) -> String {
     name.replace("longna~1.tex", "long name.text")
 }
 fn keys(path: &Path) -> String {
-    let parts = path.components().map(|c| key(&c.as_os_str().to_string_lossy()));
+    let parts = path
+        .components()
+        .map(|c| key(&c.as_os_str().to_string_lossy()));
     parts.collect::<Vec<_>>().join("/")
 }
 
@@ -70,7 +72,10 @@ fn grow(r: &mut Random, at: &Path, depth: usize, count: &mut usize, tree: &mut T
     for _ in 0..r.below(6) + usize::from(depth == 0) {
         let path = at.join(name(r));
         *count += 1;
-        let files: Vec<_> = tree.iter().filter(|(_, item)| matches!(item, Item::File(..))).collect();
+        let files: Vec<_> = tree
+            .iter()
+            .filter(|(_, item)| matches!(item, Item::File(..)))
+            .collect();
         let item = match r.below(10) {
             0 | 1 if depth < 2 => Item::Dir,
             2 if !files.is_empty() => Item::Hard(files[r.below(files.len())].0.clone()),
@@ -136,7 +141,9 @@ impl Order {
         self.options.iter().any(|o| all.contains(&o.as_str()))
     }
     fn backs_up(&self) -> bool {
-        self.options.iter().any(|o| o == "-b" || o.starts_with("--backup"))
+        self.options
+            .iter()
+            .any(|o| o == "-b" || o.starts_with("--backup"))
     }
 }
 fn order(r: &mut Random, from: &Path, to: &Path) -> Order {
@@ -152,7 +159,16 @@ fn order(r: &mut Random, from: &Path, to: &Path) -> Order {
             options.push(r.pick(all).to_owned());
         }
     };
-    add(r, 2, &["-b", "--backup=simple", "--backup=existing", "--backup=numbered"]);
+    add(
+        r,
+        2,
+        &[
+            "-b",
+            "--backup=simple",
+            "--backup=existing",
+            "--backup=numbered",
+        ],
+    );
     match program {
         "cp" => {
             add(r, 1, &["-r", "-r", "-r", "-a", "-d", "-f"]);
@@ -174,17 +190,23 @@ fn order(r: &mut Random, from: &Path, to: &Path) -> Order {
         }
         _ => add(r, 4, &["-C", "-p", "-D", "-v"]),
     }
-    let all: Vec<PathBuf> = tops.iter().flat_map(|top| {
-        let found = look(&root.join(top));
-        found.into_keys().map(move |path| Path::new(top).join(path))
-    }).collect();
+    let all: Vec<PathBuf> = tops
+        .iter()
+        .flat_map(|top| {
+            let found = look(&root.join(top));
+            found.into_keys().map(move |path| Path::new(top).join(path))
+        })
+        .collect();
     let single = all.is_empty() || r.one_in(4);
     let mut sources = Vec::new();
     for _ in 0..if single { 1 } else { 1 + r.below(4) } {
-        sources.push(match all.is_empty() || !inside && r.one_in(3) {
-            true => r.pick(tops).to_owned() + if single { "" } else { "/." },
-            false => all[r.below(all.len())].to_str().unwrap().to_owned(),
-        }.into());
+        sources.push(
+            match all.is_empty() || !inside && r.one_in(3) {
+                true => r.pick(tops).to_owned() + if single { "" } else { "/." },
+                false => all[r.below(all.len())].to_str().unwrap().to_owned(),
+            }
+            .into(),
+        );
     }
     let only = single.then(|| match r.one_in(3) && !inside {
         true => PathBuf::new(),
@@ -195,7 +217,14 @@ fn order(r: &mut Random, from: &Path, to: &Path) -> Order {
         options.retain(|o| o != "--parents");
     }
     let absolute = r.one_in(3) || options.iter().any(|o| o == "-s");
-    Order { program, options, sources, inside, absolute, only }
+    Order {
+        program,
+        options,
+        sources,
+        inside,
+        absolute,
+        only,
+    }
 }
 
 /// Where the command puts each file of the sources, below `out`, and its text.
@@ -220,7 +249,10 @@ fn places(order: &Order, root: &Path) -> Vec<(PathBuf, Option<String>)> {
             places.extend(all.map(|(path, what)| (base.join(path), text(what))));
             places.push((base, None));
         } else {
-            places.push((base, fs::read_to_string(&at).ok().filter(|_| !at.is_symlink())));
+            places.push((
+                base,
+                fs::read_to_string(&at).ok().filter(|_| !at.is_symlink()),
+            ));
         }
     }
     places
@@ -233,7 +265,10 @@ struct Lab {
 }
 impl Lab {
     fn fresh(&self, source: &Tree, dest: &Tree) {
-        for (root, tops) in [(&self.from, &["a", "b", "t"][..]), (&self.to, &["out", "t"])] {
+        for (root, tops) in [
+            (&self.from, &["a", "b", "t"][..]),
+            (&self.to, &["out", "t"]),
+        ] {
             let _ = fs::remove_dir_all(root);
             for top in tops {
                 fs::create_dir_all(root.join(top)).unwrap();
@@ -252,7 +287,9 @@ impl Lab {
         let mut command = match fails {
             Some((strace, call)) => {
                 let mut command = Command::new(strace);
-                command.args(["-o", "/dev/null", "-e", &format!("inject={call}")]).arg(program);
+                command
+                    .args(["-o", "/dev/null", "-e", &format!("inject={call}")])
+                    .arg(program);
                 command
             }
             None => Command::new(program),
@@ -268,12 +305,24 @@ impl Lab {
             }
         }
         let mut out = self.to.join("out");
-        if let Some(only) = order.only.as_ref().filter(|only| !only.as_os_str().is_empty()) {
+        if let Some(only) = order
+            .only
+            .as_ref()
+            .filter(|only| !only.as_os_str().is_empty())
+        {
             out.push(only);
         }
-        let done = command.arg(out).current_dir(root).stdin(Stdio::null()).output().unwrap();
+        let done = command
+            .arg(out)
+            .current_dir(root)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
         let text = [&done.stdout[..], &done.stderr].concat();
-        (done.status.code().unwrap_or(-1), String::from_utf8_lossy(&text).into_owned())
+        (
+            done.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&text).into_owned(),
+        )
     }
     fn all(&self) -> [BTreeMap<PathBuf, String>; 2] {
         [look(&self.from), look(&self.to)]
@@ -281,7 +330,11 @@ impl Lab {
 }
 
 fn texts(found: &[BTreeMap<PathBuf, String>; 2]) -> BTreeSet<&str> {
-    found.iter().flat_map(BTreeMap::values).filter_map(|what| what.strip_prefix('F')).collect()
+    found
+        .iter()
+        .flat_map(BTreeMap::values)
+        .filter_map(|what| what.strip_prefix('F'))
+        .collect()
 }
 
 /// What is wrong with the result, if something is.
@@ -289,17 +342,32 @@ fn judge(
     order: &Order,
     places: &[(PathBuf, Option<String>)],
     reach: &BTreeSet<String>,
+    short: &BTreeSet<PathBuf>,
     before: &[BTreeMap<PathBuf, String>; 2],
     lab: &Lab,
     status: i32,
 ) -> Result<(), String> {
     let after = lab.all();
     let left = texts(&after);
-    let sources: BTreeSet<&str> = places.iter().filter_map(|(_, text)| text.as_deref()).collect();
+    let sources: BTreeSet<&str> = places
+        .iter()
+        .filter_map(|(_, text)| text.as_deref())
+        .collect();
     let own: BTreeSet<&PathBuf> = places.iter().map(|(path, _)| path).collect();
     let twice = own.len() < places.len();
+    // A source that is at its destination already gives way to the next one, as any file there.
+    let stays = |text: &str| {
+        let mut files = before[1]
+            .iter()
+            .filter(|(_, what)| what.strip_prefix('F') == Some(text));
+        files.any(|(path, _)| {
+            let name = path.strip_prefix("out").map(keys).unwrap_or_default();
+            places.iter().filter(|(path, _)| keys(path) == name).count() > 1
+        })
+    };
     for text in &sources {
-        if !left.contains(text) && !(order.inside && order.program == "ln" && twice) {
+        let gives_way = order.program == "ln" && twice || status != 0 && stays(text);
+        if !left.contains(text) && !(order.inside && gives_way) {
             return Err(format!("the source with {text:?} is lost"));
         }
     }
@@ -311,15 +379,18 @@ fn judge(
         let below = path.strip_prefix("out").map(keys);
         what.starts_with('L') && below.is_ok_and(|path| came.contains(&path))
     }) || places.len() > came.len();
+    // A file with more than one name goes when one of them is written.
+    let mut gone = BTreeMap::new();
     for (path, what) in before.iter().flatten() {
         let Some(text) = what.strip_prefix('F').filter(|text| !left.contains(text)) else {
             continue;
         };
+        let may = gone.entry(text).or_insert(Err(path));
         let Ok(path) = path.strip_prefix("out") else {
-            match through && !order.backs_up() && !keeps {
-                true => continue,
-                false => return Err(format!("the outer {path:?} with {text:?} is lost")),
+            if through && !order.backs_up() && !keeps {
+                *may = Ok(())
             }
+            continue;
         };
         let name = keys(path);
         let numbered = order.has(&["--backup=numbered"]);
@@ -332,16 +403,23 @@ fn judge(
         let old = old || order.program == "ln" && twice;
         let replaced = match order.backs_up() {
             true => old && !numbered,
-            false => came.contains(&name),
+            false => came.contains(&name) || short.contains(path),
         };
-        if keeps || !replaced {
-            return Err(format!("{path:?} with {text:?} is lost"));
+        if !keeps && replaced {
+            *may = Ok(())
         }
+    }
+    for (text, may) in gone {
+        may.map_err(|path| format!("{path:?} with {text:?} is lost"))?
     }
     // A link to itself has no text, and what has moved does not move again with its folder.
     let loops = order.inside && order.has(&["-s"]);
     let nested = order.sources.iter().any(|source| {
-        order.program == "mv" && order.sources.iter().any(|other| other != source && other.starts_with(source))
+        order.program == "mv"
+            && order
+                .sources
+                .iter()
+                .any(|other| other != source && other.starts_with(source))
     });
     if status != 0 || keeps || empties || loops || nested || order.has(&["-u"]) {
         return Ok(());
@@ -350,12 +428,34 @@ fn judge(
     // Everything has come, unless another source has the very same name.
     for (path, text) in places {
         let Some(text) = text else { continue };
-        let found = fs::read_to_string(lab.to.join("out").join(path)).unwrap_or_default();
-        let mut same = places.iter().filter(|(other, _)| other == path);
+        let at = match path.as_os_str().is_empty() {
+            true => lab.to.join("out"),
+            false => lab.to.join("out").join(path),
+        };
+        let found = fs::read_to_string(at).unwrap_or_default();
+        let mut same = places.iter().filter(|(other, _)| {
+            // The later backup of another source can have the name.
+            let backup = || format!("{}~", other.display()) == path.to_string_lossy();
+            other == path || order.backs_up() && backup()
+        });
         // With numbers, each has a name of its own.
-        let saved = order.has(&["--backup=numbered"]) && there.values().any(|what| what[1..] == *text);
-        if found != *text && !saved && !same.any(|(_, other)| other.as_ref() == Some(&found)) {
-            return Err(format!("{path:?} has {found:?} and not {text:?}, and the status is 0"));
+        let saved = order.has(&["--backup=numbered"])
+            && (order.has(&["-s"]) || there.values().any(|what| what[1..] == *text));
+        // A file there with more than one name has what came last.
+        let linked = before[1].iter().any(|(old, what)| {
+            let at = old.strip_prefix("out").map(keys);
+            at.is_ok_and(|at| at == keys(path))
+                && before[1].values().filter(|other| *other == what).count() > 1
+        });
+        if found != *text
+            && !saved
+            && !linked
+            && !same
+                .any(|(at, other)| at != path || other.as_ref().is_none_or(|text| *text == found))
+        {
+            return Err(format!(
+                "{path:?} has {found:?} and not {text:?}, and the status is 0"
+            ));
         }
     }
     Ok(())
@@ -375,7 +475,11 @@ fn main() {
     let (mut wrong, mut refused, mut fine) = (0, 0, 0);
     let first = if count == 0 { seed } else { 1 };
     for run in first..=count.max(first) {
-        let start = if count == 0 { seed } else { seed * 1_000_000 + run };
+        let start = if count == 0 {
+            seed
+        } else {
+            seed * 1_000_000 + run
+        };
         let mut r = Random(start.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
         r.below(1);
         let (mut source, mut dest, mut number) = (Tree::new(), Tree::new(), 0);
@@ -393,19 +497,44 @@ fn main() {
             let path = lab.to.join("out").join(path);
             (1..3).any(|n| PathBuf::from(format!("{}.~{n}~", path.display())).exists())
         };
-        let reach = places.iter().filter(|(path, _)| has(path)).map(|(path, _)| keys(path));
+        let reach = places
+            .iter()
+            .filter(|(path, _)| has(path))
+            .map(|(path, _)| keys(path));
         let reach = reach.collect();
+        // Files that FAT also finds by a short name that a source has.
+        let id = |path: PathBuf| path.symlink_metadata().ok().map(|m| (m.dev(), m.ino()));
+        let out = lab.to.join("out");
+        let found: BTreeSet<_> = places
+            .iter()
+            .filter_map(|(path, _)| id(out.join(path)))
+            .collect();
+        let there = look(&out).into_keys();
+        let short = there.filter(|path| id(out.join(path)).is_some_and(|id| found.contains(&id)));
+        let short = short.collect();
         let call;
         let fails = match more {
             [what, strace] if what == "errors" => {
-                let calls = ["newfstatat", "statx", "openat", "getdents64", "readlinkat", "fstat"];
-                call = format!("{}:error={}:when={}", r.pick(&calls), r.pick(&["EIO", "EACCES"]), 1 + r.below(25));
+                let calls = [
+                    "newfstatat",
+                    "statx",
+                    "openat",
+                    "getdents64",
+                    "readlinkat",
+                    "fstat",
+                ];
+                call = format!(
+                    "{}:error={}:when={}",
+                    r.pick(&calls),
+                    r.pick(&["EIO", "EACCES"]),
+                    1 + r.below(25)
+                );
                 Some((&**strace, &*call))
             }
             _ => None,
         };
         let (status, said) = lab.run(&lab.programs, &order, fails);
-        let mut result = judge(&order, &places, &reach, &before, &lab, status);
+        let mut result = judge(&order, &places, &reach, &short, &before, &lab, status);
         if let [what, others] = more {
             if what == "same" {
                 let after = lab.all();
@@ -431,10 +560,26 @@ fn main() {
                 order.only,
                 if order.inside { ", inside" } else { "" },
                 if order.absolute { ", absolute" } else { "" },
-                fails.map(|(_, call)| format!(", {call}")).unwrap_or_default()
+                fails
+                    .map(|(_, call)| format!(", {call}"))
+                    .unwrap_or_default()
             );
             if count == 0 {
-                println!("  before {before:#?}\n  after {:#?}", lab.all());
+                for (before, after) in before.iter().zip(lab.all()) {
+                    println!("  before {before:?}");
+                    let less = |a: &BTreeMap<PathBuf, String>, b: &BTreeMap<PathBuf, String>| {
+                        a.iter()
+                            .filter(|(path, what)| b.get(*path) != Some(what))
+                            .map(|e| format!("{e:?}"))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    };
+                    println!(
+                        "  new {}\n  gone {}",
+                        less(&after, before),
+                        less(before, &after)
+                    );
+                }
             }
         }
     }
@@ -442,6 +587,10 @@ fn main() {
     println!(
         "{} runs{}: {fine} with status 0, {refused} refused as just-created, {wrong} wrong",
         count.max(1),
-        if same { "" } else { " from one disk to another" }
+        if same {
+            ""
+        } else {
+            " from one disk to another"
+        }
     );
 }

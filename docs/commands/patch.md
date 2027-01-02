@@ -107,7 +107,7 @@ A backup or a reject file never replaces a file that the patch names, or that pa
 ### Output
 
 - **`-o FILE`**, **`-r FILE`**, **`-E`**\
-  Redirect the result or the rejected changes, or remove empty files. A FILE of `-` means standard output, and with `-r` it discards the rejects. The FILE for `-r` cannot be a symbolic link, or a file that the patch names or that patch reads or writes. With `-E`, an empty file that a Git patch renames goes too. A FILE that you may not write is an error, whatever `--read-only` says, and with `-o` nothing is changed then. When `-o` names a FIFO that nobody reads, patch waits for a reader only if there is text to write. A result in a new file is readable by you alone. The rejects of several patches for one file go into one reject file, one after another.
+  Redirect the result or the rejected changes, or remove empty files. A FILE of `-` means standard output, and with `-r` it discards the rejects. The FILE for `-r` cannot be a symbolic link, or a file that the patch names or that patch reads or writes. With `-E`, an empty file that a Git patch renames goes too. A FILE that you may not write is an error, whatever `--read-only` says, and with `-o` nothing is changed then. When `-o` names a FIFO that nobody reads, patch waits for a reader if there is text to write, and fails otherwise. A result in a new file is readable by you alone. The rejects of several patches for one file go into one reject file, one after another.
 
 - **`--reject-format=FORMAT`**\
   Write rejects as context or unified text. The default is the format of the patch.
